@@ -198,6 +198,23 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(r["status"], "unknown")
         self.assertIn("Merged", r["reason"])
 
+    def test_merged_with_pr_head_at_head_ignores_derived_fields(self):
+        """Status=merged 且 MERGED PR 的 head 等於 HEAD：Merged、Candidate SHA、Dirty 寫錯或缺都不判 unknown。"""
+        wt = self.add_wt("a")
+        head = git(wt, "rev-parse", "HEAD")
+        write_result(wt, status="merged", merged="—", cand="PR1（已 merge）", dirty="3")
+        r = self.rows(gh=[pr(5, "MERGED", head=head)])[self._rel("a")]
+        self.assertEqual((r["status"], r["reason"]), ("merged", None))
+
+    def test_merged_with_pr_head_elsewhere_still_checks_derived_fields(self):
+        wt = self.add_wt("a")
+        head = git(wt, "rev-parse", "HEAD")
+        write_result(wt, status="merged", merged="—")
+        for prs in ([pr(5, "MERGED")], [pr(5, "MERGED", head=head), pr(6, "OPEN", head=head)]):
+            with self.subTest(prs=[p["state"] for p in prs]):
+                r = self.rows(gh=prs)[self._rel("a")]
+                self.assertEqual(r["status"], "unknown")
+
     def test_merged_with_sha_and_merged_pr_is_merged(self):
         wt = self.add_wt("a")
         write_result(wt, status="merged", merged="5f69d0a")

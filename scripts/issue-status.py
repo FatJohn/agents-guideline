@@ -28,6 +28,8 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
       （uncommitted 不比 SHA）；
     Dirty 缺或不是整數，或與 `git status --short` 行數不符；
     Status=merged 但 Merged 欄不是 7-40 位 hex；
+      （Status=merged 且有 head 等於 HEAD 的 MERGED PR、沒有 OPEN 的 PR 時，上面三項不看：都能從 git 與 PR 算出，
+      清理判定也不讀，見 worktree-clean-check.py 的 DERIVED）
     PR 查不到（gh 失敗、無 origin、detached HEAD）且 Status 是 ready for authorization 或 merged；
     Status=ready for authorization 但沒有 OPEN 的 PR；Status=merged 但沒有 MERGED 的 PR；
     PR 已 merge（且沒有 OPEN 的 PR）但 Status 不是 merged；
@@ -290,6 +292,8 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
                 row["pr_text"] = f"#{shown.get('number')} {shown.get('state')}"
             row["_open_pr"] = open_pr is not None
             row["_merged_pr"] = merged_pr is not None
+            row["_merged_head"] = open_pr is None and bool(row["head"]) and any(
+                p.get("state") == "MERGED" and p.get("headRefOid") == row["head"] for p in prs)
     pr_known = "_open_pr" in row
 
     reason = row["reason"]
@@ -308,7 +312,8 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
         reason = "result.md 自報 unknown"
     if reason is None and not git_ok:
         reason = git_err
-    if reason is None:
+    derived_ok = status == "merged" and row.get("_merged_head", False)
+    if reason is None and not derived_ok:
         cand = (fields.get("Candidate SHA") or "").strip()
         if cand.lower() == "uncommitted":
             pass
@@ -317,13 +322,13 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
                 reason = "result.md 過時：Candidate SHA ≠ HEAD"
         else:
             reason = "Candidate SHA 缺或格式不明（需單一 SHA 或 uncommitted），無法比對 HEAD"
-    if reason is None:
+    if reason is None and not derived_ok:
         dirty = (fields.get("Dirty") or "").strip()
         if not re.fullmatch(r"\d+", dirty):
             reason = "Dirty 缺或不是整數，無法比對"
         elif int(dirty) != row["dirty"]:
             reason = "result.md 過時：Dirty 不符"
-    if reason is None and status == "merged" and not HEX_RE.fullmatch((fields.get("Merged") or "").strip()):
+    if reason is None and status == "merged" and not derived_ok and not HEX_RE.fullmatch((fields.get("Merged") or "").strip()):
         reason = "Status=merged 但 Merged 欄不是 SHA"
     if reason is None and status in ("ready for authorization", "merged"):
         if not use_gh:
@@ -339,6 +344,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
 
     row.pop("_open_pr", None)
     row.pop("_merged_pr", None)
+    row.pop("_merged_head", None)
     row["status"] = "unknown" if reason else status
     row["reason"] = reason
     return row

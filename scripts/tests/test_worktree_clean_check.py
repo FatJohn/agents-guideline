@@ -183,15 +183,19 @@ class Delivery(Base):
         self.write(self.head, Base=git(self.wt, "rev-parse", "HEAD~1"))
         self.assertTrue(any("new.txt" in p for p in self.check(self.head)))
 
-    def test_base_on_branch_only_is_blocked(self):
+    def test_base_field_cannot_shrink_delivery_list(self):
+        """Base SHA 自報成 branch 上較新的 commit，交付清單仍從 HEAD 與 PR baseRefOid 的 merge-base 算。"""
         (self.wt / "second.txt").write_text("2\n")
         git(self.wt, "add", ".")
         git(self.wt, "commit", "-qm", "second")
         branch_only = git(self.wt, "rev-parse", "HEAD~1")
         self.head = git(self.wt, "rev-parse", "HEAD")
-        m = self.rebase_merge()
+        m = self.merge_commit()
+        (self.repo / "new.txt").write_text("changed\n")
+        git(self.repo, "commit", "-qam", "later")
+        git(self.repo, "push", "-q", "origin", "main")
         self.write(m, Base=branch_only)
-        self.assertTrue(any("不在 origin/main 上" in p for p in self.check(m)))
+        self.assertTrue(any("交付內容" in p and "new.txt" in p for p in self.check(m)))
 
     def test_local_branch_named_origin_main_does_not_shadow(self):
         m = self.rebase_merge()
@@ -213,20 +217,12 @@ class Delivery(Base):
         self.write(m)
         self.assertTrue(any("new.txt" in p for p in self.check(m)))
 
-    def test_base_not_ancestor_is_blocked(self):
+    def test_base_field_is_not_read(self):
         m = self.rebase_merge()
-        self.write(m, Base=m)
-        self.assertTrue(any("不是 HEAD 的祖先" in p for p in self.check(m)))
-
-    def test_base_field_revision_expression_is_blocked(self):
-        m = self.rebase_merge()
-        self.write(m, Base="HEAD~1")
-        self.assertTrue(any("Base SHA" in p for p in self.check(m)))
-
-    def test_base_field_not_sha_is_blocked(self):
-        m = self.rebase_merge()
-        self.write(m, Base="x")
-        self.assertTrue(any("Base SHA" in p for p in self.check(m)))
+        for base in ("x", "HEAD~1", m, "origin/main（abc1234）"):
+            with self.subTest(base):
+                self.write(m, Base=base)
+                self.assertEqual(self.check(m), [])
 
     def test_pr_head_differs_from_worktree_head_is_blocked(self):
         m = self.rebase_merge()
@@ -267,10 +263,12 @@ class Delivery(Base):
         self.write(m)
         self.assertEqual(self.check(m), [])
 
-    def test_wrong_merged_sha_is_blocked(self):
+    def test_merged_field_is_not_read(self):
         m = self.rebase_merge()
-        self.write("deadbeef")
-        self.assertTrue(any("Merged" in p for p in self.check(m)))
+        for merged in ("deadbeef", "—", "PR #1 已 merge"):
+            with self.subTest(merged):
+                self.write(merged)
+                self.assertEqual(self.check(m), [])
 
     def test_merge_commit_not_on_base_is_blocked(self):
         self.rebase_merge()
@@ -308,17 +306,40 @@ class ResultFields(Base):
     def test_blocker_not_none(self):
         self.assertTrue(self.blocked(Blocker="x"))
 
-    def test_candidate_stale(self):
-        self.assertTrue(self.blocked(Cand="1234567"))
+    def test_candidate_field_is_not_read(self):
+        for cand in ("1234567", "uncommitted", "PR1 abc1234（已 merge）"):
+            with self.subTest(cand):
+                self.assertEqual(self.blocked(Cand=cand), [])
 
-    def test_dirty_field_nonzero(self):
-        self.assertTrue(self.blocked(Dirty="1"))
+    def test_dirty_field_is_not_read(self):
+        for dirty in ("1", "", "乾淨"):
+            with self.subTest(dirty):
+                self.assertEqual(self.blocked(Dirty=dirty), [])
+
+    def test_derived_lines_missing_pass(self):
+        """模板裡可推導的那幾行整行缺（Branch、Base／Candidate／Dirty、Merged），Blocker 變成最後一行也不擋。"""
+        d = self.wt / ".worktrees"
+        d.mkdir(exist_ok=True)
+        (d / "result.md").write_text(
+            f"Issue: 1\nStatus: merged\nWorktree: {self.wt}\nFiles changed: new.txt\nKeep ignored: 無\n"
+            "Verification: CONVERGED @x\nPR / CI: x\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n\n",
+            encoding="utf-8")
+        self.assertEqual(self.check(self.m), [])
+
+    def test_blocker_last_line_with_trailing_note_blocked(self):
+        d = self.wt / ".worktrees"
+        d.mkdir(exist_ok=True)
+        (d / "result.md").write_text(
+            f"Issue: 1\nStatus: merged\nWorktree: {self.wt}\nFiles changed: new.txt\nKeep ignored: 無\n"
+            "Verification: CONVERGED @x\nPR / CI: x\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n"
+            "其實還在等 review\n", encoding="utf-8")
+        self.assertTrue(any("Blocker 欄後面" in p for p in self.check(self.m)))
 
     def test_worktree_field_is_prefix_path(self):
         self.assertTrue(self.blocked(Worktree=str(self.wt) + "-x"))
 
-    def test_branch_field_differs(self):
-        self.assertTrue(self.blocked(Branch="other"))
+    def test_branch_field_is_not_read(self):
+        self.assertEqual(self.blocked(Branch="other"), [])
 
     def test_pending_continuation_line(self):
         self.write(self.m, Pending="無\nmerge PR #2")
@@ -376,9 +397,9 @@ class ResultFields(Base):
         rp.write_text(text, encoding="utf-8")
         self.assertEqual(self.check(self.m), [])
 
-    def test_merged_continuation_line(self):
-        self.write(self.m, extra="其實還沒 merge\n")
-        self.assertTrue(any("Merged" in p for p in self.check(self.m)))
+    def test_merged_continuation_line_is_not_read(self):
+        self.write(self.m, extra="（rebase merge）\n")
+        self.assertEqual(self.check(self.m), [])
 
     def test_issue_unknown(self):
         self.write(self.m)
@@ -1045,7 +1066,9 @@ class Authorized(Base):
     def test_stale_self_report_passes_only_when_authorized(self):
         self.write("aaaaaaa, bbbbbbb", **self.STALE)
         self.assertEqual(self.check(self.m, authorized=True), [])
-        self.assertGreaterEqual(len(self.check(self.m)), 10)
+        problems = self.check(self.m)
+        for reason in ("Status", "Pending authorization", "Blocker", "Worktree 欄"):
+            self.assertTrue(any(reason in p for p in problems), (reason, problems))
 
     def test_no_result_md_passes_only_when_authorized(self):
         self.assertEqual(self.check(self.m, authorized=True), [])
@@ -1096,10 +1119,13 @@ class Authorized(Base):
         (self.wt / "x.env").write_text("s\n")
         self.write(self.m, Status="ready for authorization", Pending="merge", extra="Disposable secrets: x.env\n")
         self.assertEqual(self.check(self.m, authorized=True), [])
-        for extra in ("Worktree: /other\n", "Status: working\n", "- 見上\n", "備註：✅\n", "備註&nbsp;\n"):
+        for extra in ("Worktree: /other\n", "Status: working\n", "備註：✅\n", "備註&nbsp;\n"):
             with self.subTest(extra):
                 self.write(self.m, extra=extra + "Disposable secrets: x.env\n")
                 self.blocked("憑證形狀")
+        with self.subTest("Disposable secrets 後面有延續行"):
+            self.write(self.m, extra="Disposable secrets: x.env\n- 見上\n")
+            self.blocked("憑證形狀")
 
     def test_pr_without_merge_commit_blocks(self):
         self.blocked("PR 沒有 merge commit", mergeCommit=None)
@@ -1240,9 +1266,11 @@ class IdleShapes(unittest.TestCase):
         return out
 
     def ps(self, *rows):
-        out = f"{self.SELF} 1 python x\n"
-        for pid, ppid, args in rows:
-            out += f"{pid} {ppid} {args}\n"
+        """列是 (pid, ppid, args)（自成 process group、沒有 tty）或 (pid, ppid, pgid, tpgid, args)，輸出 PS_FORMAT 的欄位。"""
+        out = f"{self.SELF} 1 {self.SELF} 0 python x\n"
+        for row in rows:
+            pid, ppid, pgid, tpgid, args = row if len(row) == 5 else (row[0], row[1], row[0], 0, row[2])
+            out += f"{pid} {ppid} {pgid} {tpgid} {args}\n"
         return out
 
     def run_it(self, rows, lsof_rows, ps_rows):
@@ -1304,6 +1332,73 @@ class IdleShapes(unittest.TestCase):
         problems = self.run_it(self.CLAUDE, rows, [(6, 1, "claude"), (11, 6, "node server.js")])
         self.assertTrue(any("11 node" in p for p in problems), problems)
 
+    # 2026-11-30 實測形狀：claude 是 terminal 前景 group 的 leader（pgid＝tpgid＝6），LSP 與 tsserver 子孫同 group；
+    # Bash 工具的指令跑在 `zsh -c` 底下、自成 group、沒有 tty（tpgid 0）。
+    TREE = [(6, 5, 6, 6, "claude --x"), (11, 6, 6, 6, "node /x/typescript-language-server --stdio"),
+            (12, 11, 6, 6, "/x/node /x/tsserver.js"), (13, 12, 6, 6, "/x/node /x/typingsInstaller.js")]
+    TREE_LSOF = [(6, "2.1.332", WT), (11, "node", WT), (12, "node", WT), (13, "node", WT)]
+
+    def test_lsp_under_idle_session_passes(self):
+        self.assertEqual(self.run_it(self.CLAUDE, self.TREE_LSOF, self.TREE), [])
+
+    def test_mcp_server_under_idle_session_passes(self):
+        ps = [(6, 5, 6, 6, "claude"), (21, 6, 6, 6, "node /x/npx -y some-mcp"), (22, 21, 6, 6, "node /x/mcp-server.js")]
+        lsof = [(6, "2.1.332", self.WT), (21, "node", self.WT), (22, "node", self.WT)]
+        self.assertEqual(self.run_it(self.CLAUDE, lsof, ps), [])
+
+    def test_lsp_under_working_session_blocked(self):
+        problems = self.run_it([{"pid": 6, "state": "working", "cwd": self.WT}], self.TREE_LSOF, self.TREE)
+        self.assertTrue(any("11 node" in p for p in problems), problems)
+
+    def test_background_bash_job_under_idle_session_blocked(self):
+        ps = self.TREE + [(20, 6, 20, 0, "/bin/zsh -c source /h/.claude/shell-snapshots/s.sh && eval 'sleep 600'"),
+                          (21, 20, 20, 0, "sleep 600")]
+        lsof = self.TREE_LSOF + [(20, "zsh", self.WT), (21, "sleep", self.WT)]
+        problems = self.run_it(self.CLAUDE, lsof, ps)
+        self.assertTrue(any("20 zsh" in p for p in problems) and any("21 sleep" in p for p in problems), problems)
+        self.assertFalse(any(" node" in p for p in problems), problems)
+
+    def test_background_job_whose_shell_exited_blocked(self):
+        """shell 結束後 sleep 被收養到 launchd，不再是 session 的子孫。"""
+        problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (21, "sleep", self.WT)],
+                               [(6, 5, 6, 6, "claude"), (21, 1, 20, 0, "sleep 600")])
+        self.assertTrue(any("21 sleep" in p for p in problems), problems)
+
+    def test_child_in_other_process_group_blocked(self):
+        for pgid, tpgid in ((31, 0), (31, 6)):
+            with self.subTest(pgid=pgid, tpgid=tpgid):
+                problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (31, "node", self.WT)],
+                                       [(6, 5, 6, 6, "claude"), (31, 6, pgid, tpgid, "node daemon.js")])
+                self.assertTrue(any("31 node" in p for p in problems), problems)
+
+    def test_helper_descendant_in_other_process_group_blocked(self):
+        ps = [(6, 5, 6, 6, "claude"), (11, 6, 6, 6, "node lsp"), (41, 11, 41, 0, "node watcher")]
+        problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (11, "node", self.WT), (41, "node", self.WT)], ps)
+        self.assertEqual([p for p in problems if "node" in p], ["worktree 內有還在跑的 process：41 node"], problems)
+
+    def test_session_not_terminal_foreground_blocked(self):
+        """terminal 的前景 group 不是 claude（例如有前景指令在跑）：關 terminal 時 SIGHUP 不一定送到 helper，照擋。"""
+        for tpgid in (40, 0):
+            with self.subTest(tpgid=tpgid):
+                ps = [(6, 5, 6, tpgid, "claude"), (11, 6, 6, tpgid, "node lsp")]
+                problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (11, "node", self.WT)], ps)
+                self.assertTrue(any("11 node" in p for p in problems), problems)
+
+    def test_shell_on_the_chain_blocked(self):
+        for chain in ([(32, 6, 6, 6, "sh -c node x"), (33, 32, 6, 6, "node x")],
+                      [(32, 6, 6, 6, "node mcp"), (33, 32, 6, 6, "/bin/bash s.sh")],
+                      [(32, 6, 6, 6, "-zsh"), (33, 32, 6, 6, "node x")]):
+            with self.subTest(chain[0][4]):
+                comm = os.path.basename(chain[1][4].split()[0])
+                problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (33, comm, self.WT)],
+                                       [(6, 5, 6, 6, "claude"), *chain])
+                self.assertTrue(any("33 " in p for p in problems), problems)
+
+    def test_helper_with_parent_loop_blocked(self):
+        ps = [(6, 5, 6, 6, "claude"), (50, 51, 6, 6, "node a"), (51, 50, 6, 6, "node b")]
+        problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (50, "node", self.WT)], ps)
+        self.assertTrue(any("50 node" in p for p in problems), problems)
+
     def test_foreground_command_blocked(self):
         self.assertTrue(self.run_it([], [(7, "sleep", self.WT + "/sub")], [(7, 1, "sleep 600")]))
 
@@ -1328,7 +1423,7 @@ class IdleShapes(unittest.TestCase):
 
     def test_ps_without_self_blocked(self):
         with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
-            self.assertTrue(wcc.idle_problems(self.WT, [], self.lsof(), "5 1 zsh\n", self.SELF))
+            self.assertTrue(wcc.idle_problems(self.WT, [], self.lsof(), "5 1 5 0 zsh\n", self.SELF))
 
 
 class IdleTools(unittest.TestCase):
