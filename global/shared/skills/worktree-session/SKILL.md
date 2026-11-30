@@ -46,9 +46,11 @@ Blocker: <一句；無則「無」>
 Merged: <merge SHA；merge 後補；未 merge 寫「—」>
 ```
 
+`Branch`、`Base SHA`、`Candidate SHA`、`Dirty`、`Merged` 能從 git 與 PR 算出來，是給人看的參考：清理判定由腳本自己取，不讀這幾欄，缺或寫錯都不擋（2026-11-30）。判定會讀的自報欄位只有 `Issue`、`Status`、`Worktree`、`Keep ignored`（與 `Disposable secrets`）、`Pending authorization`、`Blocker`，這幾欄照實填。
+
 寫 `Keep ignored` 前先看一次 `git status --short --ignored`：清 worktree 時 ignored 檔預設跟著刪，這欄是唯一能留住它們的地方，但它只擋盤點 session 不問就清：使用者說做完或授權清時不看這欄（§3「使用者說『做完』或授權清」），列了的檔一樣會刪。要長久留著的東西 commit 進 PR 或搬出 worktree，並在 `result.md` 寫明放在哪。worktree 內有憑證形狀的 ignored 檔（`.env*`、`*.pem`、`*.key` 等，見 §3 第 5 條）且確定可丟時，在 `Keep ignored` 下一行加 `Disposable secrets: <路徑>, <路徑>`，路徑相對 worktree 根目錄、逐條照 `worktree-clean-check.py` 擋下時列出的寫法（`git status --ignored` 只列到被忽略的目錄，看不到裡面的檔），不能只寫上層目錄；沒有這行就照擋。result.md 只用 ASCII、中文、假名注音、全形字與常用標點（破折號、引號、刪節號、箭頭、`§·×`）：emoji、帶重音的拉丁字母、其他文字與 HTML entity（`&nbsp;`）會讓直接清擋下；全文也只能出現一次 `Keep ignored`（字母間夾空白或符號也算），備註或檔名裡再提到同一串字同樣會擋。
 
-`awaiting verification`＝已派 verifier 未回；`ready for authorization`＝驗收收斂且 PR 已開，只差 Pending authorization 列的動作；`merged` 必須同時有 Merged 欄的 SHA。TUI 閒置、process 結束、分頁無回應都不對應任何狀態，盤點 session 查到這些只代表該去讀 result.md 或在那個分頁問，不得據此推進狀態。
+`awaiting verification`＝已派 verifier 未回；`ready for authorization`＝驗收收斂且 PR 已開，只差 Pending authorization 列的動作；`merged` 只在 PR 已 merge 後寫，`Merged` 欄補 merge SHA 供人看（PR head 等於 HEAD 時 `issue-status.py` 不看這欄）。TUI 閒置、process 結束、分頁無回應都不對應任何狀態，盤點 session 查到這些只代表該去讀 result.md 或在那個分頁問，不得據此推進狀態。
 
 **整合**：各 issue 各自走 PR 與 CI；merge 由使用者或盤點 session 依當次授權執行。被判獨立卻在 merge 時才發現互踩的，後 merge 的 issue session 在當前 base 重跑完整檢查，並回報盤點 session 修正下次的共用觸點判斷。某個 issue merge 後才發現壞：revert **該 issue** 的 merge，其餘不動。
 
@@ -58,15 +60,15 @@ Merged: <merge SHA；merge 後補；未 merge 寫「—」>
 
 **直接清**：盤點 session 判定下列全部成立，就關 session、清 worktree 與 branch，不再問使用者，事後回報一行。判定用 `python3 <REPO>/scripts/worktree-clean-check.py --repo <repo> --worktree <wt>`：它會檢查下列全部條件，任何一項失敗或判不出來就回 exit 1，exit 0 才能往下，步驟見 `references/cli.md`「清理」。issue session 不清自己的 worktree：它的 `lsof` 看得到自己，閒置判定會擋下。
 
-1. **來源明確**：worktree 內的 `.worktrees/result.md` 存在，`Worktree` 欄等於該 worktree 絕對路徑。依 §2，issue session 在該 issue 的每個 worktree 都會寫這份檔（含多 repo issue 在子 repo 開的）。這是交付檔的自報，手寫也會過；不要為了清 worktree 自己補寫。
-2. **已交付**：`Issue` 有值，`Status` 是 `merged`，`Merged` 欄等於 PR 的 merge commit，`Pending authorization` 與 `Blocker` 都是「無」，PR read-back 是 `MERGED`，且 PR head 等於 worktree HEAD。多 repo issue 逐個 worktree 判定，不以其中一個 PR 代表全部。
-3. **閒置**：該 worktree 內的 claude session 全部是 `idle`，且 cwd 在 worktree 內的 process 只剩這些 session、互動 shell（shell 的子程序只能是這些 session），以及 idle session 自己起的 `caffeinate`（沒帶要執行的指令、沒有子程序）。
-4. **內容已在 base**：`references/worktree.md`「清理的證據條件」成立；工作區連隱藏狀態（skip-worktree、被設定隱藏的 untracked）都是乾淨的，完整交付清單（含刪除與更名前的舊路徑）與 PR 的 base 內容相同。
+1. **來源明確**：worktree 內的 `.worktrees/result.md` 存在，`Worktree` 欄等於該 worktree 絕對路徑。依 §2，issue session 在該 issue 的每個 worktree 都會寫這份檔（含多 repo issue 在子 repo 開的）。這是交付檔的自報，手寫也會過；不要為了清 worktree 自己補寫。來源證明只用這一欄與 `Issue` 有值，`Branch` 等可推導欄位不算。
+2. **已交付**：`Issue` 有值，`Status` 是 `merged`，`Pending authorization` 與 `Blocker` 都是「無」，PR read-back 是 `MERGED`，且 PR head 等於 worktree HEAD；merge commit 取 PR read-back，要在 base 上，`result.md` 的 `Merged` 不讀。多 repo issue 逐個 worktree 判定，不以其中一個 PR 代表全部。
+3. **閒置**：該 worktree 內的 claude session 全部是 `idle`，且 cwd 在 worktree 內的 process 只剩這些 session、互動 shell（shell 的子程序只能是這些 session）、idle session 自己起的 `caffeinate`（沒帶要執行的指令、沒有子程序），以及 idle session 的 helper：往上找得到該 session、沿途每個 process 都和它同一個 process group、都不是 shell，且這個 group 是 terminal 的前景 group（language server、MCP server 與它們的子程序；關 terminal 時整組收到 SIGHUP）。Bash 工具起的指令（含背景執行的 build、dev server、`sleep`）跑在 shell 底下、自成 process group，照擋。
+4. **內容已在 base**：`references/worktree.md`「清理的證據條件」成立；工作區連隱藏狀態（skip-worktree、被設定隱藏的 untracked）都是乾淨的，完整交付清單（起點是 HEAD 與 PR merge 前 base 的 merge-base，含刪除與更名前的舊路徑）與 PR 的 base 內容相同。工具寫進 worktree 的 untracked 檔（例如專案層 skill 的安裝器）也算不乾淨：在該 repo 的 `.gitignore` 忽略它，已經開著的 worktree 另寫進共用 git dir 的 `info/exclude`（`git -C <repo> rev-parse --path-format=absolute --git-common-dir`），不放寬這條。
 5. **沒有清掉就回不來的檔**：ignored 檔預設可清（`build/`、`.tools/`、`test-results/` 這類產物不必列白名單），下列任一成立就擋：`result.md` 的 `Keep ignored` 不是「無」，或缺這欄（舊格式判不出有沒有要留的檔）；有憑證形狀的 ignored 檔而沒有逐條列在 `Disposable secrets`（比對路徑每一段，不分大小寫，ignored 目錄會往下逐檔找；形狀清單以腳本的 `CREDENTIAL_PATTERNS` 為準，本條不另抄）；ignored 項目裡有巢狀 git repo（`.git` 目錄或 gitfile，不分大小寫；或沒有 `.git` 的 bare repo）。工具專屬產物目錄（腳本的 `REBUILDABLE`、`REBUILDABLE_NAMES`、`SELF_IGNORING`、`HUSKY_GENERATED`）照舊整包放行、不往下找；`NESTED_REBUILDABLE` 列的兩種（SwiftPM 的 `SourcePackages/`、Flutter 的 `Flutter/ephemeral/`）巢狀在別的 ignored 目錄底下也放行，但底下有 tracked 檔、或本身是 git repo 的不算。另外 `.worktrees/` 內只有 `result.md`，底下沒有巢狀 worktree。ignored 檔不算 dirty，會隨 worktree 一起消失。
 
 腳本判不到的形狀列在它的開頭說明。其中要注意一項：session 在等使用者回答時狀態也是 `idle`，所以 `Status` 與 `Pending authorization` 要由 issue session 誠實填，還在對話的 session 不要先寫 `merged`。
 
-**使用者說「做完」或授權清**：使用者在盤點 session 說某個 issue session 做完，或點名某個 worktree 說可以清，判定改跑 `worktree-clean-check.py --user-authorized`。這個模式不看 `result.md` 的自報欄位（`Status`、`Pending authorization`、`Blocker`、`Merged`、`Base SHA` 等，沒有 `result.md` 也可以）：第 1 條由使用者點名取代，第 2 條只看 PR read-back，第 3、4 條照擋，第 5 條只看憑證形狀、巢狀 repo 與 `.worktrees/` 內容。`Keep ignored` 與字元白名單、HTML entity 不看，issue session 宣告要保留的 ignored 檔會跟著刪（2026-11-23 使用者決定：交付已合併就夠）；`result.md` 只剩 `Disposable secrets` 會被採用，條件是整份 `result.md` 寫法合格（含字元白名單、HTML entity）、且 `Worktree` 欄就是這個 worktree。旗標只在使用者當次對該 worktree 這樣說時帶，不因為看起來做完了自己帶。exit 0 時這句話就是下列動作的當次授權（全域邊界 3），盤點 session 直接收尾，不再逐項問：關該 worktree 內 idle 的 session 和 terminal、清 worktree 與 branch；使用者說的是「做完」時，再加關 issue（多 repo issue 等每個 worktree 都判定過才關）與刪該 session 留下的匿名 docker volume。步驟見 `references/cli.md`「清理」。merge、改 CI、不屬於該 session 的刪除、花錢或對外的新決定照舊要問。使用者沒說做完時只做上面的直接清，不關 issue、不刪 volume。
+**使用者說「做完」或授權清**：使用者在盤點 session 說某個 issue session 做完，或點名某個 worktree 說可以清，判定改跑 `worktree-clean-check.py --user-authorized`。這個模式不看 `result.md` 的自報欄位（`Status`、`Pending authorization`、`Blocker` 等；可推導欄位兩種模式都不讀；沒有 `result.md` 也可以）：第 1 條由使用者點名取代，第 2 條只看 PR read-back，第 3、4 條照擋，第 5 條只看憑證形狀、巢狀 repo 與 `.worktrees/` 內容。`Keep ignored` 與字元白名單、HTML entity 不看，issue session 宣告要保留的 ignored 檔會跟著刪（2026-11-23 使用者決定：交付已合併就夠）；`result.md` 只剩 `Disposable secrets` 會被採用，條件是整份 `result.md` 寫法合格（含字元白名單、HTML entity）、且 `Worktree` 欄就是這個 worktree。旗標只在使用者當次對該 worktree 這樣說時帶，不因為看起來做完了自己帶。exit 0 時這句話就是下列動作的當次授權（全域邊界 3），盤點 session 直接收尾，不再逐項問：關該 worktree 內 idle 的 session 和 terminal、清 worktree 與 branch；使用者說的是「做完」時，再加關 issue（多 repo issue 等每個 worktree 都判定過才關）與刪該 session 留下的匿名 docker volume。步驟見 `references/cli.md`「清理」。merge、改 CI、不屬於該 session 的刪除、花錢或對外的新決定照舊要問。使用者沒說做完時只做上面的直接清，不關 issue、不刪 volume。
 
 授權清一個 worktree 就包含關掉它裡面 idle 的 session 和 terminal，不另外問，也不請使用者自己去關；腳本擋下、使用者看過原因仍說清的時候也一樣。session 不是 idle、或 terminal 有前景指令在跑時，先回報它在做什麼再問（`orca terminal close --all` 會連前景指令一起停）。
 
@@ -79,6 +81,10 @@ Merged: <merge SHA；merge 後補；未 merge 寫「—」>
 | 使用者說「#12 做完了」；`result.md` 還寫 `ready for authorization`、Pending 列著 merge；PR `MERGED` 且 head 等於 HEAD；session 閒置；工作區乾淨 | 帶 `--user-authorized` 判定，過了就收尾 | 自報欄位由使用者的話取代，其餘證據照看 |
 | PR 已 `MERGED`，`result.md` 還寫 `ready for authorization` | 先送回 issue session 補；補不了才問 | 狀態不推進，`issue-status.py` 會判 `unknown` |
 | `result.md` 寫 `merged`，但 session 在跑工具或背景 subagent，或 terminal 有前景指令 | 保留，等它停下再判 | 第 3 條不成立 |
+| issue session 閒置，它的 language server 或 MCP server 還在跑；其餘條件成立 | 直接清 | idle session 自己的 helper 不算還在跑的 process |
+| issue session 閒置，但它用 Bash 背景跑的 dev server 或 `sleep` 還在 | 保留 | 背景工作自成 process group，第 3 條不成立 |
+| `result.md` 的 `Merged` 寫錯、`Branch` 缺、`Candidate SHA` 寫成自由文字；PR `MERGED` 且 head 等於 HEAD；其餘條件成立 | 直接清 | 可推導欄位由腳本取，不讀 |
+| 已交付的 worktree 只剩外掛安裝器寫的 untracked 檔 | 先在 repo 忽略那些路徑（見第 4 條）再判 | 不乾淨不放寬 |
 | `result.md` 與 PR 都對，但 base 之後又改了同一批檔 | 要先問 | `git diff` 不為空，證據條件不放寬 |
 | Codex issue session 還開著 | 要先問 | `stall-check.py` 讀不到 Codex，它的 process 不會被算成閒置 |
 | worktree 內有 ignored 的 `build/`、`.tools/`、`test-results/`，`Keep ignored` 是「無」，其餘條件成立 | 直接清 | ignored 檔預設可清 |
