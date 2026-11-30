@@ -8,7 +8,7 @@
 
 ## 2026-12-01
 
-- **移除實驗性的 session-watch mod**（#101）：`mods/session-watch/`、`scripts/session-watch.py` 與其測試已刪；`worktree-session` 的 `references/cli.md` 主 checkout 接手 session 的啟動指令拿掉 `--plugin-dir`，仍用 `claude -n main-<MMDD>` 啟動時命名。已經帶 mod 開著的 session 不受影響，關掉重開後就不再載入（`--plugin-dir` 指到不存在的路徑時 `claude -p` 照常執行）。之後看各 issue session 狀態用 Orca 側欄、`orca worktree ps`，或 `python3 scripts/issue-status.py --repo <repo>`。主 checkout 若留有被 ignore 的 `mods/session-watch/.claude-plugin/types/`，pull 後手動刪掉 `mods/`。
+- **移除實驗性的 session-watch mod**（#101）：`mods/session-watch/`、`scripts/session-watch.py` 與其測試已刪；`worktree-session` 的 `references/cli.md` 主 checkout 接手 session 的啟動指令拿掉 `--plugin-dir`，仍用 `claude -n main-<MMDD>` 啟動時命名。已經帶 mod 開著的 session 不受影響，照新指令重開就不帶 mod；舊指令的 `--plugin-dir` 指到已刪的路徑時，`claude -p` 照常執行（互動模式未實跑）。之後看各 issue session 狀態用 Orca 側欄、`orca worktree ps`，或 `python3 scripts/issue-status.py --repo <repo>`。主 checkout 若留有被 ignore 的 `mods/session-watch/.claude-plugin/types/`，pull 後手動刪掉 `mods/`。
 
 ## 2026-11-30
 
