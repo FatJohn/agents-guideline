@@ -6,6 +6,10 @@
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
+## 2026-11-30
+
+- **主 checkout 的盤點 session 名稱改成 `main-<MMDD>`**（無 PR）：原本的 `inventory-<MMDD>` 不好懂；`worktree-session` 的 `references/cli.md` 兩處同步，`issue-`、`takeover-`、`side-` 不變。symlink 安裝 pull 後即生效；已開的 session 不會自動改名，要換就在該分頁打 `/rename main-<MMDD>`。
+
 ## 2026-11-27
 
 - **新增共用 skill `ticket-format`**（#90）：開 ClickUp 票、開 GitHub issue、改票描述時載入，描述固定用「要做什麼／驗收條件／不含／背景」四段，加重現步驟、設計稿、待決、完成後回報、子票順序五個選填段；依賴與母子關係走 tracker 原生欄位，後續進度寫留言。symlink 安裝的機器要補建 `~/.claude/skills/ticket-format` 與 `~/.agents/skills/ticket-format` 兩個連結（`docs/install.md` 的 skill 迴圈已含）。
