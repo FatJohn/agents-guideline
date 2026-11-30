@@ -27,7 +27,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 
 **盤點 session**（通常是使用者正在用的那個）只做五件事：現查 tracker 與 open PR，列出可做／blocked 項目、優先序與共用觸點，有共用觸點的 issue 序列開、不同時開；每個 issue（跨 repo 分開做時是每個 repo 的部分）寫一份 brief 到 `<repo>/.worktrees/briefs/<issue>.md`；逐一起 issue session（指令與 fallback 見 `references/cli.md`「盤點 session 與 issue session」）；收結果時只讀各 worktree 的 `.worktrees/result.md` 與 `gh pr view`，起完 issue session 就掛監看（接手盤點 session 時還有沒到 `merged` 的 issue worktree，讀完交接卡就先掛，見 `references/cli.md`「接手 session」的「盤點 session 換手時的監看」）、某個 worktree 交付（merge）了才被叫醒，不逐個分頁問進度（`references/cli.md`「query status／collect」）；交付後依 §3 清 worktree。不逐票讀 source、不收完整回報、不追各 issue 的 CI；issue session 等使用者決定或授權的事留在它的分頁，盤點 session 不搬過來問再轉達，使用者主動在這裡說了才轉達一次；要據 result.md 做決定或清 worktree 而欄位不足或 `unknown` 時才送回該 issue session 補，不自己重跑它的探索或驗收。交來的改檔工作照樣寫 brief 起 session，不因為它寫在交接卡的「下一步」、接手 prompt 點名了某個 skill，或它是同一張票 merge 之後的後續階段（發版、升依賴、同步副本）就自己做；要開幾個 session 照上面「跨 repo 的票」。使用者說「交給主 session」是交給盤點 session 安排，判不出是要它安排還是要它自己做就問一次。盤點 session 自己寫交接卡或接手 prompt 時，下一步的每一項寫明「起 session」或「本 session 做」，會改檔的一律寫前者。一個 issue 交付後要換主題，開新 session，不在大 context 上接新主題。
 
-**brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑，以及「需要使用者決策或授權時：寫進 `result.md` 的 Pending authorization／Blocker，繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR；沒說就寫「無」。issue session 只認這段，merge、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
+**brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑，以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最前面，需要授權或擋住後續的題號寫進 `result.md` 的 Pending authorization／Blocker，繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR；沒說就寫「無」。issue session 只認這段，merge、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
 
 **issue session result**（issue session → 盤點 session）：落地位置 `$(git rev-parse --show-toplevel)/.worktrees/result.md`（自己的 worktree 內）。填不出來的欄寫 `unknown`＋原因，不留空。多 repo issue 在每個子 repo 的 worktree 各寫一份（`Issue` 相同，其餘欄寫該 worktree 自己的事實，`Pending authorization` 與 `Blocker` 也寫該 worktree 自己的，不寫「見另一份 result.md」）；一個 repo 一個 session 時各 session 寫自己那份，一個 session 跨多個 repo 時由它逐份寫。容器有看板時，每次改 `Status` 後同步看板欄位（Orca 的對照與指令見 `references/cli.md`「query status／collect」；看板只給人看，不進判定）：
 
@@ -41,8 +41,8 @@ Keep ignored: <worktree 內被 gitignore、但清 worktree 時不能刪的檔：
 Verification: <CONVERGED | PROSE-ONLY | OPEN | INCONCLUSIVE @<判定卡的受驗狀態：sha 或 sha+指紋>；修正輪數 <n>；探針目錄路徑；未派寫「未驗收」>
 PR / CI: <PR 連結；寫 result.md 當下 `gh pr checks` 一次讀到的 required CI 狀態與對應 SHA，不等它跑完；無 PR 寫「無」>
 Cross-issue risk: <共用觸點、base 變動、與其他 issue 互踩；無則「無」>
-Pending authorization: <待使用者在本 issue session 親口授權的動作；無則「無」>
-Blocker: <一句；無則「無」>
+Pending authorization: <待使用者在本 issue session 親口授權的動作，寫 handoff §5 的題號＋一句；無則「無」>
+Blocker: <一句，有對應題目時帶題號；無則「無」>
 Merged: <merge SHA；merge 後補；未 merge 寫「—」>
 ```
 

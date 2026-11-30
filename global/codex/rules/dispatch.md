@@ -91,6 +91,7 @@ controller 應在 brief 附上仍有效的 diff、檔案行號／段落與測試
 - 大 diff、全文與完整清單由 controller 落檔；readonly role 不寫檔，verifier 僅依既有合約寫 repo 外 probe。readonly role 回「結論＋檔案:行號範圍」而非原文段落，controller 依範圍自讀。
 - 回報必須分級：**已驗證（附證據）／待 CI／未驗證**。
 - controller 整合回報後仍須 read-back 實際檔案與狀態；不把 agent 自述當作完成證據。
+- 寫給使用者的回報裡，待決選擇怎麼分「直接做」與「要問」、要問的題目怎麼寫，照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5「決策題分流」；與 Claude 端 `<REPO>/docs/dispatch.md` §5「何時問使用者」同一套，判法不一致時以要問為準。
 
 ## 5. 卡住時
 
