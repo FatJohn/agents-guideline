@@ -184,18 +184,23 @@ class Delivery(Base):
         self.assertTrue(any("new.txt" in p for p in self.check(self.head)))
 
     def test_base_field_cannot_shrink_delivery_list(self):
-        """Base SHA 自報成 branch 上較新的 commit，交付清單仍從 HEAD 與 PR baseRefOid 的 merge-base 算。"""
+        """Base SHA 自報成 branch 上較新的 commit 也縮不掉交付清單：起點由 HEAD 與 PR baseRefOid 的 merge-base 算，
+        更名前的舊路徑（gh 的 files 不列）仍在清單裡，base 之後把它加回來就擋。"""
+        git(self.wt, "mv", "old.txt", "renamed.txt")
+        git(self.wt, "commit", "-qm", "mv")
+        after_mv = git(self.wt, "rev-parse", "HEAD")
         (self.wt / "second.txt").write_text("2\n")
         git(self.wt, "add", ".")
         git(self.wt, "commit", "-qm", "second")
-        branch_only = git(self.wt, "rev-parse", "HEAD~1")
         self.head = git(self.wt, "rev-parse", "HEAD")
         m = self.merge_commit()
-        (self.repo / "new.txt").write_text("changed\n")
-        git(self.repo, "commit", "-qam", "later")
+        (self.repo / "old.txt").write_text("old\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "re-add")
         git(self.repo, "push", "-q", "origin", "main")
-        self.write(m, Base=branch_only)
-        self.assertTrue(any("交付內容" in p and "new.txt" in p for p in self.check(m)))
+        self.write(m, Base=after_mv)
+        files = [{"path": p} for p in ("new.txt", "renamed.txt", "second.txt")]
+        self.assertTrue(any("交付內容" in p and "old.txt" in p for p in self.check(m, files=files, changedFiles=3)))
 
     def test_local_branch_named_origin_main_does_not_shadow(self):
         m = self.rebase_merge()

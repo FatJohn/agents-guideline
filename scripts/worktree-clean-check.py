@@ -541,7 +541,7 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid):
         if name == "caffeinate" and parent.get(pid) in idle and not children.get(pid) \
                 and all(t.startswith("-") or t.isdigit() for t in tokens[1:]):
             continue
-        if session_helper(pid, idle, parent, pgid, tpgid, args) and name not in SHELLS:
+        if session_helper(pid, idle, parent, pgid, tpgid, args):
             continue
         problems.append(f"worktree 內有還在跑的 process：{pid} {comm}")
     return problems
