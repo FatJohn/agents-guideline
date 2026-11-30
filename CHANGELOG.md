@@ -10,7 +10,7 @@
 
 - **usage-review 新增 `human` 子命令**（#95）：按週量使用者親手打的訊息數、merge 放行／「做完」／清或關的占比、每個 merge 對應幾則、merge 前等待、編號決策的接受比例、清理檢查分自動與使用者授權的通過率與被擋原因，可選加外部 review 行內留言；extract 要加 `--human-text`（資料檔會含訊息原文，分享前先檢查）。分類是啟發式，口徑和 11-30 一次性腳本不同。repo-only skill，pull 後即生效，不用動手。
 
-- **worktree 收尾不必再等使用者說「做完」**（#92，PR 待開）：`worktree-clean-check.py` 把 idle session 自己的 language server、MCP server（同一個 terminal 前景 process group、沿途執行檔名都在 `HELPER_NAMES` 清單內，含 `npx` 起的 `npm exec`）當成 session 的一部分；Bash 背景工作照擋。`result.md` 的 `Branch`、`Base SHA`、`Candidate SHA`、`Dirty`、`Merged` 改由腳本從 git 與 PR 取，缺或寫錯都不擋（重複或接延續行照擋）；`result.md` 的修改時間早於 PR 的 merge 時間、或早於 worktree 最後一次 commit／切 branch 會擋，同一個 worktree 再 merge 下一個 PR 要重寫；`issue-status.py` 在 `merged` 且 PR head 等於 HEAD 時也不再因這幾欄判 `unknown`。symlink 安裝 pull 後即生效；會在 worktree 裡裝專案層 skill（例如 `impeccable install`）的 repo，要在該 repo 忽略安裝出來的路徑。
+- **worktree 收尾不必再等使用者說「做完」**（#92，PR 待開）：`worktree-clean-check.py` 把 idle session 自己的 language server、MCP server（同一個 terminal 前景 process group、沿途執行檔名都在 `HELPER_NAMES` 清單內，含 `npx` 起、不帶參數的 `npm exec <套件>`）當成 session 的一部分；Bash 背景工作照擋。`result.md` 的 `Branch`、`Base SHA`、`Candidate SHA`、`Dirty`、`Merged` 改由腳本從 git 與 PR 取，缺或寫錯都不擋（重複或接延續行照擋）；`result.md` 的修改時間早於 PR 的 merge 時間、或早於 worktree HEAD 最後一次移動（commit、切 branch、reset 這類）會擋，同一個 worktree 再 merge 下一個 PR 要重寫；`issue-status.py` 在 `merged` 且 PR head 等於 HEAD 時也不再因這幾欄判 `unknown`。symlink 安裝 pull 後即生效；會在 worktree 裡裝專案層 skill（例如 `impeccable install`）的 repo，要在該 repo 忽略安裝出來的路徑。
 
 - **主 checkout 的盤點 session 名稱改成 `main-<MMDD>`**（無 PR）：原本的 `inventory-<MMDD>` 不好懂；`worktree-session` 的 `references/cli.md` 兩處同步，`issue-`、`takeover-`、`side-` 不變。symlink 安裝 pull 後即生效；已開的 session 不會自動改名，要換就在該分頁打 `/rename main-<MMDD>`。
 
