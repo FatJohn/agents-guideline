@@ -5,7 +5,7 @@ description: 交接的四張固定卡，Claude 與 Codex 共用：派工 brief �
 
 # handoff — 四張固定卡
 
-交接格式固定，欄位不增不減，讓收的人不必重讀對話。誰在什麼時候用：§1 controller 派工、§2 subagent 回報、§3 verifier 回報、§4 session 收尾或交給另一個 agent。為什麼要這些欄位、缺欄怎麼處理，見 `<REPO>/docs/dispatch.md` §3『派工合約與回報』、§2『修正與驗收輪次』（Codex 對應：`<REPO>/global/codex/rules/dispatch.md`）。issue session 的 brief 與 result 欄位另見 `~/.claude/skills/worktree-session/SKILL.md` §2。
+交接格式固定，欄位不增不減，讓收的人不必重讀對話。誰在什麼時候用：§1 controller 派工、§2 subagent 回報、§3 verifier 回報、§4 session 收尾或交給另一個 agent；§5 寫給使用者的回報裡，待決選擇怎麼分「直接做」與「要問」、題目怎麼寫。為什麼要這些欄位、缺欄怎麼處理，見 `<REPO>/docs/dispatch.md` §3『派工合約與回報』、§2『修正與驗收輪次』（Codex 對應：`<REPO>/global/codex/rules/dispatch.md`）。issue session 的 brief 與 result 欄位另見 `~/.claude/skills/worktree-session/SKILL.md` §2。
 
 ## 1. brief 卡
 
@@ -85,3 +85,46 @@ session → 未來的 session 或另一個 agent，兩平台同一格式：
 - **使用者要開新 session 接手**（「開新 session 繼續」「可以開新的主 session 繼續」「開新 main session 做」；「可以開…」這種句型也是要求，不是在告知可以收尾）：這是要你把新 session 啟動起來，不是要一段 prompt 或交接筆記。存好卡後照 `~/.claude/skills/worktree-session/references/cli.md`「接手 session」（Codex：`<REPO>/global/shared/skills/worktree-session/references/cli.md`）啟動並 read-back 提示已送達，再告訴使用者到哪個分頁繼續。主對話 context 到門檻、還有未做的 phase 時的交接同樣由你啟動，不等使用者開口。使用者明說「給我 prompt」，或該節的啟動方式在這台機器不可用時，才改給可直接貼的指令，並明說沒有啟動。使用者要另開 session 做旁支調查或別的事（「開新 session 幫我查 X」，不是接手同一件工作）時不寫交接卡，照同一節的「旁支 session」寫 brief 再啟動。兩種都要開成使用者看得到的互動 session，不用 `claude -p`、`claude --bg` 或背景執行代替，除非使用者明說要 headless 或背景執行。
 - **內容**：只寫耐久狀態，不重述對話；事實與猜測分開；完成項附驗證分級，沒驗就寫未驗證；不寫 secrets、token、憑證與原始 log，必要時只引關鍵一行；短到一分鐘內掃得完。
 - **compact 保留指示**就是這張卡的精簡版：目標、授權、未完成項目、在途 subagent（名稱、任務、worktree／分支）、產物證據位置；規則見 `<REPO>/docs/dispatch.md` §6『主對話 context 管理』。
+
+## 5. 決策題分流
+
+寫給使用者看的回報（回合結束的回覆、§4 交接卡的「風險／待確認」、issue session `result.md` 的 `Pending authorization`／`Blocker`）裡，每個待決選擇先分成「直接做」或「要問」，再照下面的版面寫。§2 回報卡是給 controller 的，不適用本節。已在本 session 授權的動作照授權執行，不算待決選擇。
+
+**直接做**：下列五條同時成立。任一條不成立，或判不出某條成不成立，就是「要問」：
+
+1. **可逆**：改回只動 agent 自己這次產出的檔或 commit（改名、搬檔、換實作、revert），不碰別人建立的檔、遠端、使用者資料或已發佈的東西。
+2. **在 brief 範圍內**：落在 brief 的目標與 Scope，不改變票的行為、契約或驗收條件，也不是範圍外的既有問題。
+3. **有明確建議**：能指出一個選項，並寫出可查的依據（repo 慣例、brief 或驗收條件、實跑得出的差異）；依據只剩偏好（文案語氣、提案方向）不算。
+4. **不屬於需要當次授權的動作**：全域入口邊界 3 列的動作，以及 Claude：`<REPO>/docs/dispatch.md` §5「何時問使用者」第一條、Codex：`<REPO>/global/codex/rules/dispatch.md` §1「派工判斷」的「CI／release 設定」段列的改 CI／release 設定。清單以那兩處為準，本節不另抄；brief 的授權段也不因本節變寬。
+5. **不落高風險側**：`<REPO>/global/shared/rules/judgment.md` 2「不可逆副作用的定義」的高風險側。
+
+直接做的選擇照建議做完，列進回報的「已照建議做，可改」，每項一行：`- <做了什麼>；改回：<怎麼改回>`。
+
+**要問**的選擇不動手，繼續做不被它擋住的部分。每題固定五行：
+
+```text
+Q<n>. <要決定什麼，一句>
+背景：<一行；不假設讀者記得前文，用到的檔名、題號、名詞在這行講清楚>
+選項：A <…>｜B <…>
+建議：<選項＋一句理由>
+不回答時：<agent 會怎麼做：繼續哪些、哪部分停著、哪個動作不做>
+```
+
+題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（push、開 PR、merge、留言、刪除）也是一題，建議與不回答時照寫。
+
+**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.md` 的 `Pending authorization`／`Blocker` 欄只寫一行：題號＋一句摘要（例：`Q1 push branch＋開 PR；Q3 是否順手修 parse_date 的時區問題`），完整題目留在回覆裡；這兩欄後面不能接延續行（`<REPO>/scripts/worktree-clean-check.py` 會擋）。
+
+**正反例**：
+
+| 選擇 | 分流 | 依據 |
+|---|---|---|
+| 新 helper 的檔名與擺放，照 repo 既有的 `utils/` 慣例 | 直接做 | 五條都成立；改回＝`git mv` |
+| 兩個外部行為相同、測試都過的實作擇一（`functools.lru_cache` 或手寫 dict 快取） | 直接做 | 改回＝換實作、重跑同一組測試 |
+| Scope 內補必要的實作檔、測試檔或 dependency | 直接做 | 不擴大功能、契約、權限或外部影響 |
+| 刪掉自己這次建立、還沒 commit 的暫存檔 | 直接做 | 自己建立的；邊界 3 管的是非自己建立的檔 |
+| 順手修範圍外的既有 bug（相鄰函式的 off-by-one） | 要問 | 第 2 條；`judgment.md` 15 不順手改 |
+| 會改變票的行為或驗收條件（要不要相容舊設定 key、公開函式的回傳型別要不要改） | 要問 | 第 2 條 |
+| 刪除非自己建立的檔、在 issue／PR 留言、push、merge | 要問 | 第 4 條；brief 授權段列了的照授權做 |
+| 改 CI／release 設定 | 要問 | 第 4 條 |
+| migration 刪除既有使用者資料欄位 | 要問 | 第 1、5 條 |
+| 文案語氣、提案方向，說不出可查的依據 | 要問 | 第 3 條 |
