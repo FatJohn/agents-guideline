@@ -8,9 +8,9 @@ worktree 並回報。全部檢查都會跑完，一次列出所有原因。exit 
 不刪任何東西。
 
 result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA、Candidate SHA、Dirty、Merged）不讀、不比對，缺了或
-寫錯都不擋：branch 取 `git worktree list`，交付清單的起點取 HEAD 與 PR baseRefOid 的 merge-base，HEAD 由「PR head 等於 HEAD」
-綁定，dirty 由 git status 判，merge commit 取 PR read-back。來源證明只留 `Worktree` 欄等於這個 worktree、`Issue` 有值與整份
-寫法合格（2026-11-30，issue #92）。
+寫錯都不擋（重複或後面接延續行照擋）：branch 取 `git worktree list`，交付清單的起點取 HEAD 與同 branch 各 MERGED PR
+baseRefOid 的 merge-base，HEAD 由「PR head 等於 HEAD」綁定，dirty 由 git status 判，merge commit 取 PR read-back。來源證明只留
+`Worktree` 欄等於這個 worktree、`Issue` 有值、整份寫法合格，以及 result.md 的 mtime 不早於該 PR 的 mergedAt（2026-11-30，issue #92）。
 
 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）：使用者當次對這個 worktree 說做完或授權清時才帶。
 不看 result.md 的自報欄位、`Keep ignored`、字元白名單與 HTML entity，沒有 result.md 也可以；PR read-back、交付內容
@@ -30,14 +30,18 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
     （2026-11-11 使用者決定接受這個殘留，不再列舉）；
   - 讀不到的目錄：git status 只在 stderr 警告、不列出它（ignored 目錄底下讀不到的子目錄另會擋）；
   - 互動 shell 只跑 builtin 迴圈、沒有子程序時，看起來和閒置相同；
-  - idle session 的 helper（見 session_helper）：留在 session 的 process group 卻忽略 SIGHUP（nohup）的子孫，關 session
-    後不會跟著結束；MCP server 或 LSP 自己再起、沒有脫離 process group 也沒經過 shell 的工作，看起來和 helper 相同；
+  - idle session 的 helper（見 session_helper）：留在 session 的 process group 卻忽略或攔截 SIGHUP（nohup）的子孫，關 session
+    後不會跟著結束（macOS 的 ps 沒有 sigignore／sigcatch 欄，讀不到）；session、MCP server 或 LSP 直接起、執行檔名在
+    HELPER_NAMES 裡的工作（例如 `node build.js`），看起來和 helper 相同；
+  - 非判定欄同一行用單一空白接 `Blocker:`／`Pending authorization:`（`Verification: x Blocker: …`）：只認行首與 INLINE 的
+    兩個空白分隔，不判讀這種寫法；
   - session 在等使用者回答時，stall-check 的狀態也是 idle；
   - stacked PR：內容核對的對象是該 PR 的 base branch，不一定是 main；
   - `--user-authorized`：`Pending authorization` 真的列了還沒做的事也不擋；`Keep ignored` 宣告要保留的 ignored 檔
     會跟著刪（2026-11-23 使用者決定接受：交付已合併就夠）。
 exit code：可清 0；不可清 1；參數錯 2。"""
 import argparse
+import datetime
 import fnmatch
 import json
 import os
@@ -51,6 +55,12 @@ from pathlib import Path
 STALL_CHECK = Path(__file__).resolve().parent / "stall-check.py"
 TIMEOUT = 60
 SHELLS = {"zsh", "bash", "sh", "fish", "dash"}  # 只有 idle 的 claude 當子程序時也算閒置：Orca 的分頁是 `-zsh -l` → `claude`
+# idle session helper 鏈上每個 process 的執行檔名（argv[0] 的 basename，不分大小寫）都要在這裡，認不得的一律不算 helper：
+# shell、sudo、env、caffeinate、make 與另一個 claude 會執行任意指令，列舉不完（2026-11-30 對抗性探測：ksh、pwsh、
+# `busybox sh`、路徑含空白的 bash 都繞過了 shell 名單）。名稱來自實測與被擋紀錄（node、sourcekit-lsp、dart）與常見的
+# LSP／MCP 啟動方式；沒列到的 helper 只是照擋。
+HELPER_NAMES = {"node", "bun", "deno", "python", "python3", "uv", "uvx", "dart", "java", "gopls", "rust-analyzer", "clangd"}
+HELPER_NAME_RE = re.compile(r"python3\.\d+|.*(?:-lsp|language-?server|langserver)")
 # 舊白名單：工具專屬、重建得回來的 ignored 目錄，整包放行、不逐檔看。build、bin、out 這類泛用名不列：常是一般目錄，
 # 裡面可能放密鑰或本地 commit，所以走下面 CREDENTIAL_PATTERNS 的逐檔比對。比對 status 回報為目錄（尾 `/`）的最後一段，
 # 或 self_ignoring_root 認得的自我忽略目錄。
@@ -86,7 +96,8 @@ PS_RE = re.compile(r"\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)(?:\s(.*))?$")
 KEYS = ("Issue", "Status", "Worktree", "Branch", "Base SHA", "Candidate SHA", "Dirty", "Files changed", "Keep ignored",
         "Verification", "PR / CI", "Cross-issue risk", "Pending authorization", "Blocker", "Merged")
 OPTIONAL = ("Disposable secrets",)  # 可省略；出現就只能一行
-# 可由 git 與 PR 算出、腳本不讀的欄位（docstring）：缺、重複、格式不對都不擋。仍列在 KEYS 裡，供分辨「下一行是不是欄位」。
+# 可由 git 與 PR 算出、腳本不讀的欄位（docstring）：缺、格式不對都不擋；重複與行首是這些欄的延續行照擋，免得它們成了
+# 判定欄之外寫「還要等授權」的地方（2026-11-30 對抗性探測）。仍列在 KEYS 裡，供分辨「下一行是不是欄位」。
 DERIVED = ("Branch", "Base SHA", "Candidate SHA", "Dirty", "Merged")
 # 模板裡只有這兩行是同一行多欄；其他欄的值就是整行剩下的內容，判定欄不能藏在別的欄後面。
 INLINE = {"Worktree": ("Branch",), "Base SHA": ("Candidate SHA", "Dirty")}
@@ -145,11 +156,9 @@ def parse_result(text):
     for key in KEYS + OPTIONAL:
         loose = re.compile(r"(?:^\s*(?:[-*>#\d.]+\s*)?(?:\*\*)?|\s\s|\t)" + re.escape(key) + r"(?:\*\*)?\s*[:：]", re.IGNORECASE)
         hits = sum(1 for ln in lines if loose.search(ln))
-        if key in DERIVED:
-            continue
-        if key in OPTIONAL and hits > 1:
+        if key in OPTIONAL + DERIVED and hits > 1:
             problems.append(f"result.md 的 {key} 欄最多一行，實際 {hits} 行")
-        elif key not in OPTIONAL and hits != 1:
+        elif key not in OPTIONAL + DERIVED and hits != 1:
             problems.append(f"result.md 的 {key} 欄應恰好一行，實際 {hits} 行")
     for i, ln in enumerate(lines):
         nxt = lines[i + 1] if i + 1 < len(lines) else ""
@@ -157,7 +166,7 @@ def parse_result(text):
         if re.match(r"(?:Status|Pending authorization|Blocker|Keep ignored):", ln) and not LINE_START_RE.match(nxt) \
                 and not at_end:
             problems.append(f"result.md 的 {ln.split(':')[0]} 欄後面不是下一個欄位")
-        if re.match(r"Disposable secrets:", ln) and nxt.strip() and not LINE_START_RE.match(nxt) \
+        if re.match(r"(?:" + "|".join(map(re.escape, DERIVED + OPTIONAL)) + r"):", ln) and nxt.strip() and not LINE_START_RE.match(nxt) \
                 and not nxt.startswith("#"):
             problems.append(f"result.md 的 {ln.split(':')[0]} 欄後面有延續行")
     # Keep ignored 決定刪不刪：正規化後任何近似寫法（`Keep-ignored`、`KeepIgnored`、全形）在任何位置再出現一次就判不出，擋
@@ -208,7 +217,7 @@ def query_prs(repo, branch):
     if not slug:
         return None
     rc, out = run(["gh", "-R", slug, "pr", "list", "--head", branch, "--state", "all", "--limit", "5",
-                   "--json", "number,state,headRefOid,baseRefName,baseRefOid,mergeCommit,url,files,changedFiles"])
+                   "--json", "number,state,headRefOid,baseRefName,baseRefOid,mergeCommit,mergedAt,url,files,changedFiles"])
     if rc != 0:
         return None
     try:
@@ -232,9 +241,19 @@ def self_report_problems(fields):
     return problems
 
 
-def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False):
+def merged_after(pr, mtime):
+    """result.md 在這個 PR merge 之後才寫：同 branch 第二輪的 PR merge 了、或 worktree 換了 branch 時，上一輪寫的
+    `Status: merged` 不算這一輪的自報（2026-11-30 對抗性探測）。mergedAt 讀不懂就當不成立。"""
+    try:
+        when = datetime.datetime.fromisoformat(pr.get("mergedAt").replace("Z", "+00:00")).timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return mtime is not None and mtime >= when
+
+
+def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None):
     """第 2、4 條：result.md 的自報欄位、PR read-back、完整交付 diff 都在 PR 的 base 上。
-    authorized（使用者當次說做完或授權清）時不看 result.md 的自報欄位。交付清單的起點兩種模式都由 git 算。"""
+    authorized（使用者當次說做完或授權清）時不看 result.md 的自報欄位與它的 mtime。交付清單的起點兩種模式都由 git 算。"""
     problems = [] if authorized else self_report_problems(fields)
     prs = query_prs(repo, branch)
     if prs is None:
@@ -245,6 +264,8 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False)
     if len(merged) != 1:
         return problems + ["沒有恰好一個 MERGED 且 head 等於 worktree HEAD 的 PR"]
     pr = merged[0]
+    if not authorized and not merged_after(pr, result_mtime):
+        problems.append("result.md 比這個 PR 的 mergedAt 舊（或 mergedAt 讀不懂），是上一輪的自報")
     merge_oid = (pr.get("mergeCommit") or {}).get("oid")
     merge_oid = merge_oid if isinstance(merge_oid, str) and FULL_SHA_RE.fullmatch(merge_oid) else ""
     base_ref = pr.get("baseRefName")
@@ -262,12 +283,14 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False)
         return problems + ["PR 的檔案清單是空的或不完整，算不出交付清單"]
     # 起點取 PR 的 baseRefOid（merge 前的 base）與 HEAD 的 merge-base，不取 origin/<base>：一般 merge commit 合併後
     # HEAD 已是 base 的祖先，merge-base 就是 HEAD，diff 是空的，更名前的舊路徑會漏掉（gh 的 files 只列新路徑）。
-    base_oid = pr.get("baseRefOid")
-    full = isinstance(base_oid, str) and FULL_SHA_RE.fullmatch(base_oid)
-    rc, out = git(wt, "merge-base", "HEAD", base_oid) if full else (1, "")
+    # 同 branch 每個 MERGED PR 的 baseRefOid 都算進去（octopus）：PR#1 merge 後在 base 被 revert、PR#2 再 merge 時，
+    # PR#2 的 base 已含 C1，只看它會漏掉 C1 的檔（2026-11-30 對抗性探測）。
+    base_oids = [p.get("baseRefOid") for p in prs if p.get("state") == "MERGED"]
+    full = all(isinstance(b, str) and FULL_SHA_RE.fullmatch(b) for b in base_oids)
+    rc, out = git(wt, "merge-base", "--octopus", "HEAD", *base_oids) if full else (1, "")
     base = out.strip()
     if rc != 0 or not HEX_RE.fullmatch(base) or base == head:
-        return problems + ["算不出 HEAD 與 PR baseRefOid 的 merge-base（或它就是 HEAD），算不出交付清單"]
+        return problems + ["算不出 HEAD 與各 MERGED PR baseRefOid 的 merge-base（或它就是 HEAD），算不出交付清單"]
     rc, out = git(wt, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
     if rc != 0:
         return problems + ["讀不到交付清單"]
@@ -476,30 +499,33 @@ def under(path, wt):
     return path == wt or path.startswith(wt + "/")
 
 
-def is_shell(argv):
-    return os.path.basename((argv.split() or [""])[0]).lstrip("-") in SHELLS
+def helper_name(argv):
+    name = os.path.basename((argv.split() or [""])[0]).casefold()
+    return name in HELPER_NAMES or bool(HELPER_NAME_RE.fullmatch(name))
 
 
-def session_helper(pid, idle, parent, pgid, tpgid, args):
+def session_helper(pid, idle, sessions, parent, pgid, tpgid, args):
     """idle session 自己起、關 session 時會跟著結束的子孫（LSP、MCP server 與它們的子程序）。條件：往上找得到 idle session，
-    沿途（含自己）每一個 process 都和該 session 同一個 process group、都不是 shell，且這個 group 是 terminal 的前景 group。
+    沿途（含自己）每一個 process 都和該 session 同一個 process group、執行檔名在 HELPER_NAMES、不是任何 claude session
+    （sessions：stall-check 列出的全部 pid），且這個 group 是 terminal 的前景 group。
     2026-11-30 實測（Claude Code 2.1.332）：LSP 是 claude 的直接子程序，它與 tsserver 子孫都和 claude 同 pgid、同 tty，
     terminal 關掉時前景 group 整組收到 SIGHUP，關 pty 後 LSP 全部消失；Bash 工具（含 run_in_background）的指令跑在
     `zsh -c` 底下、自成 process group 也沒有 tty，所以被這裡排除，照擋。"""
     chain, q = [], pid
     while q not in idle:
-        if q in chain or q not in parent or q <= 1:
+        if q in chain or q in sessions or q not in parent or q <= 1:
             return False
         chain.append(q)
         q = parent[q]
     group = pgid.get(q)
     return bool(chain) and group is not None and tpgid.get(q) == group \
-        and all(pgid.get(c) == group and not is_shell(args.get(c, "")) for c in chain)
+        and all(pgid.get(c) == group and helper_name(args.get(c, "")) for c in chain)
 
 
 def idle_problems(wt, rows, lsof_out, ps_out, self_pid):
     """第 3 條。純函式：所有輸入都已取得（ps_out 的欄位是 PS_FORMAT）。self_pid 必須出現在 lsof 輸出，證明 lsof 真的列得到 process。"""
     problems, idle = [], set()
+    sessions = {int(r["pid"]) for r in rows}
     for r in rows:
         if under(os.path.realpath(r.get("cwd") or ""), wt):
             if r.get("state") == "idle":
@@ -541,7 +567,7 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid):
         if name == "caffeinate" and parent.get(pid) in idle and not children.get(pid) \
                 and all(t.startswith("-") or t.isdigit() for t in tokens[1:]):
             continue
-        if session_helper(pid, idle, parent, pgid, tpgid, args):
+        if session_helper(pid, idle, sessions, parent, pgid, tpgid, args):
             continue
         problems.append(f"worktree 內有還在跑的 process：{pid} {comm}")
     return problems
@@ -601,7 +627,11 @@ def evaluate(repo, wt, fetch=True, authorized=False):
     if rc != 0:
         return problems + ["讀不到 HEAD"], fields or {}
     head = head.strip()
-    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized)
+    try:
+        mtime = os.stat(result).st_mtime
+    except OSError:
+        mtime = None
+    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime)
     problems += check_tree(wt, fields, authorized)
     problems += check_idle(wt)
     return problems, {**(fields or {}), "head": head, "branch": branch}
