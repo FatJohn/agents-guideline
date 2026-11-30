@@ -8,6 +8,7 @@
 
 ## 2026-11-30
 
+- **usage-review 新增 `human` 子命令**（#95）：按週量使用者親手打的訊息數、merge 放行／「做完」／清或關的占比、每個 merge 對應幾則、merge 前等待、編號決策的接受比例、清理檢查分自動與使用者授權的通過率與被擋原因，可選加外部 review 行內留言；extract 要加 `--human-text`（資料檔會含訊息原文，分享前先檢查）。分類是啟發式，口徑和 11-30 一次性腳本不同。repo-only skill，pull 後即生效，不用動手。
 - **主 checkout 的盤點 session 名稱改成 `main-<MMDD>`**（無 PR）：原本的 `inventory-<MMDD>` 不好懂；`worktree-session` 的 `references/cli.md` 兩處同步，`issue-`、`takeover-`、`side-` 不變。symlink 安裝 pull 後即生效；已開的 session 不會自動改名，要換就在該分頁打 `/rename main-<MMDD>`。
 
 ## 2026-11-27
