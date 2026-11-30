@@ -23,6 +23,8 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
   - 手寫的 result.md：來源是交付檔的自報；result.md 模板之外的備註不判讀語意，只擋白名單外的字元、HTML entity 與第二個近似 `Keep ignored` 的字串；
     可推導欄位同一行的值、隔一個空行或 `#` 行之後的自由文字（「先別清」）也一樣不判讀（issue #92 要求這幾欄格式不對不擋）；
   - result.md 的新舊只看 mtime：上一輪的 result.md 在這一輪 merge 之後又被編輯過（任何一行），就當成這一輪的自報；
+    reflog 只讀 `git reflog HEAD`：worktree 的 logs/HEAD 被刪又關掉 logAllRefUpdates 時會退回讀 branch 的 reflog、帶
+    GIT_COMMITTER_DATE 的 checkout 會寫進假時間、從別的 checkout `update-ref` 移動 branch 不寫這個 worktree 的 HEAD reflog；
   - 同一個 worktree 換了 branch 名再開下一個 PR：`gh pr list --head` 查不到舊 branch 的 PR，舊 PR 在 base 被 revert 時，
     交付清單的起點會漏掉它的 commit。不補：要補就得把 head 不在 HEAD 歷史上的 PR 也算進起點，branch 重設到新 base
     再做一輪時會把 base 上別人的改動吸進清單，大量誤擋；
@@ -311,9 +313,20 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False,
     # HEAD 已是 base 的祖先，merge-base 就是 HEAD，diff 是空的，更名前的舊路徑會漏掉（gh 的 files 只列新路徑）。
     # 同 branch 每個 head 在 HEAD 歷史上的 MERGED PR，baseRefOid 都算進去（octopus）：PR#1 merge 後在 base 被 revert、
     # PR#2 再 merge 時，PR#2 的 base 已含 C1，只看它會漏掉 C1 的檔（2026-11-30 對抗性探測）。head 不在 HEAD 歷史上的
-    # （branch 重設到新的 base 再做一輪、同名 branch 以前的 PR）不算：它的 base 會把 base 上別人的改動吸進清單（code-review）。
-    base_oids = [p.get("baseRefOid") for p in prs if p.get("state") == "MERGED" and isinstance(p.get("headRefOid"), str)
-                 and FULL_SHA_RE.fullmatch(p["headRefOid"]) and git(wt, "merge-base", "--is-ancestor", p["headRefOid"], "HEAD")[0] == 0]
+    # （squash／rebase merge 後 branch 重設到新的 base 再做一輪、同名 branch 以前的 PR）不算進起點：它的 base 會把 base 上
+    # 別人的改動吸進清單（code-review）；改把它的 files 併進比對清單，它在 base 被 revert 時照擋（第三輪對抗性探測）。
+    base_oids, other_files = [], set()
+    for p in prs:
+        if p.get("state") != "MERGED":
+            continue
+        h = p.get("headRefOid")
+        if isinstance(h, str) and FULL_SHA_RE.fullmatch(h) and git(wt, "merge-base", "--is-ancestor", h, "HEAD")[0] == 0:
+            base_oids.append(p.get("baseRefOid"))
+            continue
+        files = [f.get("path") for f in (p.get("files") or []) if f.get("path")]
+        if not files or len(files) != p.get("changedFiles"):
+            return problems + [f"PR #{p.get('number')} 的檔案清單是空的或不完整，算不出交付清單"]
+        other_files.update(files)
     full = all(isinstance(b, str) and FULL_SHA_RE.fullmatch(b) for b in base_oids)
     rc, out = git(wt, "merge-base", "--octopus", "HEAD", *base_oids) if full else (1, "")
     base = out.strip()
@@ -322,8 +335,8 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False,
     rc, out = git(wt, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
     if rc != 0:
         return problems + ["讀不到交付清單"]
-    # 併入 PR 的 files；git diff 補上更名前的舊路徑。
-    paths = sorted(set(pr_files) | {p for p in out.split("\0") if p})
+    # 併入 PR 的 files 與 head 不在 HEAD 歷史上的 MERGED PR 的 files；git diff 補上更名前的舊路徑。
+    paths = sorted(set(pr_files) | other_files | {p for p in out.split("\0") if p})
     rc, out = run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(wt), "diff", "--name-only",
                    "--no-renames", target, "HEAD", "--", *paths])
     if rc != 0:
