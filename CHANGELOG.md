@@ -8,6 +8,8 @@
 
 ## 2026-12-01
 
+- **Orca 看板欄位改由 hook 跟著 `result.md` 的 Status 自動設定**（#102）：新增 `PostToolUse` hook `hooks/orca-board-sync.sh`，Write、Edit 或 Bash 改了 worktree 的 `.worktrees/result.md` 的 `Status`，就照原對照表設 Orca 看板欄位（等使用者的標未讀）；`worktree-session` 不再要求 issue session 自己跑 `orca worktree set`。**要動手**：把 `global/claude/settings.snippets.json` 裡 matcher 為 `Write|Edit|MultiEdit|Bash` 的那段追加進 `~/.claude/settings.json` 的 `hooks.PostToolUse`（見 `docs/install.md`「選配：result.md 的 Status 同步 Orca 看板」），新開的 session 才會生效；沒登記時看板不會再有人同步。Codex 起的 issue session 沒有對應 hook。
+
 - **移除實驗性的 session-watch mod**（#101）：`mods/session-watch/`、`scripts/session-watch.py` 與其測試已刪；`worktree-session` 的 `references/cli.md` 主 checkout 接手 session 的啟動指令拿掉 `--plugin-dir`，仍用 `claude -n main-<MMDD>` 啟動時命名。已經帶 mod 開著的 session 本身照常運作，但 pull 之後它的 pane 讀不到狀態表腳本，標題會變成「讀取失敗」、只留上一輪的列，不要當成現況看（讀碼推論，未實跑）；照新指令重開就不帶 mod；舊指令的 `--plugin-dir` 指到已刪的路徑時，`claude -p` 照常執行（互動模式未實跑）。之後看各 issue session 狀態用 Orca 側欄、`orca worktree ps`，或 `python3 scripts/issue-status.py --repo <repo>`。主 checkout 若留有被 ignore 的 `mods/session-watch/.claude-plugin/types/`，pull 後手動刪掉 `mods/`。
 
 ## 2026-11-30
