@@ -233,12 +233,50 @@ class Delivery(Base):
         """同名 branch 以前的 PR（head 不在 HEAD 歷史上、base 本機也沒有）不影響起點。"""
         m = self.rebase_merge()
         self.write(m)
-        old = {"number": 0, "state": "MERGED", "headRefOid": "e" * 40, "baseRefOid": "d" * 40, "baseRefName": "main"}
+        old = {"number": 0, "state": "MERGED", "headRefOid": "e" * 40, "baseRefOid": "d" * 40, "baseRefName": "main",
+               "files": [{"path": "a.txt"}], "changedFiles": 1}  # 只比對它的 files，base 本機沒有也不影響起點
         files = [{"path": "new.txt"}]
         pr = {"number": 1, "state": "MERGED", "headRefOid": self.head, "baseRefName": "main", "baseRefOid": self.base,
               "mergeCommit": {"oid": m}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u", "files": files, "changedFiles": 1}
         with mock.patch.object(wcc, "query_prs", return_value=[pr, old]):
             self.assertEqual(wcc.evaluate(str(self.repo), str(self.wt))[0], [])
+
+    def test_squash_merged_pr_reverted_after_reset_round_is_blocked(self):
+        """PR#1 squash merge 成 S1；worktree 重設到 origin/main 做第二輪（PR#2 base=S1）也 merge；之後 base 把 S1 revert。
+        PR#1 的 head 不在 HEAD 歷史上、不算進起點，但它的 files 仍要比對（第三輪對抗性探測）。"""
+        first = self.head
+        git(self.repo, "merge", "-q", "--squash", "feat/x")
+        git(self.repo, "commit", "-qm", "squash 1")
+        git(self.repo, "push", "-q", "origin", "main")
+        s1 = git(self.repo, "rev-parse", "HEAD")
+        git(self.wt, "fetch", "-q", "origin")
+        git(self.wt, "reset", "-q", "--hard", "origin/main")
+        (self.wt / "new2.txt").write_text("2\n")
+        git(self.wt, "add", ".")
+        git(self.wt, "commit", "-qm", "second")
+        self.head = git(self.wt, "rev-parse", "HEAD")
+        m2 = self.rebase_merge()
+        git(self.repo, "revert", "--no-edit", s1)
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write(m2)
+        pr1 = {"number": 1, "state": "MERGED", "headRefOid": first, "baseRefName": "main", "baseRefOid": self.base,
+               "mergeCommit": {"oid": s1}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u",
+               "files": [{"path": "new.txt"}], "changedFiles": 1}
+        pr2 = {**pr1, "number": 2, "headRefOid": self.head, "baseRefOid": s1, "mergeCommit": {"oid": m2},
+               "files": [{"path": "new2.txt"}]}
+        with mock.patch.object(wcc, "query_prs", return_value=[pr2, pr1]):
+            problems = wcc.evaluate(str(self.repo), str(self.wt))[0]
+        self.assertTrue(any("交付內容" in p and "new.txt" in p for p in problems), problems)
+        with mock.patch.object(wcc, "query_prs", return_value=[pr2, {**pr1, "changedFiles": 2}]):
+            self.assertTrue(any("PR #1 的檔案清單" in p for p in wcc.evaluate(str(self.repo), str(self.wt))[0]))
+
+    def test_gh_query_asks_for_pr_limit(self):
+        seen = []
+        with mock.patch.object(wcc, "run", side_effect=lambda cmd, cwd=None: (seen.append(cmd), (0, "[]"))[1]), \
+                mock.patch.object(wcc, "git", return_value=(0, "git@github.com:o/r.git")):
+            wcc.query_prs("/r", "feat/x")
+        gh = next(c for c in seen if c[0] == "gh")
+        self.assertEqual(gh[gh.index("--limit") + 1], str(wcc.PR_LIMIT))
 
     def test_pr_list_at_limit_is_blocked(self):
         m = self.rebase_merge()
@@ -486,6 +524,11 @@ class ResultFields(Base):
         git(self.wt, "switch", "-q", "feat/x")
         self.assertTrue(any("reflog" in p for p in self.check(self.m)))
         self.assertEqual(self.check(self.m, authorized=True), [])
+        moved = wcc.head_moved_at(str(self.wt))
+        os.utime(rp, (moved + 0.9, moved + 0.9))  # 同一秒：判不出先後，擋
+        self.assertTrue(any("reflog" in p for p in self.check(self.m)))
+        os.utime(rp, (moved + 1, moved + 1))
+        self.assertEqual(self.check(self.m), [])
 
     def test_unreadable_merged_at_blocked(self):
         self.write(self.m)
