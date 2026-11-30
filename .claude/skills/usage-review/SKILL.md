@@ -100,12 +100,12 @@ python3 <SK>/scripts/report.py escapes --data "$TMPDIR/ur-data.json" --prs "$TMP
 | 類別 | 判法 | 算不算人工訊息 |
 |---|---|---|
 | `harness` | 開頭是 `<bash-input>`／`<bash-stdout>`／`<bash-stderr>`（`!` 指令回顯）或 `[Request interrupted` | 不算 |
-| `test_prompt` | 含 `reply with`／`reply only`／`不要用任何工具`；session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；skill 對照測試的兩句固定開場 | 不算 |
-| `brief` | session 第一則且超過 400 字 | 不算 |
+| `test_prompt` | session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；或 session 第一則含 `reply with`／`reply only`／`不要用任何工具`、skill 對照測試的兩句固定開場 | 不算 |
+| `brief` | session 第一則（`harness` 不算第一則）且超過 400 字 | 不算 |
 | `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到 `result.md` 的 | 不算 |
-| `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」、前面沒有「不要／先不／暫緩」等否定；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
-| `done` | 120 字以內、含「做完」 | 算 |
-| `cleanup` | 40 字以內、開頭是「清」「關」或含「清掉」「關掉」「刪掉」 | 算 |
+| `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」；不是問句（結尾「嗎」「呢」或問號），沒有「不要／先不／暫緩」等否定、緊貼的「不／沒／還沒 merge」、`merge conflict`、`merged`；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
+| `done` | 120 字以內、含「做完」；問句（「這邊做完了？」）也算，同樣是使用者在收尾那一步打的字 | 算 |
+| `cleanup` | 40 字以內、整則只有「清」或「關」，或含「清掉」「關掉」「刪掉」；不是問句，沒有「不要／不用／不」等否定 | 算 |
 | `other` | 其餘，含不屬於放行的長訊息 | 算 |
 
 ```bash
@@ -117,8 +117,8 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
   --prs "$TMPDIR/prs.json" --review-comments "$TMPDIR/rc.json" --author "$(gh api user -q .login)"
 ```
 
-- `--human-text` 讓 extract 多存三樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄的時間與文字尾段、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
-- 編號決策：每行開頭的編號（至少兩項）、`<=` 箭頭、或 40 字內的「1 好 2 改」。項目是同意類字眼或 4 字以內算接受，含問號算反問，其餘算有改或補充。
+- `--human-text` 讓 extract 多存三樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄（不含 `<synthetic>`）的時間、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
+- 編號決策：每行開頭的編號（至少兩項，`10:30` 這類時間不算）、`<=` 箭頭、或 40 字內的「1 好 2 改」；空項目略過。項目含問號算反問；否則開頭是同意類字眼（ok、好、可以、要、做、跑、補、開、清、關、merge 等，不含「改」）且後面不超過 6 字，或整項 4 字以內，算接受；其餘算有改或補充。「改」單獨回覆算接受，「改成 B 方案」算有改。
 - 清理檢查：指令帶 `--user-authorized` 算使用者授權模式，其餘算自動。一次呼叫可能是迴圈、印出多個判定，通過率的分母是判定數；輸出裡找不到判定的呼叫列在 `unparsed_calls`。被擋原因取第一個冒號或括號前的字，路徑、引號內的值與數字正規化，同一判定內同類原因只算一次。
 - review 留言：PR 清單內、非 `--author` 發的頂層行內留言算外部留言；`--author` 的回覆按字眼分修、不修、其他。不受 `--window` 篩選。
 - `--samples N` 每類（含三種決策項目）按時間平均取 N 則原文，供人工核對；原文可能有專案名稱，貼到公開處前先去識別化，只貼數字表時不會帶出原文。
@@ -129,7 +129,8 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
 - merge 放行後有沒有真的 merge、清理後有沒有真的清：只看訊息字面。
 - 等待時間是 agent 最後一筆記錄到使用者回覆的牆鐘，不分使用者在忙別的還是沒看到。
 - 其他裝置、claude.ai、手機上的訊息不在本機。
-- 跨過 `extract --since` 的 session：brief 以窗口內第一則判定，起點前已開的 session 的第一則長訊息會被當成 brief；等待時間的前一筆 assistant 記錄也只看窗口內。
+- fork 或 resume 把舊紀錄複製進新 session 檔時，同一則訊息與清理檢查會在兩個 session 各算一次（extract 的 `humans` 本來就不跨檔去重）。
+- 跨過 `extract --since` 的 session：brief 以 extract 窗口內第一則判定，起點前已開的 session 的第一則長訊息會被當成 brief；等待時間的前一筆 assistant 記錄也只看窗口內。
 
 ## 窗口怎麼切
 

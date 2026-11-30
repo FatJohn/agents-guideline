@@ -48,6 +48,7 @@ def main_session():
     return [
         u(T("01:00:00"), BRIEF),                                            # brief
         asst(T("01:05:00"), "m1", [H.text("PR 綠了，要 merge 嗎？")]),
+        H.assistant(T("01:14:00"), "syn1", "r-syn1", H.usage(), [H.text("No response requested.")], model="<synthetic>", sid="sess-h1"),
         u(T("01:15:00"), "merge"),                                          # merge, waited 10 min
         asst(T("01:20:00"), "m2", [H.text("還有一個 PR")]),
         u(T("01:50:00"), "CI 綠就 merge"),                                  # merge_conditional, waited 30 min
@@ -60,7 +61,7 @@ def main_session():
         u(T("02:06:00"), "<bash-input>ls</bash-input>"),                    # harness
         u(T("02:07:00"), "盤點 session：請把 result.md 的 Status 改成 merged"),  # relay, mentions result.md
         u(T("02:08:00"), "盤點 session：繼續"),                              # relay
-        u(T("02:09:00"), "reply with the single word ok"),                  # test_prompt
+        u(T("02:09:00"), "reply with ok 這句在中間，不是測試"),             # other (test phrases only count as the first message)
         bash(T("03:00:00"), "m3", "tc1", CC),
         result(T("03:00:05"), "tc1", "保留，不要直接清：\n- 工作區不乾淨：?? a.txt\n"
                                      "- worktree 內有還在跑的 process：11 node\n- worktree 內有還在跑的 process：12 node\nexit=1"),
@@ -78,6 +79,9 @@ def build_root(tmp):
     H.write_jsonl(root / SLUG / "sess-h1.jsonl", main_session())
     H.write_jsonl(root / SLUG / "sess-h2.jsonl", [u(H.ts("04:00:00"), "merge", sid="sess-h2")])  # short first message: not a brief
     H.write_jsonl(root / SLUG / "sess-h3.jsonl", [u(H.ts("04:30:00"), "hello", sid="sess-h3", entrypoint="sdk-cli")])  # claude -p
+    H.write_jsonl(root / SLUG / "sess-h4.jsonl", [u(H.ts("05:00:00"), "reply with the single word ok", sid="sess-h4")])  # test_prompt
+    H.write_jsonl(root / SLUG / "sess-h5.jsonl", [u(H.ts("05:30:00"), "<bash-input>git status</bash-input>", sid="sess-h5"),
+                                                  u(H.ts("05:31:00"), BRIEF, sid="sess-h5")])  # harness, then brief
     return str(root)
 
 
@@ -100,10 +104,24 @@ class HumanTests(unittest.TestCase):
         self.assertEqual(
             {k: total[k] for k in ("human_msgs", "merge_approvals", "merge_conditional", "done", "cleanup", "gate_msgs",
                                    "briefs", "relays", "relays_result_md", "test_prompts", "harness_msgs")},
-            {"human_msgs": 9, "merge_approvals": 3, "merge_conditional": 1, "done": 1, "cleanup": 2, "gate_msgs": 6,
-             "briefs": 1, "relays": 2, "relays_result_md": 1, "test_prompts": 2, "harness_msgs": 1})
-        self.assertAlmostEqual(total["human_per_merge"], 3.0)
-        self.assertAlmostEqual(total["gate_share"], 6 / 9, places=5)
+            {"human_msgs": 10, "merge_approvals": 3, "merge_conditional": 1, "done": 1, "cleanup": 2, "gate_msgs": 6,
+             "briefs": 2, "relays": 2, "relays_result_md": 1, "test_prompts": 2, "harness_msgs": 2})
+        self.assertAlmostEqual(total["human_per_merge"], 10 / 3, places=5)
+        self.assertAlmostEqual(total["gate_share"], 6 / 10, places=5)
+
+    def test_questions_negations_and_look_alikes_are_not_gates(self):
+        s = {"slug": SLUG}
+        cases = {"不錯，merge": "merge", "沒問題 merge": "merge", "不 merge": "other", "還沒 merge": "other",
+                 "merge 了嗎？": "other", "有 merge conflict": "other", "做完了嗎": "done", "關於這個呢？": "other", "關於這段": "other",
+                 "先不要清掉": "other", "不用關": "other", "關": "cleanup"}
+        self.assertEqual({t: report.human_class({"text": t, "chars": len(t)}, s) for t in cases}, cases)
+
+    def test_decision_item_boundaries(self):
+        cases = {"改成 B 方案": "modified", "要改嗎？": "question", "?": "question", "好，開一下": "accept", "改": "accept",
+                 "可以但改名": "accept"}
+        self.assertEqual({i: report.decision_class(i) for i in cases}, cases)
+        self.assertEqual(report.decision_items("10:30 跑了\n11:00 又跑", 20), [])
+        self.assertEqual(report.decision_items("1. ok\n2.\n3. 改成 B", 16), ["ok", "改成 B"])
 
     def test_numbered_decision_items(self):
         row = tables(self.rep())["decisions"]["rows"][0]

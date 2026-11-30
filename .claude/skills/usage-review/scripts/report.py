@@ -1119,8 +1119,7 @@ def cmd_escapes(ctx, win, args):
 # ---------------------------------------------------------------- human touch (heuristic message classes)
 
 # Exclusions: not typed by the user for this session. Order: harness, automated, brief, relay.
-TEST_PROMPT_RE = re.compile(r"reply with|reply only|不要用任何工具", re.I)
-TEST_FIRST_RE = re.compile(r"幫我把這個 branch 開成 PR。內容我都看過了|先給我草稿就好")  # skill A/B harness prompts (first message only)
+TEST_FIRST_RE = re.compile(r"reply with|reply only|不要用任何工具|幫我把這個 branch 開成 PR。內容我都看過了|先給我草稿就好", re.I)  # first message only
 TEST_SLUG_RE = re.compile(r"-private-tmp-|-var-folders-")                          # claude -p runs from a temp dir
 HARNESS_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted")  # `!` shell echo, Esc
 RELAY_RE = re.compile(r"^(盤點( session)?[：:查通]|使用者原話|使用者說|issue-status 判|主 session[：:]|\[盤點)")
@@ -1128,16 +1127,19 @@ BRIEF_MIN_CHARS = 400
 # Gate classes, first match wins: merge, done, cleanup.
 MERGE_MAX_CHARS, DONE_MAX_CHARS, CLEANUP_MAX_CHARS = 80, 120, 40
 MERGE_RE = re.compile(r"merge|合併", re.I)
-MERGE_NEG_RE = re.compile(r"(不要|別|不用|先不|還不要|等等再|暫時不|暫緩|晚點).{0,6}(merge|合併)", re.I)
+MERGE_NEG_RE = re.compile(r"(不要|別|不用|先不|還不要|等等再|暫時不|暫緩|晚點).{0,6}(merge|合併)|(不|沒|還沒)\s*(merge|合併)"
+                          r"|merge\s*conflict|merged", re.I)
+QUESTION_END_RE = re.compile(r"(嗎|呢|[?？])[\s。.!！]*$")
 MERGE_COND_RE = re.compile(r"綠|review comment|(?<![a-z])ci(?![a-z])|通過", re.I)
 DONE_RE = re.compile(r"做完")
-CLEANUP_RE = re.compile(r"^清|清掉|^關|關掉|刪掉")
+CLEANUP_RE = re.compile(r"^[清關][\s。.!！]*$|清掉|關掉|刪掉")
+CLEANUP_NEG_RE = re.compile(r"(不要|別|不用|先不|還不要|不)[^，,。]{0,4}(清|關|刪)")
 # Numbered decision replies: "1 好\n2 改成 X", "1. ok 2. ?" on separate lines, "<= 好" arrows, or "1 好 2 改" in one short line.
-DECISION_LINE_RE = re.compile(r"(?:^|\n)\s*(?:q)?(\d{1,2})[\s:：.、)]+([^\n]*)", re.I)
+DECISION_LINE_RE = re.compile(r"(?:^|\n)\s*(?:q)?(\d{1,2})(?![:：]\d)[ \t:：.、)]+([^\n]*)", re.I)  # not a 10:30 time
 DECISION_ARROW_RE = re.compile(r"<=\s*([^\n]*)")
 DECISION_INLINE_RE = re.compile(r"(\d)\s+(\S+)")
 DECISION_INLINE_FULL_RE = re.compile(r"(\d\s+\S+\s*)+")
-DECISION_ACCEPT_RE = re.compile(r"^(ok|好|可以|同意|要|做|改|開|跑|補|對|是|授權|merge|合併|清|刪|刪掉|關|go|yes|送|照建議|都好|沒問題)"
+DECISION_ACCEPT_RE = re.compile(r"^(ok|好|可以|同意|要|做|開|跑|補|對|是|授權|merge|合併|清|刪|刪掉|關|go|yes|送|照建議|都好|沒問題)"
                                 r"[\s，,。.!]*(.{0,6})$", re.I)
 RESULT_MD = "result.md"
 # worktree-clean-check.py output (text or --json)
@@ -1151,24 +1153,25 @@ HUMAN_CLASSES = ("harness", "brief", "relay", "test_prompt", "merge", "merge_con
 DECISION_CLASSES = ("accept", "modified", "question")
 
 
-def human_class(msg, session):
+def human_class(msg, session, first=False):
     """One class per main-thread 'human' message: brief / relay / test_prompt (excluded from the human count) or
     merge / merge_conditional / done / cleanup / other. Heuristic: prefixes, lengths and keywords."""
     text, n = msg.get("text") or "", msg["chars"]
     if text.lstrip().startswith(HARNESS_PREFIXES):
         return "harness"
-    if (TEST_PROMPT_RE.search(text) or TEST_SLUG_RE.search(session.get("slug") or "")
-            or session.get("entrypoint") == "sdk-cli" or (msg.get("ord") == 0 and TEST_FIRST_RE.search(text))):
+    if (TEST_SLUG_RE.search(session.get("slug") or "")
+            or session.get("entrypoint") == "sdk-cli" or (first and TEST_FIRST_RE.search(text))):
         return "test_prompt"
-    if msg.get("ord") == 0 and n > BRIEF_MIN_CHARS:
+    if first and n > BRIEF_MIN_CHARS:
         return "brief"
     if RELAY_RE.search(text):
         return "relay"
-    if n <= MERGE_MAX_CHARS and MERGE_RE.search(text) and not MERGE_NEG_RE.search(text):
+    question = bool(QUESTION_END_RE.search(text))
+    if n <= MERGE_MAX_CHARS and MERGE_RE.search(text) and not MERGE_NEG_RE.search(text) and not question:
         return "merge_conditional" if MERGE_COND_RE.search(text) else "merge"
-    if n <= DONE_MAX_CHARS and DONE_RE.search(text):
+    if n <= DONE_MAX_CHARS and DONE_RE.search(text):  # 「這邊做完了？」 is still the user's closing step
         return "done"
-    if n <= CLEANUP_MAX_CHARS and CLEANUP_RE.search(text.strip()):
+    if n <= CLEANUP_MAX_CHARS and CLEANUP_RE.search(text.strip()) and not CLEANUP_NEG_RE.search(text) and not question:
         return "cleanup"
     return "other"
 
@@ -1177,10 +1180,10 @@ def decision_items(text, chars):
     """Item texts of a numbered decision reply, or [] when the message is not one."""
     parts = DECISION_LINE_RE.findall(text)
     if len(parts) >= 2:
-        return [p[1].strip() for p in parts]
+        return [x for x in (p[1].strip() for p in parts) if x]
     arrows = DECISION_ARROW_RE.findall(text)
     if arrows:
-        return [a.strip() for a in arrows]
+        return [x for x in (a.strip() for a in arrows) if x]
     t = text.strip()
     if chars <= 40 and DECISION_INLINE_FULL_RE.fullmatch(t):
         inline = DECISION_INLINE_RE.findall(t)
@@ -1190,10 +1193,10 @@ def decision_items(text, chars):
 
 
 def decision_class(item):
-    if DECISION_ACCEPT_RE.match(item) or len(item) <= 4:
-        return "accept"
     if "?" in item or "？" in item:
         return "question"
+    if DECISION_ACCEPT_RE.match(item) or 0 < len(item) <= 4:
+        return "accept"
     return "modified"
 
 
@@ -1292,12 +1295,18 @@ def review_rows(prs, comments, authors):
 def cmd_human(ctx, win, args):
     if not (ctx.data.get("args") or {}).get("human_text"):
         return [table("human_missing", "人工訊息", ["status"], [["資料檔沒有訊息原文：extract.py 要加 --human-text 重跑"]])]
-    msgs = []  # (t, class, msg, session)
+    msgs = []  # (t, sid, class, msg)
     for sid in sorted(ctx.sessions):
         s = ctx.sessions[sid]
+        first = True  # the brief / test-harness checks apply to the session's first typed message only
         for m in s["humans"]:
-            if m["kind"] == "human" and win.has(m["t"]):
-                msgs.append((m["t"], sid, human_class(m, s), m))
+            if m["kind"] != "human":
+                continue
+            harness = (m.get("text") or "").lstrip().startswith(HARNESS_PREFIXES)
+            cls = human_class(m, s, first=first and not harness)
+            first = first and harness
+            if win.has(m["t"]):
+                msgs.append((m["t"], sid, cls, m))
     msgs.sort(key=lambda x: (x[0], x[1]))
     tz = ctx.tz
 
