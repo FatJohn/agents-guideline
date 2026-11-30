@@ -89,7 +89,8 @@ class Base(unittest.TestCase):
         files = git(self.wt, "diff", "--name-only", self.base, self.head).splitlines()
         files = [f.strip('"') for f in files]
         pr = {"number": 1, "state": "MERGED", "headRefOid": self.head, "baseRefName": "main", "baseRefOid": self.base,
-              "mergeCommit": {"oid": merged}, "url": "u", "files": [{"path": f} for f in files], "changedFiles": len(files)}
+              "mergeCommit": {"oid": merged}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u",
+              "files": [{"path": f} for f in files], "changedFiles": len(files)}
         pr.update(pr_over)
         with mock.patch.object(wcc, "query_prs", return_value=[pr]):
             return wcc.evaluate(str(self.repo), str(self.wt), authorized=authorized)[0]
@@ -201,6 +202,29 @@ class Delivery(Base):
         self.write(m, Base=after_mv)
         files = [{"path": p} for p in ("new.txt", "renamed.txt", "second.txt")]
         self.assertTrue(any("交付內容" in p and "old.txt" in p for p in self.check(m, files=files, changedFiles=3)))
+
+    def test_earlier_pr_reverted_then_second_pr_merged_is_blocked(self):
+        """同 branch 的 PR#1 以 merge commit 合併後在 base 被 revert，PR#2 再合併：PR#2 的 baseRefOid 已含 C1，
+        起點要把每個 MERGED PR 的 baseRefOid 都算進去，C1 的 new.txt 才會在交付清單裡。"""
+        m1 = self.merge_commit()
+        git(self.repo, "revert", "-m", "1", "--no-edit", m1)
+        git(self.repo, "push", "-q", "origin", "main")
+        reverted = git(self.repo, "rev-parse", "HEAD")
+        first = self.head
+        (self.wt / "new2.txt").write_text("2\n")
+        git(self.wt, "add", ".")
+        git(self.wt, "commit", "-qm", "second")
+        self.head = git(self.wt, "rev-parse", "HEAD")
+        m2 = self.rebase_merge()
+        self.write(m2)
+        pr1 = {"number": 1, "state": "MERGED", "headRefOid": first, "baseRefName": "main", "baseRefOid": self.base,
+               "mergeCommit": {"oid": m1}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u",
+               "files": [{"path": "new.txt"}], "changedFiles": 1}
+        pr2 = {**pr1, "number": 2, "headRefOid": self.head, "baseRefOid": reverted, "mergeCommit": {"oid": m2},
+               "files": [{"path": "new2.txt"}]}
+        with mock.patch.object(wcc, "query_prs", return_value=[pr2, pr1]):
+            problems = wcc.evaluate(str(self.repo), str(self.wt))[0]
+        self.assertTrue(any("交付內容" in p and "new.txt" in p for p in problems), problems)
 
     def test_local_branch_named_origin_main_does_not_shadow(self):
         m = self.rebase_merge()
@@ -402,9 +426,35 @@ class ResultFields(Base):
         rp.write_text(text, encoding="utf-8")
         self.assertEqual(self.check(self.m), [])
 
-    def test_merged_continuation_line_is_not_read(self):
-        self.write(self.m, extra="（rebase merge）\n")
+    def test_derived_continuation_line_blocked(self):
+        """可推導欄位不讀，但不能變成判定欄之外寫自由文字的地方。"""
+        self.write(self.m, extra="  但 deploy 還要等使用者授權\n")
+        self.assertTrue(any("Merged 欄後面有延續行" in p for p in self.check(self.m)))
+        self.write(self.m)
+        rp = self.wt / ".worktrees" / "result.md"
+        text = rp.read_text(encoding="utf-8").replace(f"Base SHA: {self.base}    Candidate SHA: {self.head}    Dirty: 0\n", "")
+        rp.write_text(text.replace("Blocker: 無\n", "Blocker: 無\nDirty: 0\n  上面的無只指程式碼\n"), encoding="utf-8")
+        self.assertTrue(any("Dirty 欄後面有延續行" in p for p in self.check(self.m)))
+
+    def test_duplicate_derived_line_blocked(self):
+        self.write(self.m, extra="Branch: 另外 hotfix branch 還沒 push\n")
+        self.assertTrue(any("Branch 欄最多一行" in p for p in self.check(self.m)))
+
+    def test_result_older_than_merge_blocked(self):
+        """上一輪交付寫的 result.md（mtime 早於這個 PR 的 mergedAt）不算這一輪的自報；授權模式不看。"""
+        self.write(self.m)
+        rp = self.wt / ".worktrees" / "result.md"
+        os.utime(rp, (978307200 - 60, 978307200 - 60))  # 2001-01-01T00:00:00Z 前一分鐘
+        self.assertTrue(any("mergedAt" in p for p in self.check(self.m)))
+        self.assertEqual(self.check(self.m, authorized=True), [])
+        os.utime(rp, (978307200, 978307200))
         self.assertEqual(self.check(self.m), [])
+
+    def test_unreadable_merged_at_blocked(self):
+        self.write(self.m)
+        for value in (None, "", "yesterday"):
+            with self.subTest(value):
+                self.assertTrue(any("mergedAt" in p for p in self.check(self.m, mergedAt=value)))
 
     def test_issue_unknown(self):
         self.write(self.m)
@@ -1398,6 +1448,33 @@ class IdleShapes(unittest.TestCase):
                 problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (33, comm, self.WT)],
                                        [(6, 5, 6, 6, "claude"), *chain])
                 self.assertTrue(any("33 " in p for p in problems), problems)
+
+    def test_unknown_executable_on_the_chain_blocked(self):
+        """helper 鏈只收 HELPER_NAMES：認不得的 shell、sudo、caffeinate、另一個 claude、路徑含空白的執行檔都擋。"""
+        for first in ("ksh -c make", "pwsh -c make", "busybox sh -c make", "(zsh)", "/opt/homebrew/bin/zsh-5.9 -c make",
+                      "/Users/x/Application Support/node -c make", "sudo make", "env node x", "caffeinate -i make build",
+                      "claude -p work", "make build"):
+            with self.subTest(first):
+                ps = [(6, 5, 6, 6, "claude"), (32, 6, 6, 6, first), (33, 32, 6, 6, "node x")]
+                problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (33, "node", self.WT)], ps)
+                self.assertTrue(any("33 node" in p for p in problems), problems)
+
+    def test_other_session_on_the_chain_blocked(self):
+        """鏈上經過 stall-check 列出的另一個 session（即使它的執行檔是 node、cwd 在別處）就不是這個 idle session 的 helper。"""
+        rows = self.CLAUDE + [{"pid": 32, "state": "working", "cwd": "/elsewhere"}]
+        ps = [(6, 5, 6, 6, "claude"), (32, 6, 6, 6, "node /x/cli.js -p work"), (33, 32, 6, 6, "node x")]
+        problems = self.run_it(rows, [(6, "2.1.332", self.WT), (33, "node", self.WT)], ps)
+        self.assertTrue(any("33 node" in p for p in problems), problems)
+
+    def test_known_helper_names_pass(self):
+        for args in ("/usr/bin/sourcekit-lsp", "/x/dart language-server --protocol=lsp", "/x/Python -m mcp_server",
+                     "python3.13 server.py", "/x/uvx some-mcp", "gopls", "/x/bin/lua-language-server",
+                     "/x/pyright-langserver --stdio", "/x/rust-analyzer"):
+            with self.subTest(args):
+                name = os.path.basename(args.split()[0])
+                problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (11, name, self.WT)],
+                                       [(6, 5, 6, 6, "claude"), (11, 6, 6, 6, args)])
+                self.assertEqual(problems, [])
 
     def test_helper_with_parent_loop_blocked(self):
         ps = [(6, 5, 6, 6, "claude"), (50, 51, 6, 6, "node a"), (51, 50, 6, 6, "node b")]
