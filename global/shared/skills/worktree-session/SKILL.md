@@ -29,7 +29,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 
 **brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑，以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最前面，每個待答題號都寫進 `result.md`（要授權的進 Pending authorization，其餘進 Blocker），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR；沒說就寫「無」。issue session 只認這段，merge、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
 
-**issue session result**（issue session → 盤點 session）：落地位置 `$(git rev-parse --show-toplevel)/.worktrees/result.md`（自己的 worktree 內）。填不出來的欄寫 `unknown`＋原因，不留空。多 repo issue 在每個子 repo 的 worktree 各寫一份（`Issue` 相同，其餘欄寫該 worktree 自己的事實，`Pending authorization` 與 `Blocker` 也寫該 worktree 自己的，不寫「見另一份 result.md」）；一個 repo 一個 session 時各 session 寫自己那份，一個 session 跨多個 repo 時由它逐份寫。容器有看板時，每次改 `Status` 後同步看板欄位（Orca 的對照與指令見 `references/cli.md`「query status／collect」；看板只給人看，不進判定）：
+**issue session result**（issue session → 盤點 session）：落地位置 `$(git rev-parse --show-toplevel)/.worktrees/result.md`（自己的 worktree 內）。填不出來的欄寫 `unknown`＋原因，不留空。多 repo issue 在每個子 repo 的 worktree 各寫一份（`Issue` 相同，其餘欄寫該 worktree 自己的事實，`Pending authorization` 與 `Blocker` 也寫該 worktree 自己的，不寫「見另一份 result.md」）；一個 repo 一個 session 時各 session 寫自己那份，一個 session 跨多個 repo 時由它逐份寫。Orca 的看板欄位由 hook 跟著 `Status` 自動設定，issue session 不自己同步（對照與登記見 `references/cli.md`「query status／collect」；看板只給人看，不進判定）：
 
 ```text
 Issue: <tracker 連結或編號>
