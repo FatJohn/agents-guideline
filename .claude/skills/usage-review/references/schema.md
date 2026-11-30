@@ -40,7 +40,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `worktree` | 最後一筆 `worktree-state` 的 worktree 名稱 |
 | `first`、`last` | 窗口內主對話與 subagent 檔事件的最早／最晚時間 |
 | `prs` | `pr-link` 記錄的 URL（排序、去重；不受窗口限制） |
-| `humans` | `[{t, chars, kind}]`，不存全文。`chars` 是剝除 `<system-reminder>` 後的字元數。`kind`：`human`（真人輸入）、`peer`（其他 Claude session 傳來的訊息）、`command`（`<command-*>`／`<local-command*>`）、`ask_answer`（`AskUserQuestion`／`ExitPlanMode` 的回答，是真人回覆）、`compact`（續接摘要）、`notification`（`<task-notification>`，以及 harness 轉交的 `[Subagent hand-back]` 訊息）、`meta`（`isMeta` 記錄）。剝除後為空字串的記錄不輸出。加 `--human-text` 時 `kind == "human"` 的記錄另有 `ord`（這則是 session 在窗口內第幾則 human 訊息，0 起算）、`text`（剝除後的前 2,000 字）、`prev_t`（前一筆主對話 assistant 記錄的時間，窗口內沒有為 null）、`prev_tail`（窗口內最後一段非空 assistant 文字的末 600 字）。**延伸欄位** |
+| `humans` | `[{t, chars, kind}]`，不存全文。`chars` 是剝除 `<system-reminder>` 後的字元數。`kind`：`human`（真人輸入）、`peer`（其他 Claude session 傳來的訊息）、`command`（`<command-*>`／`<local-command*>`）、`ask_answer`（`AskUserQuestion`／`ExitPlanMode` 的回答，是真人回覆）、`compact`（續接摘要）、`notification`（`<task-notification>`，以及 harness 轉交的 `[Subagent hand-back]` 訊息）、`meta`（`isMeta` 記錄）。剝除後為空字串的記錄不輸出。加 `--human-text` 時 `kind == "human"` 的記錄另有 `text`（剝除後的前 2,000 字）、`prev_t`（窗口內前一筆主對話 assistant 記錄的時間，不含 model 以 `<` 開頭的 `<synthetic>` 記錄；沒有為 null）。**延伸欄位** |
 | `clean_checks` | 只在 `--human-text` 時出現。`[{t, cmd_head, is_error, out}]`：主對話執行 `worktree-clean-check.py` 的 Bash 呼叫（指令含腳本名且帶 `--worktree`），`cmd_head` 是指令前 300 字，`out` 是 tool_result 前 4,000 字。**延伸欄位** |
 | `agent_calls` | `{tool_use_id: agent_call}` |
 | `edits` | `[{t, tool, path}]`，主對話的 `Edit`／`Write`／`MultiEdit`／`NotebookEdit` |

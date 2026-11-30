@@ -42,7 +42,6 @@ BASH_WRITE_RE = re.compile(
 # A Bash call that runs scripts/worktree-clean-check.py (not one that only greps or tests it).
 CLEAN_CHECK_RE = re.compile(r"worktree-clean-check\.py\b.*--worktree", re.S)
 HUMAN_TEXT_CHARS = 2000   # --human-text: stored head of each human message
-PREV_TAIL_CHARS = 600     # --human-text: stored tail of the assistant text before it
 CLEAN_OUT_CHARS = 4000    # --human-text: stored head of a clean-check output
 # Where the agent id of a launched agent can be read from an Agent tool_result.
 AGENT_ID_RES = (re.compile(r"agentId:\s*([0-9A-Za-z]+)"), re.compile(r'message from "([0-9A-Za-z]+)"'))
@@ -109,7 +108,7 @@ class Extractor:
             self.sess_int[sid] = {
                 "active": False, "first": None, "last": None, "custom_title": None, "ai_title": None,
                 "prs": set(), "seen_tu": set(), "ask_ids": set(), "notifs": {},
-                "n_human": 0, "prev_t": None, "prev_text": "", "cc_pending": {},
+                "prev_t": None, "cc_pending": {},
             }
             if self.human_text:
                 self.sessions[sid]["clean_checks"] = []
@@ -265,11 +264,8 @@ class Extractor:
             text = text_of(content)
             if text.strip():
                 ai["last_text"] = text
-        elif not d.get("isSidechain"):
+        elif not d.get("isSidechain") and not (isinstance(model, str) and model.startswith("<")):
             si["prev_t"] = t
-            text = text_of(content)
-            if text.strip():
-                si["prev_text"] = text
 
     def _upsert_req(self, key, d, t, usage, model, vis, sid, agent) -> None:
         cc = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
@@ -350,10 +346,7 @@ class Extractor:
             self._notifications(raw, t, si)
         row = {"t": U.fmt_ts(t), "chars": len(clean), "kind": kind}
         if self.human_text and kind == "human":
-            row.update(ord=si["n_human"], text=clean[:HUMAN_TEXT_CHARS],
-                       prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None,
-                       prev_tail=si["prev_text"][-PREV_TAIL_CHARS:])
-            si["n_human"] += 1
+            row.update(text=clean[:HUMAN_TEXT_CHARS], prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None)
         s["humans"].append(row)
 
     @staticmethod
@@ -490,7 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-correction", action="store_true",
                    help="also estimate output tokens (heuristic, see pricing.json); keeps out_raw and cost_raw")
     p.add_argument("--human-text", action="store_true",
-                   help="also keep human message text, the assistant text before it and worktree-clean-check runs "
+                   help="also keep human message text, the time of the assistant record before it and worktree-clean-check runs "
                         "(needed by `report.py human`; the output then holds message text, check before sharing)")
     p.add_argument("--out", required=True, help="output JSON file")
     p.add_argument("--quiet", action="store_true", help="print nothing on success")
