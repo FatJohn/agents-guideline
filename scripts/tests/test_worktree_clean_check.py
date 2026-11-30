@@ -56,7 +56,8 @@ class Base(unittest.TestCase):
         git(self.repo, "worktree", "add", "-q", "-b", "feat/x", str(self.wt), self.base)
         (self.wt / "new.txt").write_text("new\n")
         git(self.wt, "add", ".")
-        git(self.wt, "commit", "-qm", "feat")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2000-06-01T00:00:00Z"}):  # reflog 也記這個時間：result.md 一定比它新
+            git(self.wt, "commit", "-qm", "feat")
         self.head = git(self.wt, "rev-parse", "HEAD")
 
     def rebase_merge(self):
@@ -84,6 +85,8 @@ class Base(unittest.TestCase):
             "Verification: CONVERGED @x\nPR / CI: x\nCross-issue risk: 無\n"
             f"Pending authorization: {f['Pending']}\nBlocker: {f['Blocker']}\nMerged: {merged}\n" + f["extra"],
             encoding="utf-8")
+        later = time.time() + 2  # 比 worktree 最後一筆 reflog（只記到秒）晚，不受測試跑多快影響
+        os.utime(d / "result.md", (later, later))
 
     def check(self, merged, authorized=False, **pr_over):
         files = git(self.wt, "diff", "--name-only", self.base, self.head).splitlines()
@@ -225,6 +228,29 @@ class Delivery(Base):
         with mock.patch.object(wcc, "query_prs", return_value=[pr2, pr1]):
             problems = wcc.evaluate(str(self.repo), str(self.wt))[0]
         self.assertTrue(any("交付內容" in p and "new.txt" in p for p in problems), problems)
+
+    def test_earlier_pr_not_on_head_history_is_not_a_start(self):
+        """同名 branch 以前的 PR（head 不在 HEAD 歷史上、base 本機也沒有）不影響起點。"""
+        m = self.rebase_merge()
+        self.write(m)
+        old = {"number": 0, "state": "MERGED", "headRefOid": "e" * 40, "baseRefOid": "d" * 40, "baseRefName": "main"}
+        files = [{"path": "new.txt"}]
+        pr = {"number": 1, "state": "MERGED", "headRefOid": self.head, "baseRefName": "main", "baseRefOid": self.base,
+              "mergeCommit": {"oid": m}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u", "files": files, "changedFiles": 1}
+        with mock.patch.object(wcc, "query_prs", return_value=[pr, old]):
+            self.assertEqual(wcc.evaluate(str(self.repo), str(self.wt))[0], [])
+
+    def test_pr_list_at_limit_is_blocked(self):
+        m = self.rebase_merge()
+        self.write(m)
+        closed = [{"number": n, "state": "CLOSED", "headRefOid": "e" * 40} for n in range(2, wcc.PR_LIMIT + 1)]
+        pr = {"number": 1, "state": "MERGED", "headRefOid": self.head, "baseRefName": "main", "baseRefOid": self.base,
+              "mergeCommit": {"oid": m}, "mergedAt": "2001-01-01T00:00:00Z", "url": "u",
+              "files": [{"path": "new.txt"}], "changedFiles": 1}
+        with mock.patch.object(wcc, "query_prs", return_value=[pr, *closed]):
+            self.assertTrue(any("截斷" in p for p in wcc.evaluate(str(self.repo), str(self.wt))[0]))
+        with mock.patch.object(wcc, "query_prs", return_value=[pr, *closed[1:]]):
+            self.assertEqual(wcc.evaluate(str(self.repo), str(self.wt))[0], [])
 
     def test_local_branch_named_origin_main_does_not_shadow(self):
         m = self.rebase_merge()
@@ -447,12 +473,23 @@ class ResultFields(Base):
         os.utime(rp, (978307200 - 60, 978307200 - 60))  # 2001-01-01T00:00:00Z 前一分鐘
         self.assertTrue(any("mergedAt" in p for p in self.check(self.m)))
         self.assertEqual(self.check(self.m, authorized=True), [])
-        os.utime(rp, (978307200, 978307200))
+        os.utime(rp, (time.time() + 2, time.time() + 2))
         self.assertEqual(self.check(self.m), [])
+
+    def test_result_older_than_head_move_blocked(self):
+        """result.md 寫完後 worktree 切到另一個更早 merge 的 branch：mergedAt 比不出來，HEAD 的 reflog 比得出來。"""
+        self.write(self.m)
+        rp = self.wt / ".worktrees" / "result.md"
+        t = time.time() - 3600
+        os.utime(rp, (t, t))
+        git(self.wt, "switch", "-qc", "feat/y")
+        git(self.wt, "switch", "-q", "feat/x")
+        self.assertTrue(any("reflog" in p for p in self.check(self.m)))
+        self.assertEqual(self.check(self.m, authorized=True), [])
 
     def test_unreadable_merged_at_blocked(self):
         self.write(self.m)
-        for value in (None, "", "yesterday"):
+        for value in (None, "", "yesterday", "2001-01-01T00:00:00"):
             with self.subTest(value):
                 self.assertTrue(any("mergedAt" in p for p in self.check(self.m, mergedAt=value)))
 
@@ -1321,16 +1358,26 @@ class IdleShapes(unittest.TestCase):
         return out
 
     def ps(self, *rows):
-        """列是 (pid, ppid, args)（自成 process group、沒有 tty）或 (pid, ppid, pgid, tpgid, args)，輸出 PS_FORMAT 的欄位。"""
+        """列是 (pid, ppid, args)（自成 process group、沒有 tty）、(pid, ppid, pgid, tpgid, args)，或再加第 6 欄 comm；
+        輸出 PS_FORMAT 的欄位。"""
         out = f"{self.SELF} 1 {self.SELF} 0 python x\n"
         for row in rows:
-            pid, ppid, pgid, tpgid, args = row if len(row) == 5 else (row[0], row[1], row[0], 0, row[2])
+            pid, ppid, pgid, tpgid, args = row[:5] if len(row) >= 5 else (row[0], row[1], row[0], 0, row[2])
             out += f"{pid} {ppid} {pgid} {tpgid} {args}\n"
+        return out
+
+    def comm(self, *rows):
+        """`ps -axo pid=,comm=`：沒給第 6 欄時取 args 的第一個 token（macOS 的 comm 是 argv[0] 整串）。"""
+        out = f"{self.SELF} python\n"
+        for row in rows:
+            args = row[4] if len(row) >= 5 else row[2]
+            out += f"{row[0]} {row[5] if len(row) == 6 else (args.split() or [''])[0]}\n"
         return out
 
     def run_it(self, rows, lsof_rows, ps_rows):
         with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
-            return wcc.idle_problems(self.WT, rows, self.lsof(*lsof_rows), self.ps(*ps_rows), self.SELF)
+            return wcc.idle_problems(self.WT, rows, self.lsof(*lsof_rows), self.ps(*ps_rows), self.SELF,
+                                     self.comm(*ps_rows))
 
     def test_nothing_running(self):
         self.assertEqual(self.run_it([], [], []), [])
@@ -1397,7 +1444,9 @@ class IdleShapes(unittest.TestCase):
         self.assertEqual(self.run_it(self.CLAUDE, self.TREE_LSOF, self.TREE), [])
 
     def test_mcp_server_under_idle_session_passes(self):
-        ps = [(6, 5, 6, 6, "claude"), (21, 6, 6, 6, "node /x/npx -y some-mcp"), (22, 21, 6, 6, "node /x/mcp-server.js")]
+        """2026-11-30 實測形狀：`npx -y <pkg>` 把 title 改成 `npm exec <pkg>`，comm 也是這串。"""
+        ps = [(6, 5, 6, 6, "claude"), (21, 6, 6, 6, "npm exec @scope/some-mcp@latest   ", "npm exec @scope/some-mcp@latest"),
+              (22, 21, 6, 6, "node /h/.npm/_npx/1/node_modules/.bin/mcp-server", "node")]
         lsof = [(6, "2.1.332", self.WT), (21, "node", self.WT), (22, "node", self.WT)]
         self.assertEqual(self.run_it(self.CLAUDE, lsof, ps), [])
 
@@ -1452,12 +1501,23 @@ class IdleShapes(unittest.TestCase):
     def test_unknown_executable_on_the_chain_blocked(self):
         """helper 鏈只收 HELPER_NAMES：認不得的 shell、sudo、caffeinate、另一個 claude、路徑含空白的執行檔都擋。"""
         for first in ("ksh -c make", "pwsh -c make", "busybox sh -c make", "(zsh)", "/opt/homebrew/bin/zsh-5.9 -c make",
-                      "/Users/x/Application Support/node -c make", "sudo make", "env node x", "caffeinate -i make build",
+                      ("/x/node modules/.bin/bash -c make", "/x/node modules/.bin/bash"), "sudo make", "env node x",
+                      "caffeinate -i make build", ("npm exec make", "npm exec make extra"), ("npm run build", "npm"),
                       "claude -p work", "make build"):
-            with self.subTest(first):
-                ps = [(6, 5, 6, 6, "claude"), (32, 6, 6, 6, first), (33, 32, 6, 6, "node x")]
+            args, comm = first if isinstance(first, tuple) else (first, (first.split() or [""])[0])
+            with self.subTest(args):
+                ps = [(6, 5, 6, 6, "claude"), (32, 6, 6, 6, args, comm), (33, 32, 6, 6, "node x")]
                 problems = self.run_it(self.CLAUDE, [(6, "2.1.332", self.WT), (33, "node", self.WT)], ps)
                 self.assertTrue(any("33 node" in p for p in problems), problems)
+
+    def test_missing_comm_is_not_a_helper(self):
+        with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
+            problems = wcc.idle_problems(self.WT, self.CLAUDE, self.lsof(*self.TREE_LSOF), self.ps(*self.TREE), self.SELF, "")
+        self.assertTrue(any("11 node" in p for p in problems), problems)
+
+    def test_session_row_without_pid_elsewhere_is_ignored(self):
+        rows = self.CLAUDE + [{"pid": None, "state": "idle", "cwd": "/elsewhere"}, {"state": "idle", "cwd": "/other"}]
+        self.assertEqual(self.run_it(rows, self.TREE_LSOF, self.TREE), [])
 
     def test_other_session_on_the_chain_blocked(self):
         """鏈上經過 stall-check 列出的另一個 session（即使它的執行檔是 node、cwd 在別處）就不是這個 idle session 的 helper。"""
