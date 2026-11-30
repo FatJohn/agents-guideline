@@ -7,7 +7,7 @@ promise from Anthropic, so when a new Claude Code version breaks something, fix 
 
     extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
                [--project SUBSTR ...] [--exclude-session SID ...]
-               [--pricing path] [--output-correction] --out data.json [--quiet]
+               [--pricing path] [--output-correction] [--human-text] --out data.json [--quiet]
 
 Reads <root>/<slug>/<sid>.jsonl and <root>/<slug>/<sid>/subagents/agent-*.jsonl (plus the
 sibling .meta.json). Never reads tool-results/*.txt. Pure standard library.
@@ -39,6 +39,11 @@ BASH_WRITE_RE = re.compile(
     r"sed -i|\bcat\s*>>?|\btee\b|perl -pi|git apply|python3? - <<|python3? <<"
     r"|>>?\s*[\w./~-]+\.(?:dart|kt|swift|ts|tsx|js|py|cs|md|ya?ml|json|gradle|kts)\b"
 )
+# A Bash call that runs scripts/worktree-clean-check.py (not one that only greps or tests it).
+CLEAN_CHECK_RE = re.compile(r"worktree-clean-check\.py\b.*--worktree", re.S)
+HUMAN_TEXT_CHARS = 2000   # --human-text: stored head of each human message
+PREV_TAIL_CHARS = 600     # --human-text: stored tail of the assistant text before it
+CLEAN_OUT_CHARS = 4000    # --human-text: stored head of a clean-check output
 # Where the agent id of a launched agent can be read from an Agent tool_result.
 AGENT_ID_RES = (re.compile(r"agentId:\s*([0-9A-Za-z]+)"), re.compile(r'message from "([0-9A-Za-z]+)"'))
 
@@ -75,8 +80,10 @@ def has_tool_result(content) -> bool:
 
 
 class Extractor:
-    def __init__(self, since: dt.datetime, until: dt.datetime | None, pricing: dict, output_correction: bool):
+    def __init__(self, since: dt.datetime, until: dt.datetime | None, pricing: dict, output_correction: bool,
+                 human_text: bool = False):
         self.since, self.until = since, until
+        self.human_text = human_text
         self.pricing = pricing
         self.output_correction = output_correction
         self.reqs: dict[tuple, dict] = {}
@@ -102,7 +109,10 @@ class Extractor:
             self.sess_int[sid] = {
                 "active": False, "first": None, "last": None, "custom_title": None, "ai_title": None,
                 "prs": set(), "seen_tu": set(), "ask_ids": set(), "notifs": {},
+                "n_human": 0, "prev_t": None, "prev_text": "", "cc_pending": {},
             }
+            if self.human_text:
+                self.sessions[sid]["clean_checks"] = []
         return self.sessions[sid], self.sess_int[sid]
 
     # -- file scanning -------------------------------------------------------
@@ -222,6 +232,8 @@ class Extractor:
                 continue
             if tid and tid in si["seen_tu"]:
                 continue
+            if self.human_text and name == "Bash" and tid and CLEAN_CHECK_RE.search(str(inp.get("command") or "")):
+                si["cc_pending"][tid] = {"t": U.fmt_ts(t), "cmd_head": str(inp["command"])[:300]}
             if tid:
                 si["seen_tu"].add(tid)
             ts = U.fmt_ts(t)
@@ -253,6 +265,11 @@ class Extractor:
             text = text_of(content)
             if text.strip():
                 ai["last_text"] = text
+        elif not d.get("isSidechain"):
+            si["prev_t"] = t
+            text = text_of(content)
+            if text.strip():
+                si["prev_text"] = text
 
     def _upsert_req(self, key, d, t, usage, model, vis, sid, agent) -> None:
         cc = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
@@ -311,6 +328,9 @@ class Extractor:
                     tur = d.get("toolUseResult") if isinstance(d.get("toolUseResult"), dict) else {}
                     call["agent_id"] = tur.get("agentId") or self._agent_id_from_text(txt)
                     call["resolved_model"] = tur.get("resolvedModel")
+                cc = si["cc_pending"].pop(tid, None)
+                if cc is not None:
+                    s["clean_checks"].append({**cc, "is_error": bool(c.get("is_error")), "out": txt[:CLEAN_OUT_CHARS]})
                 if tid in si["ask_ids"]:
                     s["humans"].append({"t": U.fmt_ts(t), "chars": len(txt), "kind": "ask_answer"})
         if has_tool_result(content):
@@ -328,7 +348,13 @@ class Extractor:
         kind = U.classify_human(raw, is_meta=bool(d.get("isMeta")))
         if kind == "notification":
             self._notifications(raw, t, si)
-        s["humans"].append({"t": U.fmt_ts(t), "chars": len(clean), "kind": kind})
+        row = {"t": U.fmt_ts(t), "chars": len(clean), "kind": kind}
+        if self.human_text and kind == "human":
+            row.update(ord=si["n_human"], text=clean[:HUMAN_TEXT_CHARS],
+                       prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None,
+                       prev_tail=si["prev_text"][-PREV_TAIL_CHARS:])
+            si["n_human"] += 1
+        s["humans"].append(row)
 
     @staticmethod
     def _agent_id_from_text(txt: str):
@@ -463,6 +489,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pricing", help="pricing.json to use instead of the one next to this script")
     p.add_argument("--output-correction", action="store_true",
                    help="also estimate output tokens (heuristic, see pricing.json); keeps out_raw and cost_raw")
+    p.add_argument("--human-text", action="store_true",
+                   help="also keep human message text, the assistant text before it and worktree-clean-check runs "
+                        "(needed by `report.py human`; the output then holds message text, check before sharing)")
     p.add_argument("--out", required=True, help="output JSON file")
     p.add_argument("--quiet", action="store_true", help="print nothing on success")
     return p
@@ -477,7 +506,7 @@ def run(args: argparse.Namespace) -> dict:
         raise SystemExit("--until must be later than --since")
     pricing = U.load_pricing(args.pricing)
     root = os.path.expanduser(args.root)
-    ex = Extractor(since, until, pricing, bool(args.output_correction))
+    ex = Extractor(since, until, pricing, bool(args.output_correction), bool(args.human_text))
     since_ts = since.timestamp()
 
     def wanted(slug: str, sid: str) -> bool:
@@ -515,7 +544,7 @@ def run(args: argparse.Namespace) -> dict:
             "root": args.root, "since": U.fmt_ts(since), "until": U.fmt_ts(until) if until else None,
             "tz": U.fmt_offset(tz, since), "project": list(args.project),
             "exclude_session": list(args.exclude_session), "pricing": pricing["_path"],
-            "output_correction": bool(args.output_correction),
+            "output_correction": bool(args.output_correction), "human_text": bool(args.human_text),
         },
         **body,
     }

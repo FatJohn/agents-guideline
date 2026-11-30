@@ -30,7 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import usagelib as ul  # noqa: E402
 
-COMMANDS = ("cost", "cache", "context", "reports", "dispatch", "controller", "verifier", "agents", "sessions", "weekly", "escapes")
+COMMANDS = ("cost", "cache", "context", "reports", "dispatch", "controller", "verifier", "agents", "sessions", "weekly", "escapes", "human")
 MAIN_TTL_S = 3600  # main conversation writes 1h cache
 SUB_TTL_S = 300    # subagents are assumed to write 5m cache
 REWRITE_CW_RATIO = 0.5
@@ -1116,12 +1116,305 @@ def cmd_escapes(ctx, win, args):
     return tables
 
 
+# ---------------------------------------------------------------- human touch (heuristic message classes)
+
+# Exclusions: not typed by the user for this session. Order: harness, automated, brief, relay.
+TEST_PROMPT_RE = re.compile(r"reply with|reply only|不要用任何工具", re.I)
+TEST_FIRST_RE = re.compile(r"幫我把這個 branch 開成 PR。內容我都看過了|先給我草稿就好")  # skill A/B harness prompts (first message only)
+TEST_SLUG_RE = re.compile(r"-private-tmp-|-var-folders-")                          # claude -p runs from a temp dir
+HARNESS_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted")  # `!` shell echo, Esc
+RELAY_RE = re.compile(r"^(盤點( session)?[：:查通]|使用者原話|使用者說|issue-status 判|主 session[：:]|\[盤點)")
+BRIEF_MIN_CHARS = 400
+# Gate classes, first match wins: merge, done, cleanup.
+MERGE_MAX_CHARS, DONE_MAX_CHARS, CLEANUP_MAX_CHARS = 80, 120, 40
+MERGE_RE = re.compile(r"merge|合併", re.I)
+MERGE_NEG_RE = re.compile(r"(不要|別|不用|先不|還不要|等等再|暫時不|暫緩|晚點).{0,6}(merge|合併)", re.I)
+MERGE_COND_RE = re.compile(r"綠|review comment|(?<![a-z])ci(?![a-z])|通過", re.I)
+DONE_RE = re.compile(r"做完")
+CLEANUP_RE = re.compile(r"^清|清掉|^關|關掉|刪掉")
+# Numbered decision replies: "1 好\n2 改成 X", "1. ok 2. ?" on separate lines, "<= 好" arrows, or "1 好 2 改" in one short line.
+DECISION_LINE_RE = re.compile(r"(?:^|\n)\s*(?:q)?(\d{1,2})[\s:：.、)]+([^\n]*)", re.I)
+DECISION_ARROW_RE = re.compile(r"<=\s*([^\n]*)")
+DECISION_INLINE_RE = re.compile(r"(\d)\s+(\S+)")
+DECISION_INLINE_FULL_RE = re.compile(r"(\d\s+\S+\s*)+")
+DECISION_ACCEPT_RE = re.compile(r"^(ok|好|可以|同意|要|做|改|開|跑|補|對|是|授權|merge|合併|清|刪|刪掉|關|go|yes|送|照建議|都好|沒問題)"
+                                r"[\s，,。.!]*(.{0,6})$", re.I)
+RESULT_MD = "result.md"
+# worktree-clean-check.py output (text or --json)
+CC_PASS = "可以直接清"
+CC_BLOCK = "保留，不要直接清"
+CC_PATH_RE = re.compile(r"[\w.~-]*/[\w./~-]+")
+# PR review replies by the PR author
+REVIEW_NOFIX_RE = re.compile(r"不採納|不改|不修|維持|保留現狀|不適用|誤判|不成立|刻意|by design|不需要|無需|不同意|won't fix|wontfix", re.I)
+REVIEW_FIX_RE = re.compile(r"已修|已改|已補|已更新|已移除|已刪|已調整|修正|改成|改為|補上|採納|\bfixed\b|\bdone\b", re.I)
+HUMAN_CLASSES = ("harness", "brief", "relay", "test_prompt", "merge", "merge_conditional", "done", "cleanup", "other")
+DECISION_CLASSES = ("accept", "modified", "question")
+
+
+def human_class(msg, session):
+    """One class per main-thread 'human' message: brief / relay / test_prompt (excluded from the human count) or
+    merge / merge_conditional / done / cleanup / other. Heuristic: prefixes, lengths and keywords."""
+    text, n = msg.get("text") or "", msg["chars"]
+    if text.lstrip().startswith(HARNESS_PREFIXES):
+        return "harness"
+    if (TEST_PROMPT_RE.search(text) or TEST_SLUG_RE.search(session.get("slug") or "")
+            or session.get("entrypoint") == "sdk-cli" or (msg.get("ord") == 0 and TEST_FIRST_RE.search(text))):
+        return "test_prompt"
+    if msg.get("ord") == 0 and n > BRIEF_MIN_CHARS:
+        return "brief"
+    if RELAY_RE.search(text):
+        return "relay"
+    if n <= MERGE_MAX_CHARS and MERGE_RE.search(text) and not MERGE_NEG_RE.search(text):
+        return "merge_conditional" if MERGE_COND_RE.search(text) else "merge"
+    if n <= DONE_MAX_CHARS and DONE_RE.search(text):
+        return "done"
+    if n <= CLEANUP_MAX_CHARS and CLEANUP_RE.search(text.strip()):
+        return "cleanup"
+    return "other"
+
+
+def decision_items(text, chars):
+    """Item texts of a numbered decision reply, or [] when the message is not one."""
+    parts = DECISION_LINE_RE.findall(text)
+    if len(parts) >= 2:
+        return [p[1].strip() for p in parts]
+    arrows = DECISION_ARROW_RE.findall(text)
+    if arrows:
+        return [a.strip() for a in arrows]
+    t = text.strip()
+    if chars <= 40 and DECISION_INLINE_FULL_RE.fullmatch(t):
+        inline = DECISION_INLINE_RE.findall(t)
+        if len(inline) >= 2:
+            return [o[1] for o in inline]
+    return []
+
+
+def decision_class(item):
+    if DECISION_ACCEPT_RE.match(item) or len(item) <= 4:
+        return "accept"
+    if "?" in item or "？" in item:
+        return "question"
+    return "modified"
+
+
+def clean_check_verdicts(out):
+    """[(passed, [reasons])] from one worktree-clean-check.py run (a shell loop can print several)."""
+    verdicts, block = [], None
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("{"):
+            try:
+                o = json.loads(s)
+            except ValueError:
+                o = None
+            if isinstance(o, dict) and "clean" in o:
+                verdicts.append((bool(o["clean"]), [str(p) for p in o.get("problems") or []]))
+                block = None
+                continue
+        if s.startswith(CC_BLOCK):
+            block = []
+            verdicts.append((False, block))
+        elif s.startswith(CC_PASS):
+            verdicts.append((True, []))
+            block = None
+        elif block is not None and s.startswith("- "):
+            block.append(s[2:])
+        else:
+            block = None
+    return verdicts
+
+
+def reason_key(reason):
+    """Group block reasons: drop the detail after the first colon or bracket, then paths, quoted values and numbers."""
+    r = re.split(r"[：:（(\[]", reason.strip(), maxsplit=1)[0]
+    r = re.sub(r"'[^']*'", "'…'", r)
+    r = CC_PATH_RE.sub("<path>", r)
+    r = re.sub(r"\d+", "N", r)
+    return r.strip()[:60] or "(空白)"
+
+
+def one_line(text, n):
+    return re.sub(r"\s+", " ", text or "").strip()[:n]
+
+
+def spread(xs, n):
+    """n items evenly spread over xs (deterministic sample)."""
+    if n <= 0 or not xs:
+        return []
+    if len(xs) <= n:
+        return list(xs)
+    return [xs[(i * (len(xs) - 1)) // (n - 1)] for i in range(n)] if n > 1 else [xs[0]]
+
+
+def load_review_comments(raw):
+    """GitHub pulls/comments objects from a JSON list, or concatenated JSON values (gh api --paginate / --jq)."""
+    if isinstance(raw, list):
+        vals = raw
+    else:
+        dec, i, vals = json.JSONDecoder(), 0, []
+        while True:
+            while i < len(raw) and raw[i].isspace():
+                i += 1
+            if i >= len(raw):
+                break
+            o, i = dec.raw_decode(raw, i)
+            vals.append(o)
+    out = []
+    for v in vals:
+        out.extend(x for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict))
+    return out
+
+
+def review_rows(prs, comments, authors):
+    keys = {k for k in map(pr_key, prs) if k} if prs is not None else None
+    top, replies, with_comments = 0, collections.Counter(), set()
+    for c in comments:
+        m = PR_URL_RE.search((c.get("pull_request_url") or "").replace("/repos/", "/").replace("/pulls/", "/pull/")
+                             .replace("api.github.com", "github.com")) or PR_URL_RE.search(c.get("html_url") or "")
+        if not m:
+            continue
+        key = f"{m.group(1).lower()}#{int(m.group(2))}"
+        if keys is not None and key not in keys:
+            continue
+        login = (c.get("user") or {}).get("login") if isinstance(c.get("user"), dict) else c.get("user")
+        if c.get("in_reply_to_id") is None:
+            if login not in authors:
+                top += 1
+                with_comments.add(key)
+        elif login in authors:
+            body = c.get("body") or ""
+            replies["not_fixed" if REVIEW_NOFIX_RE.search(body) else "fixed" if REVIEW_FIX_RE.search(body) else "other"] += 1
+    n = len(keys) if keys is not None else None
+    return [[n, len(with_comments), ratio(len(with_comments), n), top, sum(replies.values()),
+             replies["fixed"], replies["not_fixed"], replies["other"]]]
+
+
+def cmd_human(ctx, win, args):
+    if not (ctx.data.get("args") or {}).get("human_text"):
+        return [table("human_missing", "人工訊息", ["status"], [["資料檔沒有訊息原文：extract.py 要加 --human-text 重跑"]])]
+    msgs = []  # (t, class, msg, session)
+    for sid in sorted(ctx.sessions):
+        s = ctx.sessions[sid]
+        for m in s["humans"]:
+            if m["kind"] == "human" and win.has(m["t"]):
+                msgs.append((m["t"], sid, human_class(m, s), m))
+    msgs.sort(key=lambda x: (x[0], x[1]))
+    tz = ctx.tz
+
+    def week(t):
+        d = dt.datetime.fromtimestamp(ep(t), tz).date()
+        return (d - dt.timedelta(days=d.weekday())).isoformat()
+
+    weeks = collections.defaultdict(collections.Counter)
+    for t, _, cls, m in msgs:
+        for key in (week(t), "合計"):
+            c = weeks[key]
+            c[cls] += 1
+            if cls == "relay" and RESULT_MD in (m.get("text") or ""):
+                c["relay_result_md"] += 1
+    wrows = []
+    for key in sorted(k for k in weeks if k != "合計") + (["合計"] if weeks else []):
+        c = weeks[key]
+        human = sum(c[k] for k in ("merge", "merge_conditional", "done", "cleanup", "other"))
+        merges = c["merge"] + c["merge_conditional"]
+        gate = merges + c["done"] + c["cleanup"]
+        wrows.append([key, human, merges, c["merge_conditional"], c["done"], c["cleanup"], gate, ratio(gate, human),
+                      ratio(human, merges), c["brief"], c["relay"], c["relay_result_md"], c["test_prompt"], c["harness"]])
+    tables = [table("weekly", "人工訊息按週（週一起算，顯示時區）",
+                    ["week", "human_msgs", "merge_approvals", "merge_conditional", "done", "cleanup", "gate_msgs", "gate_share",
+                     "human_per_merge", "briefs", "relays", "relays_result_md", "test_prompts", "harness_msgs"], wrows,
+                    "分類是啟發式（前綴、長度、關鍵字）。human_msgs 不含 brief（session 第一則且超過 400 字）、盤點轉發（relays）、"
+                    "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals。")]
+
+    waits = []
+    for t, _, cls, m in msgs:
+        if cls in ("merge", "merge_conditional") and m.get("prev_t"):
+            g = (ep(t) - ep(m["prev_t"])) / 60
+            if g >= 0:
+                waits.append(g)
+    tables.append(table("merge_wait", "merge 放行前的等待（agent 最後一筆回覆到使用者訊息，分鐘）",
+                        ["approvals_with_prev", "median_min", "p90_min", "over_60min", "over_8h"],
+                        [[len(waits), median(waits), pct(waits, 0.9), sum(1 for x in waits if x > 60),
+                          sum(1 for x in waits if x > 480)]] if waits else [],
+                        "agent 最後一筆是主對話上一筆 assistant 記錄（含只有工具呼叫的），不是最後一句文字；跨過 extract --since 的不算。"))
+
+    dec_items, n_replies, all_accept = [], 0, 0
+    for t, _, cls, m in msgs:
+        if cls in ("harness", "brief", "relay", "test_prompt"):
+            continue
+        items = decision_items(m.get("text") or "", m["chars"])
+        if not items:
+            continue
+        n_replies += 1
+        kinds = [decision_class(i) for i in items]
+        all_accept += all(k == "accept" for k in kinds)
+        dec_items.extend((k, i, m) for k, i in zip(kinds, items))
+    dc = collections.Counter(k for k, _, _ in dec_items)
+    tables.append(table("decisions", "編號決策回覆",
+                        ["replies", "all_accept_replies", "items", "accept", "accept_share", "modified", "modified_share",
+                         "question", "question_share"],
+                        [[n_replies, all_accept, len(dec_items), dc["accept"], ratio(dc["accept"], len(dec_items)),
+                          dc["modified"], ratio(dc["modified"], len(dec_items)), dc["question"],
+                          ratio(dc["question"], len(dec_items))]] if n_replies else [],
+                        "項目來自每行開頭的編號、`<=` 箭頭或一行內的「1 好 2 改」；accept＝同意類字眼或 4 字以內，question＝含問號，其餘算 modified（有改或補充）。啟發式。"))
+
+    runs = []
+    for sid in sorted(ctx.sessions):
+        for r in ctx.sessions[sid].get("clean_checks") or []:
+            if win.has(r["t"]):
+                runs.append(r)
+    runs.sort(key=lambda r: r["t"])
+    mode_c = collections.defaultdict(collections.Counter)
+    reasons = collections.Counter()
+    for r in runs:
+        mode = "user-authorized" if "--user-authorized" in r["cmd_head"] else "auto"
+        vs = clean_check_verdicts(r["out"])
+        c = mode_c[mode]
+        c["calls"] += 1
+        c["unparsed_calls"] += not vs
+        for passed, why in vs:
+            c["verdicts"] += 1
+            c["pass" if passed else "block"] += 1
+            for k in {reason_key(p) for p in why}:
+                reasons[(mode, k)] += 1
+    crow = [[m, mode_c[m]["calls"], mode_c[m]["verdicts"], mode_c[m]["pass"], mode_c[m]["block"],
+             ratio(mode_c[m]["pass"], mode_c[m]["verdicts"]), mode_c[m]["unparsed_calls"]]
+            for m in ("auto", "user-authorized") if m in mode_c]
+    tables.append(table("clean_check", "清理檢查（worktree-clean-check.py）呼叫與通過率",
+                        ["mode", "calls", "verdicts", "pass", "block", "pass_share", "unparsed_calls"], crow,
+                        "mode 以指令是否帶 --user-authorized 判定；一次呼叫可能是迴圈、印出多個判定，通過率以判定數為分母；"
+                        "unparsed_calls＝輸出裡找不到判定（中斷、出錯、被截斷）。只讀 extract 存下的前 4,000 字。"))
+    rrows = sorted(([m, k, n] for (m, k), n in reasons.items()), key=lambda r: (r[0] != "auto", -r[2], r[1]))
+    tables.append(table("clean_check_reasons", "清理檢查被擋原因（依模式）", ["mode", "reason", "count"], rrows,
+                        "原因取第一個冒號或括號之前，路徑、引號內的值與數字已正規化；一個判定可有多個原因，同一判定內同類原因（例如每個還在跑的 process 各一行）只算一次。"))
+
+    if args.review_comments is not None:
+        tables.append(table("review_comments", "PR 外部 review 行內留言",
+                            ["prs", "prs_with_comments", "prs_with_comments_share", "external_comments", "author_replies",
+                             "replies_fixed", "replies_not_fixed", "replies_other"],
+                            review_rows(args.prs, args.review_comments, set(args.author)),
+                            "external_comments＝PR 清單內、非 --author 發的頂層行內留言；replies_* 是 --author 的回覆，以字眼分修／不修／其他（啟發式）。"
+                            "沒給 --prs 時不限 PR、prs 欄為空。不受 --window 篩選。"))
+
+    if args.samples:
+        srows = []
+        for cls in HUMAN_CLASSES:
+            for t, _, _, m in spread([x for x in msgs if x[2] == cls], args.samples):
+                srows.append([cls, ctx.day(t), m["chars"], one_line(m.get("text"), 160)])
+        for cls in DECISION_CLASSES:
+            for k, item, m in spread([x for x in dec_items if x[0] == cls], args.samples):
+                srows.append([f"decision:{cls}", ctx.day(m["t"]), m["chars"], one_line(item, 160)])
+        tables.append(table("samples", f"抽樣原文（每類最多 {args.samples} 則，按時間平均取）", ["class", "day", "chars", "text"],
+                            srows, "供人工核對分類；原文可能含專案名稱，分享前先去識別化。"))
+    return tables
+
+
 # ---------------------------------------------------------------- driver
 
 CMD_FUNCS = {
     "cost": cmd_cost, "cache": cmd_cache, "context": cmd_context, "reports": cmd_reports, "dispatch": cmd_dispatch,
     "controller": cmd_controller, "verifier": cmd_verifier, "agents": cmd_agents, "sessions": cmd_sessions,
-    "weekly": cmd_weekly, "escapes": cmd_escapes,
+    "weekly": cmd_weekly, "escapes": cmd_escapes, "human": cmd_human,
 }
 
 CMD_NOTES = {
@@ -1130,13 +1423,14 @@ CMD_NOTES = {
     "verifier": ["verifier 判定由 final_head 的 regex 抓出，是啟發式，不等於 verifier 實際結論欄位。"],
     "dispatch": ["平行度由 Agent 呼叫到第一筆通知（或 tool_result）的區間推得；在途判定是近似值。"],
     "weekly": ["verifier 判定、首輪、機械結案後 delta、review 分類與 fork 歸屬都是啟發式；接手門檻模擬是粗估。"],
+    "human": ["訊息分類、決策項目、清理檢查原因與 review 回覆的修／不修全是啟發式（regex 與長度），重要結論用 --samples 回頭核對原文。"],
     "escapes": ["fix／revert 判定、共用檔即相關、驗收涵蓋與 review 分類都是啟發式；命中要人工判是否真的在修原 PR 的缺陷。"],
 }
 
 
 def make_report(data, command, *, tz=None, windows=None, projects=(), exclude=(), corrected=False, top=10, data_path=None,
                 exclude_projects=(), prs=None, ctx_threshold=300_000, sim_thresholds=(200_000, 300_000, 400_000, 500_000),
-                fix_days=14, as_of=None, author=()):
+                fix_days=14, as_of=None, author=(), samples=0, review_comments=None):
     """Build the report dict for one sub-command (render_md / to_json turn it into text)."""
     if command not in CMD_FUNCS:
         raise ValueError(f"unknown command {command!r}")
@@ -1146,7 +1440,8 @@ def make_report(data, command, *, tz=None, windows=None, projects=(), exclude=()
         raise ValueError("escapes needs --prs")
     as_of_s = ul.fmt_ts(ul.parse_cli_time(as_of, ctx.tz) if as_of else dt.datetime.now(dt.timezone.utc))
     ns = argparse.Namespace(top=top, prs=prs, ctx_threshold=ctx_threshold, sim_thresholds=list(sim_thresholds),
-                            fix_days=fix_days, as_of=as_of_s, author=list(author))
+                            fix_days=fix_days, as_of=as_of_s, author=list(author), samples=samples,
+                            review_comments=review_comments)
     header = {
         "資料檔": f"{data_path or '(in memory)'}（generated_at {data.get('generated_at')}，schema_version {data.get('schema_version')}）",
         "顯示時區": ul.fmt_offset(ctx.tz),
@@ -1193,6 +1488,7 @@ def build_parser():
         "agents": "per subagent type: requests, tools, wall clock, cost",
         "sessions": "most expensive sessions",
         "weekly": "rules-effect review: $/PR, PR/h, main ctx vs threshold, verifier rounds, review cost per call, handoff simulation",
+        "human": "messages the user typed per week (heuristic classes), merge-approval wait, numbered decisions, clean-check pass rate",
         "escapes": "merged PRs later touched by a fix / revert PR on a shared file, with the fresh acceptance each one got",
     }
     subs = {name: sub.add_parser(name, parents=[common], help=helps[name], description=helps[name]) for name in COMMANDS}
@@ -1207,6 +1503,13 @@ def build_parser():
     e.add_argument("--fix-days", type=int, default=14, help="follow-up window after the original merge, in days (default 14)")
     e.add_argument("--as-of", metavar="ISO", help="when the PR list was fetched; originals younger than --fix-days are marked censored (default: now)")
     e.add_argument("--author", action="append", default=[], metavar="LOGIN", help="only PRs by LOGIN count as originals (repeatable)")
+    h = subs["human"]
+    h.add_argument("--samples", type=int, default=0, metavar="N", help="list up to N message texts per class (default 0)")
+    h.add_argument("--prs", metavar="PATH", help="JSON list of PRs (repository+number or url) that the review comments are counted on")
+    h.add_argument("--review-comments", metavar="PATH",
+                   help="GitHub pulls/comments objects (gh api repos/O/R/pulls/comments --paginate), a list or concatenated JSON")
+    h.add_argument("--author", action="append", default=[], metavar="LOGIN",
+                   help="PR author login(s): their comments are replies, everyone else's are external (needed with --review-comments)")
     return p
 
 
@@ -1219,7 +1522,7 @@ def main(argv=None) -> int:
         print(f"report.py: {exc}", file=sys.stderr)
         return 1
     extra = {}
-    if args.command in ("weekly", "escapes"):
+    if args.command in ("weekly", "escapes", "human"):
         if args.prs:
             try:
                 extra["prs"] = json.loads(Path(args.prs).read_text(encoding="utf-8"))
@@ -1236,6 +1539,19 @@ def main(argv=None) -> int:
         if args.fix_days < 1:
             parser.error("--fix-days must be >= 1")
         extra.update(fix_days=args.fix_days, as_of=args.as_of, author=args.author)
+    if args.command == "human":
+        if args.samples < 0:
+            parser.error("--samples must be >= 0")
+        extra["samples"] = args.samples
+        if args.review_comments:
+            if not args.author:
+                parser.error("--review-comments needs --author")
+            try:
+                extra["review_comments"] = load_review_comments(Path(args.review_comments).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                print(f"report.py: --review-comments: {exc}", file=sys.stderr)
+                return 1
+            extra["author"] = args.author
     try:
         rep = make_report(data, args.command, tz=args.tz, windows=args.window, projects=args.project,
                           exclude=args.exclude_session, corrected=args.corrected, top=args.top, data_path=args.data,

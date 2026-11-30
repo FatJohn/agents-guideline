@@ -9,7 +9,7 @@
 ```
 extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
            [--project SUBSTR ...] [--exclude-session SID ...]
-           [--pricing path] [--output-correction] --out data.json [--quiet]
+           [--pricing path] [--output-correction] [--human-text] --out data.json [--quiet]
 ```
 
 - 窗口：事件時間 `since <= t < until`（`--until` 省略＝無上界）。檔案的 mtime 早於 `--since` 直接跳過（舊 session 可能被續寫，所以不以 mtime 過濾 `--until`）。`--since`／`--until` 帶 offset 的 ISO 照字面解讀，不帶 offset 的依 `--tz`（`+08:00`、`UTC` 或 IANA 名稱；省略＝系統本地時區）。
@@ -27,7 +27,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
   "reqs": [req...], "unpriced": {model: req_count} }
 ```
 
-`args`：`root`（照傳入字串）、`since`／`until`（正規化後的 UTC，`until` 可為 null）、`tz`（解析後的 offset，如 `+08:00`）、`project`、`exclude_session`、`pricing`（實際用的 pricing.json 路徑）、`output_correction`。
+`args`：`root`（照傳入字串）、`since`／`until`（正規化後的 UTC，`until` 可為 null）、`tz`（解析後的 offset，如 `+08:00`）、`project`、`exclude_session`、`pricing`（實際用的 pricing.json 路徑）、`output_correction`、`human_text`。
 
 `unpriced`：對不上 pricing.json 任何條目的 model 與其 req 數；這些 req 的 `cost_raw` 是 `null`，絕不當成 0。
 
@@ -40,7 +40,8 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `worktree` | 最後一筆 `worktree-state` 的 worktree 名稱 |
 | `first`、`last` | 窗口內主對話與 subagent 檔事件的最早／最晚時間 |
 | `prs` | `pr-link` 記錄的 URL（排序、去重；不受窗口限制） |
-| `humans` | `[{t, chars, kind}]`，不存全文。`chars` 是剝除 `<system-reminder>` 後的字元數。`kind`：`human`（真人輸入）、`peer`（其他 Claude session 傳來的訊息）、`command`（`<command-*>`／`<local-command*>`）、`ask_answer`（`AskUserQuestion`／`ExitPlanMode` 的回答，是真人回覆）、`compact`（續接摘要）、`notification`（`<task-notification>`，以及 harness 轉交的 `[Subagent hand-back]` 訊息）、`meta`（`isMeta` 記錄）。剝除後為空字串的記錄不輸出 |
+| `humans` | `[{t, chars, kind}]`，不存全文。`chars` 是剝除 `<system-reminder>` 後的字元數。`kind`：`human`（真人輸入）、`peer`（其他 Claude session 傳來的訊息）、`command`（`<command-*>`／`<local-command*>`）、`ask_answer`（`AskUserQuestion`／`ExitPlanMode` 的回答，是真人回覆）、`compact`（續接摘要）、`notification`（`<task-notification>`，以及 harness 轉交的 `[Subagent hand-back]` 訊息）、`meta`（`isMeta` 記錄）。剝除後為空字串的記錄不輸出。加 `--human-text` 時 `kind == "human"` 的記錄另有 `ord`（這則是 session 在窗口內第幾則 human 訊息，0 起算）、`text`（剝除後的前 2,000 字）、`prev_t`（前一筆主對話 assistant 記錄的時間，窗口內沒有為 null）、`prev_tail`（窗口內最後一段非空 assistant 文字的末 600 字）。**延伸欄位** |
+| `clean_checks` | 只在 `--human-text` 時出現。`[{t, cmd_head, is_error, out}]`：主對話執行 `worktree-clean-check.py` 的 Bash 呼叫（指令含腳本名且帶 `--worktree`），`cmd_head` 是指令前 300 字，`out` 是 tool_result 前 4,000 字。**延伸欄位** |
 | `agent_calls` | `{tool_use_id: agent_call}` |
 | `edits` | `[{t, tool, path}]`，主對話的 `Edit`／`Write`／`MultiEdit`／`NotebookEdit` |
 | `bash_writes_heuristic` | `[{t, head}]`，**啟發式**：`Bash` 指令符合「可能寫檔」的 regex（`sed -i`、`cat >`、`tee`、`perl -pi`、`git apply`、重導向到常見程式／設定副檔名等）。會有誤判與漏判，回報時要標示；`head` 是指令前 200 字 |
@@ -97,4 +98,4 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 
 ## 啟發式欄位
 
-下列欄位是啟發式，引用時要標示：`bash_writes_heuristic`、`out_est`／`cost_est`、`humans[].kind`（以文字前綴判斷）。之後由 `report.py` 以 regex 產生的分類（例如 verifier 判定）也要在欄位名帶 `_heuristic` 後綴。
+下列欄位是啟發式，引用時要標示：`bash_writes_heuristic`、`out_est`／`cost_est`、`humans[].kind`（以文字前綴判斷）。之後由 `report.py` 以 regex 產生的分類（例如 verifier 判定）也要在欄位名帶 `_heuristic` 後綴；`human` 子命令整張表都是啟發式分類，改在報表註記與每張表的說明標示，不逐欄加後綴。

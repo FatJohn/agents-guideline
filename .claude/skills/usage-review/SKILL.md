@@ -12,7 +12,7 @@ allowed-tools: Bash(python3:*), Read, Grep, Glob
 
 ## 何時用／不用
 
-- 用：想知道一段期間的成本花在哪個角色、哪個 model、哪個專案、哪一天；懷疑 cache 過期重寫、context 膨脹、subagent 回報太長、派工沒有並行、主對話自己動手改檔；要比較制度改動前後（用 `--window` 切兩段）。
+- 用：想知道一段期間的成本花在哪個角色、哪個 model、哪個專案、哪一天；懷疑 cache 過期重寫、context 膨脹、subagent 回報太長、派工沒有並行、主對話自己動手改檔；要比較制度改動前後（用 `--window` 切兩段）；想知道使用者為每個 merge 親手打了幾則訊息、其中多少是放行與收尾（`human`）。
 - 不用：要看帳單或剩餘額度（本機 jsonl 不是帳單，換算不出訂閱額度百分比）；要看其他裝置、claude.ai、手機的用量（不在本機）；要的是即時的當前 session 狀態（用官方 `/usage`）。
 
 ## 流程（兩步）
@@ -33,7 +33,7 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 - extract 結尾會印摘要：sessions／agents／reqs 數、時間範圍、**unpriced model**、retyped 數、`cw_ttl_known=false` 的 req 數。先看摘要再出表；unpriced 不為空代表 `pricing.json` 缺那個 model 的價格，總額偏低（缺的 model 成本是 `null`，不會當 0）。
 - 價格表在 `scripts/pricing.json`（每條有 `verified` 日期，是本地快照）；換價格或加 model 用 `extract.py --pricing <path>` 重跑，不改程式。
 - 共用旗標：`--data`（必填）、`--tz`、`--window NAME=ISO..ISO`（可重複，任一端可空、省略＝全部）、`--project SUBSTR`、`--exclude-project SUBSTR`（排除 slug 含 SUBSTR 的 session，例如測試 session）、`--exclude-session SID`、`--corrected`、`--format md|json`、`--top N`。
-- `data.json` 內含 prompt 與報告前段、cwd、session 標題與專案目錄名，**分享前先檢查**；要分享報表時只貼 `report.py` 的輸出並自行去識別化。
+- `data.json` 內含 prompt 與報告前段、cwd、session 標題與專案目錄名，加 `--human-text` 時另含使用者訊息原文，**分享前先檢查**；要分享報表時只貼 `report.py` 的輸出並自行去識別化。
 
 ## 子命令
 
@@ -49,9 +49,10 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定、首輪、review 分類、fork 歸屬是啟發式，模擬是粗估 |
+| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含要求改 result.md 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
-歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。
+歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
 
 ## 每週規則效果（`weekly`）
 
@@ -92,6 +93,44 @@ python3 <SK>/scripts/report.py escapes --data "$TMPDIR/ur-data.json" --prs "$TMP
 - `by_coverage` 是對照組：沒被修的原 PR 也按驗收涵蓋分組，比較各組的 `with_fix_share`。涵蓋只從 session 的 `pr-link` 推，判法與限制見 `references/caveats.md`「E. 漏網指標」。
 - 命中清單的 `should_catch` 留空給人填（該由 verifier、code-review、測試、CI 抓到，或事前抓不到）。
 
+## 人工訊息（`human`）
+
+使用者親手打的訊息有多少是放行與收尾。只看主對話裡 `humans[].kind == "human"` 的記錄（AskUserQuestion 的回答、其他 session 的訊息、通知不算），每則歸一類，順序如下，先中先贏：
+
+| 類別 | 判法 | 算不算人工訊息 |
+|---|---|---|
+| `harness` | 開頭是 `<bash-input>`／`<bash-stdout>`／`<bash-stderr>`（`!` 指令回顯）或 `[Request interrupted` | 不算 |
+| `test_prompt` | 含 `reply with`／`reply only`／`不要用任何工具`；session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；skill 對照測試的兩句固定開場 | 不算 |
+| `brief` | session 第一則且超過 400 字 | 不算 |
+| `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到 `result.md` 的 | 不算 |
+| `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」、前面沒有「不要／先不／暫緩」等否定；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
+| `done` | 120 字以內、含「做完」 | 算 |
+| `cleanup` | 40 字以內、開頭是「清」「關」或含「清掉」「關掉」「刪掉」 | 算 |
+| `other` | 其餘，含不屬於放行的長訊息 | 算 |
+
+```bash
+python3 <SK>/scripts/extract.py --since 2026-11-01T00:00 --tz +08:00 --human-text --out "$TMPDIR/ur-human.json"
+python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 --samples 5
+# 加外部 review 行內留言：PR 清單同 weekly 的 --prs，留言用 gh api 逐 repo 抓
+gh api "repos/<owner>/<repo>/pulls/comments?since=2026-11-01T00:00:00Z" --paginate > "$TMPDIR/rc.json"
+python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 \
+  --prs "$TMPDIR/prs.json" --review-comments "$TMPDIR/rc.json" --author "$(gh api user -q .login)"
+```
+
+- `--human-text` 讓 extract 多存三樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄的時間與文字尾段、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
+- 編號決策：每行開頭的編號（至少兩項）、`<=` 箭頭、或 40 字內的「1 好 2 改」。項目是同意類字眼或 4 字以內算接受，含問號算反問，其餘算有改或補充。
+- 清理檢查：指令帶 `--user-authorized` 算使用者授權模式，其餘算自動。一次呼叫可能是迴圈、印出多個判定，通過率的分母是判定數；輸出裡找不到判定的呼叫列在 `unparsed_calls`。被擋原因取第一個冒號或括號前的字，路徑、引號內的值與數字正規化，同一判定內同類原因只算一次。
+- review 留言：PR 清單內、非 `--author` 發的頂層行內留言算外部留言；`--author` 的回覆按字眼分修、不修、其他。不受 `--window` 篩選。
+- `--samples N` 每類（含三種決策項目）按時間平均取 N 則原文，供人工核對；原文可能有專案名稱，貼到公開處前先去識別化，只貼數字表時不會帶出原文。
+
+**不能回答什麼**：
+
+- 使用者是不是真的打了這則訊息：語音、貼上、別的 session 代打都長得一樣；`other` 裡仍可能混著漏判的放行與轉發。
+- merge 放行後有沒有真的 merge、清理後有沒有真的清：只看訊息字面。
+- 等待時間是 agent 最後一筆記錄到使用者回覆的牆鐘，不分使用者在忙別的還是沒看到。
+- 其他裝置、claude.ai、手機上的訊息不在本機。
+- 跨過 `extract --since` 的 session：brief 以窗口內第一則判定，起點前已開的 session 的第一則長訊息會被當成 brief；等待時間的前一筆 assistant 記錄也只看窗口內。
+
 ## 窗口怎麼切
 
 - 窗口以事件時間為界。窗口終點附近還在跑的 subagent 只有一半在窗口內；比較前後兩段時，切點選在**沒有在途 subagent** 的時間，或接受邊界誤差並在報告註明。
@@ -125,12 +164,13 @@ jsonl 是 Claude Code 的內部紀錄檔。官方 sessions 文件明寫：「The
 - **品質人工改判**：verifier 判定、finding 是否成立需要人看原文，工具只給 regex 分布。
 - **polling 浪費**（背景工作期間反覆輪詢）：判定規則與環境相關，未做成通用子命令。
 - **advisor 用量展開**：`usage.iterations[]` 的 `advisor_message` 不展開，見 caveats。
+- **人工訊息的語意分類**：`human` 只用前綴、長度與關鍵字；要判「這則其實是在放行」「這個反問是因為看不懂」要人讀 `--samples` 的原文。
 - **`tool-results/*.txt`**：工具輸出快取，不是事件，一律不讀。
 
 ## 檔案
 
 - `scripts/extract.py`、`scripts/usagelib.py`、`scripts/pricing.json`：正規化、共用函式、價格表。
-- `scripts/report.py`：十一個子命令。
+- `scripts/report.py`：十二個子命令。
 - `references/schema.md`：extract 輸出的欄位定義（canonical）。
 - `references/caveats.md`：量 jsonl 的已知陷阱（現象 → 影響 → 處理）。
 - `references/report-format.md`：週量測報告的固定骨架、判定規則與範例。
