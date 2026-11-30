@@ -6,6 +6,10 @@
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
+## 2026-12-01
+
+- **移除實驗性的 session-watch mod**（#PRNUM）：`mods/session-watch/`、`scripts/session-watch.py` 與其測試已刪；`worktree-session` 的 `references/cli.md` 主 checkout 接手 session 的啟動指令拿掉 `--plugin-dir`，仍用 `claude -n main-<MMDD>` 啟動時命名。已經帶 mod 開著的 session 不受影響，關掉重開後就不再載入（`--plugin-dir` 指到不存在的路徑時 `claude -p` 照常執行）。之後看各 issue session 狀態用 Orca 側欄、`orca worktree ps`，或 `python3 scripts/issue-status.py --repo <repo>`。主 checkout 若留有被 ignore 的 `mods/session-watch/.claude-plugin/types/`，pull 後手動刪掉 `mods/`。
+
 ## 2026-11-30
 
 - **寫給使用者的回報先分流待決選擇**（#98）：`handoff` 新增 §5「決策題分流」：同時可逆、在 brief 範圍內、有可查依據的建議、不屬於需要當次授權的動作、不落高風險側的選擇直接照建議做，列進回報的「已照建議做，可改」（每項附怎麼改回）；其餘才問，每題帶背景、選項、建議與不回答時的做法，題號固定，放在回報最前面。`worktree-session` §2 的 brief 句與 `result.md` 的 `Pending authorization`／`Blocker` 欄說明改成引用這節（欄位不變），`docs/dispatch.md` §5 與 Codex `rules/dispatch.md` §4 加指向。需要當次授權的動作清單與 brief 授權上限不變。symlink 安裝 pull 後即生效；已寫好、還沒起 session 的 brief 要換成新的 brief 句才會帶到。
