@@ -26,8 +26,7 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
     reflog 只讀 `git reflog HEAD`：worktree 的 logs/HEAD 被刪又關掉 logAllRefUpdates 時會退回讀 branch 的 reflog、帶
     GIT_COMMITTER_DATE 的 checkout 會寫進假時間、從別的 checkout `update-ref` 移動 branch 不寫這個 worktree 的 HEAD reflog；
   - 同一個 worktree 換了 branch 名再開下一個 PR：`gh pr list --head` 查不到舊 branch 的 PR，舊 PR 在 base 被 revert 時，
-    交付清單的起點會漏掉它的 commit。不補：要補就得把 head 不在 HEAD 歷史上的 PR 也算進起點，branch 重設到新 base
-    再做一輪時會把 base 上別人的改動吸進清單，大量誤擋；
+    交付清單會漏掉它的 commit：查不到舊 PR，就沒有它的 files 可以併進比對清單；
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
     都要靠 issue session 在 `Keep ignored` 欄宣告；
