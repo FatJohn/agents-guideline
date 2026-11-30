@@ -112,7 +112,7 @@ Q<n>. <要決定什麼，一句>
 
 題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（push、開 PR、merge、留言、刪除）也是一題，建議與不回答時照寫。
 
-**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.md` 的 `Pending authorization`／`Blocker` 欄只寫一行：題號＋一句摘要（例：`Q1 push branch＋開 PR；Q3 是否順手修 parse_date 的時區問題`），完整題目留在回覆裡；這兩欄後面不能接延續行（`<REPO>/scripts/worktree-clean-check.py` 會擋）。
+**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.md` 裡每個待答題都要出現：要授權的進 `Pending authorization`，其餘進 `Blocker`（不擋後續也寫，這兩欄是自動清 worktree 的守門），每欄只寫一行：題號＋一句摘要（例：`Pending authorization: Q1 push branch＋開 PR`、`Blocker: Q3 是否順手修 parse_date 的時區問題`），完整題目留在回覆裡；這兩欄後面不能接延續行（`<REPO>/scripts/worktree-clean-check.py` 會擋）。
 
 **正反例**：
 
