@@ -254,6 +254,33 @@ class IssueStatusTests(unittest.TestCase):
         self.assertIn("PR 已 merge，result.md 未更新", r["reason"])
         self.assertEqual(r["reported_status"], "working")
 
+    def test_done_is_a_valid_status_with_or_without_merged_pr(self):
+        wt = self.add_wt("a")
+        write_result(wt, status="done")
+        for prs in ([], [pr(7, "MERGED")], [pr(8, "OPEN")]):
+            with self.subTest(prs):
+                r = self.rows(gh=prs)[self._rel("a")]
+                self.assertEqual((r["status"], r["reason"]), ("done", None))
+
+    def test_watch_done_with_open_pr_is_delivered_once_after_merge(self):
+        a = self.add_wt("a")
+        write_result(a, status="done")
+        head = git(a, "rev-parse", "HEAD")
+        gh = mock.Mock(side_effect=[[pr(1, "OPEN", head)], [pr(1, "OPEN", head)], [pr(1, "MERGED", head)],
+                                    [pr(1, "MERGED", head)]])
+        with mock.patch.object(iss, "PR_CACHE_TTL", 0):
+            lines = self.run_watch([lambda: None, lambda: None, lambda: None], gh=gh)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | done"), lines[0])
+        self.assertIn("pr=#1 MERGED", lines[0])
+
+    def test_watch_done_without_pr_is_delivered(self):
+        a = self.add_wt("a")
+        write_result(a, status="done")
+        lines = self.run_watch([], gh=mock.Mock(return_value=[]))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | done"), lines[0])
+
     def test_gh_failure_with_ready_for_authorization_is_unknown(self):
         wt = self.add_wt("a")
         write_result(wt, status="ready for authorization")
@@ -272,7 +299,7 @@ class IssueStatusTests(unittest.TestCase):
 
     def test_invalid_status_value_is_unknown(self):
         wt = self.add_wt("a")
-        write_result(wt, status="done")
+        write_result(wt, status="finished")
         r = self.rows(gh=[])[self._rel("a")]
         self.assertEqual(r["status"], "unknown")
         self.assertIn("Status 值不合法", r["reason"])

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook：worktree 的 .worktrees/result.md 的 Status 變了，就把 Orca 看板欄位設成對應值，issue session 不必自己跑 orca。
 # 對照（worktree-session references/cli.md「query status／collect」）：working／awaiting verification→in-progress，
-# blocked／ready for authorization／unknown→in-review＋--unread，merged→completed；其他值不動看板。
+# blocked／ready for authorization／unknown→in-review＋--unread，done（與舊寫法 merged）→completed；其他值不動看板。
 # 不變量：任何情況都 exit 0、不輸出（沒裝 orca 或 jq、不是 Orca 的 worktree、orca 失敗都靜默），不能讓 session 中斷或冒錯誤。
 # 同一個 worktree 只在 Status 和上次處理過的值不同時才呼叫 orca，處理過的值記在 ORCA_BOARD_SYNC_STATE（預設 ${TMPDIR:-/tmp}/orca-board-sync）。
 # 登記方式見 docs/install.md「選配：result.md 的 Status 同步 Orca 看板」。測試：tests/test-orca-board-sync.sh。
@@ -37,7 +37,7 @@ unread=
 case "$status" in
   working|'awaiting verification') column=in-progress ;;
   blocked|'ready for authorization'|unknown) column=in-review; unread=--unread ;;
-  merged) column=completed ;;
+  done|merged) column=completed ;;
   *) exit 0 ;;
 esac
 

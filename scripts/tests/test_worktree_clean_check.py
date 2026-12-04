@@ -504,14 +504,11 @@ class ResultFields(Base):
         self.write(self.m, extra="Branch: 另外 hotfix branch 還沒 push\n")
         self.assertTrue(any("Branch 欄最多一行" in p for p in self.check(self.m)))
 
-    def test_result_older_than_merge_blocked(self):
-        """上一輪交付寫的 result.md（mtime 早於這個 PR 的 mergedAt）不算這一輪的自報；授權模式不看。"""
-        self.write(self.m)
+    def test_done_written_before_merge_passes(self):
+        """issue #104：session 在 PR merge 前寫 done（mtime 早於 mergedAt、晚於 HEAD 最後一次移動），之後沒人改 result.md。"""
+        self.write(self.m, Status="done")
         rp = self.wt / ".worktrees" / "result.md"
-        os.utime(rp, (978307200 - 60, 978307200 - 60))  # 2001-01-01T00:00:00Z 前一分鐘
-        self.assertTrue(any("mergedAt" in p for p in self.check(self.m)))
-        self.assertEqual(self.check(self.m, authorized=True), [])
-        os.utime(rp, (time.time() + 2, time.time() + 2))
+        os.utime(rp, (978307200 - 60, 978307200 - 60))  # mergedAt 2001-01-01T00:00:00Z 前一分鐘；commit 的 reflog 是 2000-06-01
         self.assertEqual(self.check(self.m), [])
 
     def test_result_older_than_head_move_blocked(self):
@@ -530,11 +527,11 @@ class ResultFields(Base):
         os.utime(rp, (moved + 1, moved + 1))
         self.assertEqual(self.check(self.m), [])
 
-    def test_unreadable_merged_at_blocked(self):
-        self.write(self.m)
+    def test_merged_at_is_not_read(self):
+        self.write(self.m, Status="done")
         for value in (None, "", "yesterday", "2001-01-01T00:00:00"):
             with self.subTest(value):
-                self.assertTrue(any("mergedAt" in p for p in self.check(self.m, mergedAt=value)))
+                self.assertEqual(self.check(self.m, mergedAt=value), [])
 
     def test_issue_unknown(self):
         self.write(self.m)
@@ -1329,7 +1326,7 @@ class Authorized(Base):
 
     def test_pr_evidence_still_required(self):
         self.blocked("OPEN", state="OPEN")
-        self.blocked("沒有恰好一個 MERGED", headRefOid="0" * 40)
+        self.blocked("HEAD 有不在 origin/main 的 commit", headRefOid="0" * 40)
         self.blocked("merge commit 不在", mergeCommit={"oid": self.head})
         self.blocked("PR 的檔案清單", files=[])
         with mock.patch.object(wcc, "query_prs", return_value=None):
@@ -1371,6 +1368,174 @@ class Authorized(Base):
                     mock.patch("builtins.print"):
                 self.assertEqual(wcc.main(), 1)
             self.assertEqual(ev.call_args.kwargs, {"authorized": expected})
+
+
+class DoneBase(Base):
+    """issue #104 測試共用：依 branch 回不同 PR 陣列。"""
+
+    def pr(self, number, head, state, start, merged=None):
+        files = [f.strip('"') for f in git(self.wt, "diff", "--name-only", start, head).splitlines()]
+        return {"number": number, "state": state, "headRefOid": head, "baseRefName": "main", "baseRefOid": start,
+                "mergeCommit": {"oid": merged} if merged else None, "mergedAt": "2001-01-01T00:00:00Z" if merged else None,
+                "url": f"https://github.com/acme/widgets/pull/{number}", "files": [{"path": f} for f in files],
+                "changedFiles": len(files)}
+
+    def judge(self, by_branch, authorized=False):
+        with mock.patch.object(wcc, "query_prs", side_effect=lambda repo, b: list(by_branch.get(b, []))):
+            return wcc.evaluate(str(self.repo), str(self.wt), authorized=authorized)[0]
+
+    def commit(self, name):
+        (self.wt / name).write_text(name + "\n")
+        git(self.wt, "add", ".")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2000-06-02T00:00:00Z"}):
+            git(self.wt, "commit", "-qm", name)
+        return git(self.wt, "rev-parse", "HEAD")
+
+    def merge(self, head, day):
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"2001-01-0{day}T00:00:00Z"}):
+            git(self.repo, "cherry-pick", head)
+        git(self.repo, "push", "-q", "origin", "main")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def no_commit(self):
+        git(self.wt, "reset", "-q", "--hard", self.base)
+        self.head = self.base
+
+
+class DoneSignal(DoneBase):
+    """session 自報只有 Status: done，merge 由 PR 與 git 推導，不以「恰好一個 PR」為前提。"""
+
+    def test_single_pr_open_then_merged_without_touching_result(self):
+        self.write(self.base, Status="done")
+        open_ = self.judge({"feat/x": [self.pr(1, self.head, "OPEN", self.base)]})
+        self.assertTrue(any("OPEN 的 PR：#1 https://github.com/acme/widgets/pull/1" in p for p in open_), open_)
+        m = self.merge(self.head, 1)
+        self.assertEqual(self.judge({"feat/x": [self.pr(1, self.head, "MERGED", self.base, m)]}), [])
+
+    def test_second_pr_still_in_progress_blocks(self):
+        h1 = self.head
+        m1 = self.merge(h1, 1)
+        h2 = self.commit("second.txt")
+        self.write(m1, Status="working")
+        first = self.pr(1, h1, "MERGED", self.base, m1)
+        self.assertTrue(self.judge({"feat/x": [first]}))
+        self.assertTrue(self.judge({"feat/x": [self.pr(2, h2, "OPEN", m1), first]}))
+
+    def test_two_merged_prs_done_passes(self):
+        h1 = self.head
+        m1 = self.merge(h1, 1)
+        h2 = self.commit("second.txt")
+        m2 = self.merge(h2, 2)
+        self.write(m2, Status="done")
+        self.assertEqual(self.judge({"feat/x": [self.pr(2, h2, "MERGED", m1, m2), self.pr(1, h1, "MERGED", self.base, m1)]}), [])
+
+    def test_one_merged_one_open_names_the_open_pr(self):
+        h1 = self.head
+        m1 = self.merge(h1, 1)
+        h2 = self.commit("second.txt")
+        self.write(m1, Status="done")
+        problems = self.judge({"feat/x": [self.pr(2, h2, "OPEN", m1), self.pr(1, h1, "MERGED", self.base, m1)]})
+        self.assertTrue(any("OPEN 的 PR：#2 https://github.com/acme/widgets/pull/2" in p for p in problems), problems)
+        self.assertFalse(any("#1" in p for p in problems), problems)
+
+    def test_no_pr_no_commit_done_passes(self):
+        self.no_commit()
+        self.write(self.base, Status="done")
+        self.assertEqual(self.judge({}), [])
+        self.assertEqual(self.judge({"feat/x": [self.pr(1, self.base, "CLOSED", self.base)]}), [])
+
+    def test_no_pr_with_uncommitted_change_blocks(self):
+        self.no_commit()
+        self.write(self.base, Status="done")
+        (self.wt / "a.txt").write_text("changed\n")
+        self.assertTrue(any("工作區不乾淨" in p for p in self.judge({})))
+
+    def test_no_pr_with_commit_not_in_base_blocks(self):
+        self.write(self.base, Status="done")
+        for prs in ({}, {"feat/x": [self.pr(1, self.head, "CLOSED", self.base)]}):
+            with self.subTest(prs):
+                self.assertTrue(any("不在 origin/main 的 commit" in p for p in self.judge(prs)))
+                self.assertTrue(any("不在 origin/main 的 commit" in p for p in self.judge(prs, authorized=True)))
+
+    def test_status_not_done_blocks_unless_authorized(self):
+        self.no_commit()
+        for status in ("working", "blocked", "awaiting verification", "ready for authorization", "unknown", None):
+            with self.subTest(status):
+                if status is None:
+                    self.write(self.base, extra="")
+                    rp = self.wt / ".worktrees" / "result.md"
+                    rp.write_text(rp.read_text().replace("Status: merged\n", ""))
+                else:
+                    self.write(self.base, Status=status)
+                self.assertTrue(any("不是 done" in p for p in self.judge({})))
+                self.assertEqual(self.judge({}, authorized=True), [])
+
+    def test_legacy_merged_status_is_accepted(self):
+        self.no_commit()
+        self.write(self.base, Status="merged")
+        self.assertEqual(self.judge({}), [])
+
+    def test_merged_then_reset_to_base_passes_until_base_reverts(self):
+        m = self.merge(self.head, 1)
+        first = self.pr(1, self.head, "MERGED", self.base, m)
+        git(self.wt, "fetch", "-q", "origin")
+        git(self.wt, "reset", "-q", "--hard", "origin/main")
+        self.write(m, Status="done")
+        self.assertEqual(self.judge({"feat/x": [first]}), [])
+        git(self.repo, "rm", "-q", "new.txt")
+        git(self.repo, "commit", "-qm", "revert")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertTrue(any("交付內容" in p for p in self.judge({"feat/x": [first]})))
+
+    def test_done_then_more_commits_blocks(self):
+        m = self.merge(self.head, 1)
+        first = self.pr(1, self.head, "MERGED", self.base, m)
+        self.write(m, Status="done")
+        rp = self.wt / ".worktrees" / "result.md"
+        os.utime(rp, (time.time() - 100, time.time() - 100))
+        (self.wt / "more.txt").write_text("m\n")
+        git(self.wt, "add", ".")
+        git(self.wt, "commit", "-qm", "more")
+        problems = self.judge({"feat/x": [first]})
+        self.assertTrue(any("reflog" in p for p in problems), problems)
+        self.assertTrue(any("不在 origin/main 的 commit" in p for p in problems), problems)
+
+
+class MultipleBranches(DoneBase):
+    """同一個 worktree 先後開過多條 branch：#104 之前只看現在這條（舊 branch 的 PR 還開著也放行），現在逐條推導。"""
+
+    def setUp(self):
+        super().setUp()
+        self.old = self.head
+        git(self.wt, "switch", "-qc", "feat/y", self.base)
+        self.head = self.commit("y.txt")
+        self.m = self.merge(self.head, 2)
+        self.current = self.pr(2, self.head, "MERGED", self.base, self.m)
+        self.write(self.m, Status="done")
+
+    def test_old_branch_with_open_pr_blocks(self):
+        for authorized in (False, True):
+            problems = self.judge({"feat/y": [self.current], "feat/x": [self.pr(1, self.old, "OPEN", self.base)]}, authorized)
+            self.assertTrue(any(p.startswith("branch feat/x") and "#1" in p for p in problems), problems)
+
+    def test_old_branch_with_unpushed_commit_blocks(self):
+        problems = self.judge({"feat/y": [self.current]})
+        self.assertTrue(any(p.startswith("branch feat/x") and "不在 origin/main" in p for p in problems), problems)
+
+    def test_old_branch_merged_passes(self):
+        m1 = self.merge(self.old, 3)
+        self.assertEqual(self.judge({"feat/y": [self.current], "feat/x": [self.pr(1, self.old, "MERGED", self.base, m1)]}), [])
+
+    def test_old_branch_deleted_is_not_checked(self):
+        git(self.repo, "branch", "-D", "feat/x")
+        self.assertEqual(self.judge({"feat/y": [self.current]}), [])
+
+    def test_branch_checked_out_in_main_worktree_is_skipped(self):
+        git(self.wt, "switch", "-q", "--detach")
+        git(self.repo, "switch", "-q", "feat/x")  # 舊 branch 正被主 checkout 用著：不屬於這個 worktree
+        git(self.wt, "switch", "-q", "feat/y")
+        self.write(self.m, Status="done")
+        self.assertEqual(self.judge({"feat/y": [self.current]}), [])
 
 
 class Selection(Base):
