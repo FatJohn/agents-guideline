@@ -6,6 +6,10 @@
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
+## 2026-12-04
+
+- **session 名稱改成看得出所屬 main**（#103）：盤點 session 是 `main-<repo 縮寫>-<MMDD>-<流水號>`，它起的 session 一律 `sub-<repo 縮寫>-<票號或主題>`（取代 `issue-`、`side-`、`takeover-`），接手 session 沿用被接手者的名稱；每份 brief 與接手提示多一行 `Report to: <main 名稱>`，被起的 session 要回訊息時以這行為準。規則在 `worktree-session` 的 `references/cli.md`「session 名稱」。symlink 安裝 pull 後即生效；已開著的 session 不必改名，要換就在該分頁打 `/rename`。
+
 ## 2026-12-01
 
 - **Orca 看板欄位改由 hook 跟著 `result.md` 的 Status 自動設定**（#102）：新增 `PostToolUse` hook `hooks/orca-board-sync.sh`，Write、Edit 或 Bash 改了 worktree 的 `.worktrees/result.md` 的 `Status`，就照原對照表設 Orca 看板欄位（等使用者的標未讀）；`worktree-session` 不再要求 issue session 自己跑 `orca worktree set`。**要動手**：把 `global/claude/settings.snippets.json` 裡 matcher 為 `Write|Edit|MultiEdit|Bash` 的那段追加進 `~/.claude/settings.json` 的 `hooks.PostToolUse`（見 `docs/install.md`「選配：result.md 的 Status 同步 Orca 看板」），新開的 session 才會生效；沒登記時看板不會再有人同步。Codex 起的 issue session 沒有對應 hook。
