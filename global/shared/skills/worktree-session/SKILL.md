@@ -13,7 +13,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 會改檔的工作一律在自己的 worktree 做，main working tree 只留給盤點、讀碼與 merge；單一任務也一樣，不等到要平行才開。理由：同一 working tree 同一時間只能有一個寫入者（全域邊界 5），worktree 讓這條規則變成目錄邊界而不靠自律；verifier 跑測試時工作區不會被改動；開第二個 session 不必先問第一個做到哪。
 
 - 建法與位置：`git -C <repo> worktree add <repo>/.worktrees/<名> -b <branch> <base-ref>`，或 Orca 的 `orca worktree create`（位置 `<repo>/.orca/workspaces/<repo-name>/<名>`）；Claude Code 內建 `isolation: worktree` 另放 `<repo>/.claude/worktrees/`。三個位置的忽略方式、搜尋副作用與 `check-ignore` 驗證見 `references/worktree.md`「所有權與路徑」。Orca、Herdr、tmux、分頁都只是容器，容器要提供的五個動作（launch／locate／overview／stop／rm）、什麼不隨容器變、換容器要動哪幾個檔見 `references/container.md`。
-- 建立後 `git worktree list` read-back，記下絕對路徑、branch、base SHA；之後所有 git／gh 指令逐條綁定（`git -C <path>`、`gh pr view <n> -R <owner/repo>`），不靠 cwd（`~/.claude/rules/judgment.md` 11）。
+- 建立後 `git worktree list` read-back，記下絕對路徑、branch、base SHA；之後所有 git／gh 指令逐條綁定（`git -C <path>`、`gh pr view <n> -R <owner/repo>`），不靠 cwd（`<REPO>/global/shared/rules/judgment.md` 11）。
 - 使用者已在某個 worktree 裡開 session（cwd 就是 worktree）時不再另開；`git -C . rev-parse --git-common-dir` 不等於 `.git` 就是在 worktree 裡。
 - 同一個工作目錄換新 session 接手（使用者說「開新主 session 繼續」、context 到門檻還有未做的 phase），或使用者要另開 session 做旁支調查／別的事而那件事不是獨立 issue（「開新 session 幫我查 X」「開 orca session 做 Y」）：不建 worktree，由目前的 session 啟動一個使用者看得到的互動 session，不用 `claude -p`、`claude --bg` 或背景執行代替，指令見 `references/cli.md`「接手 session」。
 - 已在 main working tree 做了未提交的改動才想起要開：先 `git stash` 或先 commit 到暫時 branch 再開，不把改動複製到 worktree（另一邊的 base 可能已前進，複製會覆蓋新 code）。
@@ -45,7 +45,7 @@ Pending authorization: <待使用者在本 issue session 親口授權的動作�
 Blocker: <一句；不需授權的待答題寫題號＋一句；無則「無」>
 ```
 
-`Branch`、`Base SHA`、`Candidate SHA`、`Dirty` 能從 git 與 PR 算出來，是給人看的參考：清理判定由腳本自己取，不讀這幾欄，缺或寫錯都不擋（2026-11-30；舊模板的 `Merged` 欄同樣不讀，留著不擋）；但同一欄寫成兩行、或欄位後面接不是欄位的延續行會擋，補充說明寫在別處，不要接在這幾欄後面。判定會讀的自報欄位只有 `Issue`、`Status`、`Worktree`、`Keep ignored`（與 `Disposable secrets`）、`Pending authorization`、`Blocker`，這幾欄照實填。
+`Branch`、`Base SHA`、`Candidate SHA`、`Dirty` 能從 git 與 PR 算出來，是給人看的參考：清理判定由腳本自己取，不讀這幾欄，缺或寫錯都不擋（舊模板的 `Merged` 欄同樣不讀，留著不擋）；但同一欄寫成兩行、或欄位後面接不是欄位的延續行會擋，補充說明寫在別處，不要接在這幾欄後面。判定會讀的自報欄位只有 `Issue`、`Status`、`Worktree`、`Keep ignored`（與 `Disposable secrets`）、`Pending authorization`、`Blocker`，這幾欄照實填。
 
 寫 `Keep ignored` 前先看一次 `git status --short --ignored`：清 worktree 時 ignored 檔預設跟著刪，這欄是唯一能留住它們的地方，但它只擋盤點 session 不問就清：使用者說做完或授權清時不看這欄（§3「使用者說『做完』或授權清」），列了的檔一樣會刪。要長久留著的東西 commit 進 PR 或搬出 worktree，並在 `result.md` 寫明放在哪。worktree 內有憑證形狀的 ignored 檔（`.env*`、`*.pem`、`*.key` 等，見 §3 第 5 條）且確定可丟時，在 `Keep ignored` 下一行加 `Disposable secrets: <路徑>, <路徑>`，路徑相對 worktree 根目錄、逐條照 `worktree-clean-check.py` 擋下時列出的寫法（`git status --ignored` 只列到被忽略的目錄，看不到裡面的檔），不能只寫上層目錄；沒有這行就照擋。result.md 只用 ASCII、中文、假名注音、全形字與常用標點（破折號、引號、刪節號、箭頭、`§·×`）：emoji、帶重音的拉丁字母、其他文字與 HTML entity（`&nbsp;`）會讓直接清擋下；全文也只能出現一次 `Keep ignored`（字母間夾空白或符號也算），備註或檔名裡再提到同一串字同樣會擋。
 

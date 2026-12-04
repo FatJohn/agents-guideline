@@ -61,6 +61,6 @@
 
 ## 5. 與其他判準的分工
 
-- `~/.claude/rules/judgment.md` 8「可證偽宣稱」管製作者自己寫下的宣稱；本檔 §2 是同一原則套在 reviewer 身上。
+- `<REPO>/global/shared/rules/judgment.md` 8「可證偽宣稱」管製作者自己寫下的宣稱；本檔 §2 是同一原則套在 reviewer 身上。
 - `code-change.md` 管「diff 要查什麼」（執行證據、作假、殘留、失敗路徑）；本檔管「查出來的東西發出去前站不站得住」。
 - `document-quality.md` §2 管文件裡「有機制擋著」的宣稱；本檔 §2 末條與 N-4 借用同一個查法。

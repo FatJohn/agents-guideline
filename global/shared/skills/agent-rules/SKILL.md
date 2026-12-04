@@ -52,7 +52,7 @@ allowed-tools: Bash(python3:*), Bash(rg:*), Bash(git:*), Bash(gh:*), Read, Grep,
 2. **判準內容**：標題寫的是判準本身，還是「依某個判準決定」？「用 consumer-count 決定要不要升格」看了不能行動，要寫成「被 2 個以上 feature 用到就升格」。
 3. **漂移**：只出現在手寫摘要、規則文件與 reviewer 版本都沒有的條目；或三處 severity、觸發條件不一致。
 
-原則性條目（「遵循 SOLID」）本來就沒有更具體的觸發條件，不改；改的是標題，不是另外寫一份摘要（多一份來源就多一處漂移）。**完成條件**：每條有「通過」或「改寫成：…」；改寫後的標題一行就能讓另一個 agent 判出適不適用（`~/.claude/rules/judgment.md` 12『驗收條件要能被判定』的同一個測試）。
+原則性條目（「遵循 SOLID」）本來就沒有更具體的觸發條件，不改；改的是標題，不是另外寫一份摘要（多一份來源就多一處漂移）。**完成條件**：每條有「通過」或「改寫成：…」；改寫後的標題一行就能讓另一個 agent 判出適不適用（`<REPO>/global/shared/rules/judgment.md` 12『驗收條件要能被判定』的同一個測試）。
 
 ### 4. 單一來源與產生
 
@@ -68,7 +68,7 @@ allowed-tools: Bash(python3:*), Bash(rg:*), Bash(git:*), Bash(gh:*), Read, Grep,
 
 ### 5. 審查 brief 要求對照規則
 
-常駐檔連出去的規則不會自動被 reviewer 讀到。派 fresh code-review 或 verifier 時，brief 固定加一句：「逐條對照 `<規則文件路徑>` 的 `<章節>`，每個 finding 引用規則 ID 或標題，沒有對應規則標 AD-HOC」。留言品質照 `~/.claude/rubrics/review-findings.md`。**完成條件**：專案的 review 流程文件或常駐檔有這句，brief 模板照抄。
+常駐檔連出去的規則不會自動被 reviewer 讀到。派 fresh code-review 或 verifier 時，brief 固定加一句：「逐條對照 `<規則文件路徑>` 的 `<章節>`，每個 finding 引用規則 ID 或標題，沒有對應規則標 AD-HOC」。留言品質照 `<REPO>/global/shared/rubrics/review-findings.md`。**完成條件**：專案的 review 流程文件或常駐檔有這句，brief 模板照抄。
 
 ### 6. 交付與授權
 

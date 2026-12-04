@@ -135,7 +135,7 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
   HEADING_REF=docs/design.md design\.md|設計文件
   ```
 
-- 專案 AGENTS.md／CLAUDE.md 該寫什麼：指向本 skill；列設定檔的值與理由；專案額外規則（例如「一個平台一份接入指南」、共用說明的權威位置、哪些檔只能改排版不能改規則）寫在專案文件，**不改本 skill**；專案規則與本 skill 衝突時專案規則優先（優先權排序見全域 CLAUDE.md「優先權排序」節；Codex 端見全域 AGENTS.md「Codex 專用注意」末條）。
+- 專案 AGENTS.md／CLAUDE.md 該寫什麼：指向本 skill；列設定檔的值與理由；專案額外規則（例如「一個平台一份接入指南」、共用說明的權威位置、哪些檔只能改排版不能改規則）寫在專案文件，**不改本 skill**；專案規則與本 skill 衝突時專案規則優先（優先權排序見全域入口以「優先權：」開頭的那一行；Claude：`<REPO>/global/claude/CLAUDE.md`，Codex：`<REPO>/global/codex/AGENTS.md`）。
 
 ## 檢查腳本
 
