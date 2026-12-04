@@ -10,8 +10,12 @@ worktree 並回報。全部檢查都會跑完，一次列出所有原因。exit 
 result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA、Candidate SHA、Dirty、Merged）不讀、不比對，缺了或
 寫錯都不擋（重複或後面接延續行照擋）：branch 取 `git worktree list`，交付清單的起點取 HEAD 與同 branch 各 MERGED PR（head
 在 HEAD 歷史上的）baseRefOid 的 merge-base，HEAD 由「PR head 等於 HEAD」綁定，dirty 由 git status 判，merge commit 取 PR read-back。
-來源證明只留 `Worktree` 欄等於這個 worktree、`Issue` 有值、整份寫法合格，以及 result.md 的 mtime 不早於該 PR 的 mergedAt、
-晚於 worktree HEAD 最後一筆 reflog 的那一秒（2026-11-30，issue #92）。
+來源證明只留 `Worktree` 欄等於這個 worktree、`Issue` 有值、整份寫法合格，以及 result.md 的 mtime 晚於 worktree HEAD 最後
+一筆 reflog 的那一秒（2026-11-30，issue #92）。
+
+session 自報的收尾只有 `Status: done`（舊寫法 `merged` 照認），PR 有沒有 merge 由腳本推導，不要求 session 在 merge 後回頭改
+result.md（issue #104）：每條 branch（現在這條，加上這個 worktree 的 HEAD reflog 切換過、還在的本機 branch）都要沒有 OPEN 的
+PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base 上，或沒有這種 PR、tip 是 origin 預設 branch 的祖先。
 
 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）：使用者當次對這個 worktree 說做完或授權清時才帶。
 不看 result.md 的自報欄位、`Keep ignored`、字元白名單與 HTML entity，沒有 result.md 也可以；PR read-back、交付內容
@@ -25,8 +29,10 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
   - result.md 的新舊只看 mtime：上一輪的 result.md 在這一輪 merge 之後又被編輯過（任何一行），就當成這一輪的自報；
     reflog 只讀 `git reflog HEAD`：worktree 的 logs/HEAD 被刪又關掉 logAllRefUpdates 時會退回讀 branch 的 reflog、帶
     GIT_COMMITTER_DATE 的 checkout 會寫進假時間、從別的 checkout `update-ref` 移動 branch 不寫這個 worktree 的 HEAD reflog；
-  - 同一個 worktree 換了 branch 名再開下一個 PR：`gh pr list --head` 查不到舊 branch 的 PR，舊 PR 在 base 被 revert 時，
-    交付清單會漏掉它的 commit：查不到舊 PR，就沒有它的 files 可以併進比對清單；
+  - 同一個 worktree 換了 branch 名再開下一個 PR，而舊 branch 已經刪掉：舊 branch 只從 HEAD reflog 的 `checkout: moving from`
+    找，本機 ref 不在就不查它的 PR，舊 PR 在 base 被 revert 時交付清單會漏掉它的 commit；
+  - 沒有 head 等於 HEAD 的 MERGED PR 時，HEAD 是 origin 預設 branch 的祖先就算交付已在 base：直接 push 進預設 branch、之後被
+    revert 的 commit，以及 base 不是預設 branch 的 stacked 工作（照擋，偏保守）；
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
     都要靠 issue session 在 `Keep ignored` 欄宣告；
@@ -49,7 +55,6 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
     會跟著刪（2026-11-23 使用者決定接受：交付已合併就夠）。
 exit code：可清 0；不可清 1；參數錯 2。"""
 import argparse
-import datetime
 import fnmatch
 import json
 import os
@@ -104,6 +109,8 @@ CREDENTIAL_PATTERNS = (
     ".npmrc", ".netrc", ".pypirc", ".pgpass", ".htpasswd", "*kubeconfig*", "*.ovpn", "*.kdbx",  # token、密碼、連線設定
     "*.tfstate*", "*.tfvars",  # Terraform state 與變數檔常含明文密鑰
 )
+# session 自報做完的值。merged 是 #104 之前的寫法（merge 後才寫），已開著的 session 還會寫，照認、判定與 done 相同。
+DONE_STATUSES = ("done", "merged")
 PS_FORMAT = "pid=,ppid=,pgid=,tpgid=,args="
 PS_RE = re.compile(r"\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)(?:\s(.*))?$")
 KEYS = ("Issue", "Status", "Worktree", "Branch", "Base SHA", "Candidate SHA", "Dirty", "Files changed", "Keep ignored",
@@ -245,23 +252,13 @@ def self_report_problems(fields):
     problems = []
     if not fields.get("Issue") or fields["Issue"].lower().startswith("unknown"):  # §2 規定填不出來時寫「unknown＋原因」
         problems.append("result.md 的 Issue 欄是空的或 unknown")
-    if fields.get("Status") != "merged":
-        problems.append(f"Status 是 {fields.get('Status')!r}，不是 merged")
+    if fields.get("Status") not in DONE_STATUSES:
+        problems.append(f"Status 是 {fields.get('Status')!r}，不是 done")
     if fields.get("Pending authorization") != "無":
         problems.append("Pending authorization 不是「無」")
     if fields.get("Blocker") != "無":
         problems.append("Blocker 不是「無」")
     return problems
-
-
-def merged_after(pr, mtime):
-    """result.md 在這個 PR merge 之後才寫：同 branch 第二輪的 PR merge 了、或 worktree 換了 branch 時，上一輪寫的
-    `Status: merged` 不算這一輪的自報（2026-11-30 對抗性探測）。mergedAt 讀不懂或沒有時區（會被當成本機時間）就當不成立。"""
-    try:
-        when = datetime.datetime.fromisoformat(pr.get("mergedAt").replace("Z", "+00:00"))
-    except (AttributeError, TypeError, ValueError):
-        return False
-    return when.tzinfo is not None and mtime is not None and mtime >= when.timestamp()
 
 
 def head_moved_at(wt):
@@ -272,41 +269,110 @@ def head_moved_at(wt):
     return int(m[1]) if m else None
 
 
-def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None):
-    """第 2、4 條：result.md 的自報欄位、PR read-back、完整交付 diff 都在 PR 的 base 上。
-    authorized（使用者當次說做完或授權清）時不看 result.md 的自報欄位與它的 mtime。交付清單的起點兩種模式都由 git 算。"""
-    problems = [] if authorized else self_report_problems(fields)
+def other_branches(wt, branch, entries):
+    """這個 worktree 的 HEAD reflog 切換過、現在還在的其他本機 branch：[(名稱, tip)]；讀不到 reflog 回 None。
+    別的 worktree 正 checkout 著的 branch 不算（main worktree 的 main 也在這裡排除）。同一個 worktree 先後開過多條 branch
+    時，清 worktree 只刪現在這條，舊 branch 的 PR 還開著或 commit 沒進 base 就是還沒做完（issue #104）。"""
+    rc, out = git(wt, "reflog", "--format=%gs", "HEAD")
+    if rc != 0:
+        return None
+    names = set()
+    for line in out.splitlines():
+        m = re.fullmatch(r"checkout: moving from (\S+) to (\S+)", line)
+        if m:
+            names.update(m.groups())
+    checked = {b for _, b in entries if isinstance(b, str)}
+    found = []
+    for name in sorted(names - checked - {branch}):
+        rc, tip = git(wt, "rev-parse", "--verify", "-q", f"refs/heads/{name}^{{commit}}")
+        if rc == 0 and FULL_SHA_RE.fullmatch(tip.strip()):
+            found.append((name, tip.strip()))
+    return found
+
+
+def fetch_base(repo, base_ref, fetch):
+    """回 fetch 過的 `refs/remotes/origin/<base_ref>`；fetch 失敗回 None。完整 ref：本機同名 branch／tag 蓋不掉；
+    fetch 明寫 refspec：窄 refspec 的 clone 也會更新。"""
+    target = f"refs/remotes/origin/{base_ref}"
+    if fetch and git(repo, "fetch", "-q", "origin", f"+refs/heads/{base_ref}:{target}")[0] != 0:
+        return None
+    return target
+
+
+def pr_files(pr):
+    """PR 的檔案清單；空的或筆數對不上 changedFiles（被截斷）回 None。"""
+    files = [f.get("path") for f in (pr.get("files") or []) if f.get("path")]
+    return files if files and len(files) == pr.get("changedFiles") else None
+
+
+def head_in_default_base(repo, wt, head, prs, fetch):
+    """沒有 head 等於 HEAD 的 MERGED PR（沒開過 PR、PR 關掉沒 merge、merge 後 reset 到 base）時的交付判定：HEAD 要是
+    origin 預設 branch 的祖先，也就是 branch 上沒有不在 base 的 commit。這個 branch 以前 MERGED 的 PR 的檔案仍要和
+    base 相同：merge 後 reset 到 base、之後 base 又 revert 那個 PR 時，HEAD 還是祖先，但交付已不在 base 上。"""
+    rc, out = git(repo, "ls-remote", "--symref", "origin", "HEAD")
+    m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", out, re.M) if rc == 0 else None
+    if not m:
+        return ["沒有 head 等於 HEAD 的 MERGED PR，又讀不到 origin 的預設 branch"]
+    base_ref = m[1]
+    target = fetch_base(repo, base_ref, fetch)
+    if target is None:
+        return [f"git fetch origin {base_ref} 失敗"]
+    if git(wt, "merge-base", "--is-ancestor", head, target)[0] != 0:
+        return [f"沒有 head 等於 HEAD 的 MERGED PR，且 HEAD 有不在 origin/{base_ref} 的 commit"]
+    paths = set()
+    for p in prs:
+        if p.get("state") != "MERGED":
+            continue
+        files = pr_files(p)
+        if files is None:
+            return [f"PR #{p.get('number')} 的檔案清單是空的或不完整，算不出交付清單"]
+        if p.get("baseRefName") != base_ref:
+            return [f"PR #{p.get('number')} 的 base 不是 {base_ref}，判不出它的交付還在不在"]
+        paths.update(files)
+    if not paths:
+        return []
+    rc, out = run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(wt), "diff", "--name-only",
+                   "--no-renames", target, head, "--", *sorted(paths)])
+    if rc != 0:
+        return [f"無法比對 origin/{base_ref} 與 HEAD"]
+    if out.strip():
+        return [f"交付內容與 origin/{base_ref} 不同：{', '.join(out.split())[:200]}"]
+    return []
+
+
+def branch_delivery(repo, wt, branch, head, fetch=True):
+    """第 4 條（與第 2 條的 PR read-back）：一條 branch 的交付由 PR 與 git 推導，不讀 result.md。沒有 OPEN 的 PR，且
+    有恰好一個 head 等於 head 的 MERGED PR、完整交付 diff 都在它的 base 上；或沒有這種 PR、head 的 commit 都已在
+    origin 預設 branch（head_in_default_base）。不以「恰好一個 PR」為前提：同 branch 先後 merge 的 PR 都算進交付清單。"""
     prs = query_prs(repo, branch)
     if prs is None:
-        return problems + ["PR 查不到（gh 失敗或 origin 解析不了）"]
+        return ["PR 查不到（gh 失敗或 origin 解析不了）"]
     if len(prs) >= PR_LIMIT:
-        return problems + [f"這個 branch 的 PR 有 {len(prs)} 個以上，清單可能被截斷"]
-    if any(p.get("state") == "OPEN" for p in prs):
-        problems.append("這個 branch 還有 OPEN 的 PR")
+        return [f"這個 branch 的 PR 有 {len(prs)} 個以上，清單可能被截斷"]
+    problems = []
+    open_prs = [p for p in prs if p.get("state") == "OPEN"]
+    if open_prs:
+        problems.append("這個 branch 還有 OPEN 的 PR：" + "、".join(f"#{p.get('number')} {p.get('url')}" for p in open_prs))
     merged = [p for p in prs if p.get("state") == "MERGED" and p.get("headRefOid") == head]
+    if not merged:
+        return problems + head_in_default_base(repo, wt, head, prs, fetch)
     if len(merged) != 1:
         return problems + ["沒有恰好一個 MERGED 且 head 等於 worktree HEAD 的 PR"]
     pr = merged[0]
-    if not authorized and not merged_after(pr, result_mtime):
-        problems.append("result.md 比這個 PR 的 mergedAt 舊（或 mergedAt 讀不懂），是上一輪的自報")
-    if not authorized:
-        moved = head_moved_at(wt)
-        if moved is None or result_mtime is None or result_mtime < moved + 1:  # reflog 只到秒：同一秒判不出先後，擋
-            problems.append("result.md 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog")
     merge_oid = (pr.get("mergeCommit") or {}).get("oid")
     merge_oid = merge_oid if isinstance(merge_oid, str) and FULL_SHA_RE.fullmatch(merge_oid) else ""
     base_ref = pr.get("baseRefName")
     if not base_ref:
         return problems + ["PR 沒有 baseRefName"]
-    target = f"refs/remotes/origin/{base_ref}"  # 完整 ref：本機同名 branch／tag 蓋不掉；fetch 明寫 refspec：窄 refspec 的 clone 也會更新
-    if fetch and git(repo, "fetch", "-q", "origin", f"+refs/heads/{base_ref}:{target}")[0] != 0:
+    target = fetch_base(repo, base_ref, fetch)
+    if target is None:
         return problems + [f"git fetch origin {base_ref} 失敗"]
     if not merge_oid:
         problems.append("PR 沒有 merge commit（或不是完整 SHA）")
     elif git(repo, "merge-base", "--is-ancestor", merge_oid, target)[0] != 0:
         problems.append(f"merge commit 不在 origin/{base_ref} 上（可能被改寫歷史）")
-    pr_files = [f.get("path") for f in (pr.get("files") or []) if f.get("path")]
-    if not pr_files or len(pr_files) != pr.get("changedFiles"):
+    files = pr_files(pr)
+    if files is None:
         return problems + ["PR 的檔案清單是空的或不完整，算不出交付清單"]
     # 起點取 PR 的 baseRefOid（merge 前的 base）與 HEAD 的 merge-base，不取 origin/<base>：一般 merge commit 合併後
     # HEAD 已是 base 的祖先，merge-base 就是 HEAD，diff 是空的，更名前的舊路徑會漏掉（gh 的 files 只列新路徑）。
@@ -319,29 +385,44 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False,
         if p.get("state") != "MERGED":
             continue
         h = p.get("headRefOid")
-        if isinstance(h, str) and FULL_SHA_RE.fullmatch(h) and git(wt, "merge-base", "--is-ancestor", h, "HEAD")[0] == 0:
+        if isinstance(h, str) and FULL_SHA_RE.fullmatch(h) and git(wt, "merge-base", "--is-ancestor", h, head)[0] == 0:
             base_oids.append(p.get("baseRefOid"))
             continue
-        files = [f.get("path") for f in (p.get("files") or []) if f.get("path")]
-        if not files or len(files) != p.get("changedFiles"):
+        more = pr_files(p)
+        if more is None:
             return problems + [f"PR #{p.get('number')} 的檔案清單是空的或不完整，算不出交付清單"]
-        other_files.update(files)
+        other_files.update(more)
     full = all(isinstance(b, str) and FULL_SHA_RE.fullmatch(b) for b in base_oids)
-    rc, out = git(wt, "merge-base", "--octopus", "HEAD", *base_oids) if full else (1, "")
+    rc, out = git(wt, "merge-base", "--octopus", head, *base_oids) if full else (1, "")
     base = out.strip()
     if rc != 0 or not HEX_RE.fullmatch(base) or base == head:
         return problems + ["算不出 HEAD 與各 MERGED PR baseRefOid 的 merge-base（或它就是 HEAD），算不出交付清單"]
-    rc, out = git(wt, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
+    rc, out = git(wt, "diff", "--name-only", "--no-renames", "-z", base, head)
     if rc != 0:
         return problems + ["讀不到交付清單"]
     # 併入 PR 的 files 與 head 不在 HEAD 歷史上的 MERGED PR 的 files；git diff 補上更名前的舊路徑。
-    paths = sorted(set(pr_files) | other_files | {p for p in out.split("\0") if p})
+    paths = sorted(set(files) | other_files | {p for p in out.split("\0") if p})
     rc, out = run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(wt), "diff", "--name-only",
-                   "--no-renames", target, "HEAD", "--", *paths])
+                   "--no-renames", target, head, "--", *paths])
     if rc != 0:
         problems.append(f"無法比對 origin/{base_ref} 與 HEAD")
     elif out.strip():
         problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(out.split())[:200]}")
+    return problems
+
+
+def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None, others=()):
+    """第 2、4 條：result.md 的自報欄位（authorized 時不看）、result.md 比 HEAD 最後一次移動新（authorized 時不看），
+    以及現在這條 branch 與 others（other_branches 找到的舊 branch）各自的交付都推導得出已在 base。
+    PR 有沒有 merge 不讀 result.md：session 在 PR merge 前寫 done，之後沒人改 result.md 也照樣推導（issue #104）。"""
+    problems = [] if authorized else self_report_problems(fields)
+    if not authorized:
+        moved = head_moved_at(wt)
+        if moved is None or result_mtime is None or result_mtime < moved + 1:  # reflog 只到秒：同一秒判不出先後，擋
+            problems.append("result.md 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog")
+    problems += branch_delivery(repo, wt, branch, head, fetch)
+    for name, tip in others:
+        problems += [f"branch {name}（這個 worktree 之前用過）：{p}" for p in branch_delivery(repo, wt, name, tip, fetch)]
     return problems
 
 
@@ -677,7 +758,10 @@ def evaluate(repo, wt, fetch=True, authorized=False):
         mtime = os.stat(result).st_mtime
     except OSError:
         mtime = None
-    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime)
+    others = other_branches(wt, branch, entries)
+    if others is None:
+        problems.append("讀不到 worktree HEAD 的 reflog，判不出這個 worktree 用過哪些 branch")
+    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime, others or ())
     problems += check_tree(wt, fields, authorized)
     problems += check_idle(wt)
     return problems, {**(fields or {}), "head": head, "branch": branch}

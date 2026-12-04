@@ -20,7 +20,7 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
 
 狀態規則：
   狀態只來自 result.md 的 Status 欄，合法值：working、blocked、awaiting verification、
-  ready for authorization、merged、unknown。機械比對只能把它降成 unknown 並寫一句原因，不能推進成別的
+  ready for authorization、done、unknown，以及 #104 之前的 merged（照認）。機械比對只能把它降成 unknown 並寫一句原因，不能推進成別的
   狀態（例：PR 已 merge 但 result.md 寫 working -> unknown「PR 已 merge，result.md 未更新」，不是 merged）。
   降成 unknown 的情形（每個都附原因與 result.md 的 mtime）：
     無 result.md；Status 缺或不是合法值；Status 自報 unknown；
@@ -32,7 +32,7 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
       清理判定也不讀，見 worktree-clean-check.py 的 DERIVED）
     PR 查不到（gh 失敗、無 origin、detached HEAD）且 Status 是 ready for authorization 或 merged；
     Status=ready for authorization 但沒有 OPEN 的 PR；Status=merged 但沒有 MERGED 的 PR；
-    PR 已 merge（且沒有 OPEN 的 PR）但 Status 不是 merged；
+    PR 已 merge（且沒有 OPEN 的 PR）但 Status 不是 merged 或 done；
     --no-gh 且 Status 是 ready for authorization 或 merged（未查 PR）。
   git 讀不到（HEAD 或 status 失敗、目錄不存在）也是 unknown。
 
@@ -59,6 +59,7 @@ STATUSES = (
     "blocked",
     "awaiting verification",
     "ready for authorization",
+    "done",
     "merged",
     "unknown",
 )
@@ -339,7 +340,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
             reason = "Status=ready for authorization 但無 OPEN 的 PR"
         elif status == "merged" and not row["_merged_pr"]:
             reason = "Status=merged 但 PR 不是 MERGED"
-    if reason is None and pr_known and status != "merged" and row["_merged_pr"] and not row["_open_pr"]:
+    if reason is None and pr_known and status not in ("merged", "done") and row["_merged_pr"] and not row["_open_pr"]:
         reason = "PR 已 merge，result.md 未更新"
 
     row.pop("_open_pr", None)
@@ -428,13 +429,14 @@ STATE_FILE = Path.home() / ".cache" / "issue-status-watch" / "announced.json"
 
 
 def delivered(row):
-    """盤點 session 該接手收尾的列：沒有 OPEN 的 PR，且 result.md 自報 merged，或 PR 已 MERGED。
+    """盤點 session 該接手收尾的列：沒有 OPEN 的 PR，且 result.md 自報 done（或舊寫法 merged），或 PR 已 MERGED。
+    自報 done 時 PR 還開著不報，PR merge 後下一輪就報（issue #104）：沒人需要改 result.md。
     PR 那一支要求有 result.md 且 PR head 等於 HEAD：`gh pr list --head` 會撈到同名 branch 以前
     merge 過的 PR，重用 branch 名的新 worktree 不能一開工就被報。"""
     pr = row["pr"] or {}
     if pr.get("state") == "OPEN":
         return False
-    if row["reported_status"] == "merged":
+    if row["reported_status"] in ("done", "merged"):
         return True
     return pr.get("state") == "MERGED" and bool(row["result_mtime"]) and pr.get("headRefOid") == row["head"]
 
@@ -515,7 +517,7 @@ def main(argv=None):
     ap.add_argument("--no-gh", action="store_true",
                     help="跳過 PR 查詢；此時 ready for authorization／merged 一律 unknown「未查 PR」")
     ap.add_argument("--watch", type=int, metavar="SECONDS",
-                    help="持續監看：只在某個 worktree 交付時印一行 delivered（沒有 OPEN 的 PR，且 result.md 自報 merged，或 PR 已 MERGED 且 head 等於 HEAD），"
+                    help="持續監看：只在某個 worktree 交付時印一行 delivered（沒有 OPEN 的 PR，且 result.md 自報 done 或 merged，或 PR 已 MERGED 且 head 等於 HEAD），"
                          "每個 worktree 只報一次，重掛也不重報（紀錄在 ~/.cache/issue-status-watch/announced.json）；等使用者、unknown、"
                          "新增、移除都不印；不帶 --exit-on-event 時不會自己結束（給 Claude Code 的 Monitor 當事件來源）。"
                          "gh 在該 worktree 的 HEAD 或 result.md mtime 變了、或距上次查詢滿 5 分鐘才重查，失敗時沿用上次結果。最小 10 秒")

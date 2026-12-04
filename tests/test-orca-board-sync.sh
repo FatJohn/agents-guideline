@@ -44,7 +44,7 @@ quiet(){ [ "$rc" = 0 ] && [ -z "$out" ]; }
 
 # (a) mapping table, via the Write tool
 for pair in "working|in-progress" "awaiting verification|in-progress" "blocked|in-review --unread" \
-            "ready for authorization|in-review --unread" "unknown|in-review --unread" "merged|completed"; do
+            "ready for authorization|in-review --unread" "unknown|in-review --unread" "done|completed" "merged|completed"; do
   s=${pair%%|*}; want=${pair#*|}
   write_status "$s"; n=$(calls); hook Write "$R"
   quiet; check "Write '$s': exit 0, no output" "$?"
@@ -63,7 +63,7 @@ write_status blocked; n=$(calls); hook Bash "$wt/sub"
 quiet; check "Bash: exit 0, no output" "$?"
 
 # (d) Status outside the table: no orca call, no output
-for s in done in-review "ready for authorization（等 merge）" ""; do
+for s in finished in-review "ready for authorization（等 merge）" ""; do
   write_status "$s"; n=$(calls); hook Write "$R"
   quiet && [ "$(calls)" = "$n" ]; check "Status '$s': untouched, silent" "$?"
 done
