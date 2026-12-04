@@ -1,4 +1,3 @@
-> 本檔原是 skill：近 45 天以 Skill 工具叫用 1 次、直接 Read 約 50 次，它實際上被當參考文件用，skill 身分只多付每 session 的 description 注入，所以降為文件、直接讀檔。內容原文未改寫；下文提到「本 skill」「搬進 skills/」處為當時歷史。
 > 何時讀：除錯或量測結果看起來不對時；報出任何量測數字或訂任何門檻之前；改完帶內嵌程式碼的設定檔之後（GitHub Actions 的 `run:`、Dockerfile、husky hook、YAML 裡的 jq）。
 
 # 除錯前先驗證環境（訊號常在 shell，不在程式）
