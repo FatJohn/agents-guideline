@@ -24,6 +24,7 @@
 ## 測試
 
 ```
-python3 -m pytest tests scripts/tests -q
+python3 -m unittest discover -s tests
+python3 -m unittest discover -s scripts/tests
 for t in tests/*.sh; do bash "$t"; done
 ```
