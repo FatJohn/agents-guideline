@@ -274,6 +274,12 @@ class IssueStatusTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | done"), lines[0])
         self.assertIn("pr=#1 MERGED", lines[0])
 
+    def test_watch_done_is_not_delivered_while_pr_list_is_unknown(self):
+        a = self.add_wt("a")
+        write_result(a, status="done")
+        lines = self.run_watch([lambda: None], gh=mock.Mock(side_effect=iss.GhError("boom")))
+        self.assertEqual(lines, [])
+
     def test_watch_done_without_pr_is_delivered(self):
         a = self.add_wt("a")
         write_result(a, status="done")

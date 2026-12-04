@@ -32,7 +32,10 @@ PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base
   - 同一個 worktree 換了 branch 名再開下一個 PR，而舊 branch 已經刪掉：舊 branch 只從 HEAD reflog 的 `checkout: moving from`
     找，本機 ref 不在就不查它的 PR，舊 PR 在 base 被 revert 時交付清單會漏掉它的 commit；
   - 沒有 head 等於 HEAD 的 MERGED PR 時，HEAD 是 origin 預設 branch 的祖先就算交付已在 base：直接 push 進預設 branch、之後被
-    revert 的 commit，以及 base 不是預設 branch 的 stacked 工作（照擋，偏保守）；
+    revert 的 commit 判不到；base 不是預設 branch 的 stacked 工作照擋（偏保守）；預設 branch 取 `git ls-remote --symref
+    origin HEAD`，origin URL 被換成別的 remote 時照單全收（gh 也查同一個 remote）；
+  - head 等於 HEAD 的 MERGED PR 那條路徑不查 worktree HEAD reflog（amend 掉的舊 commit 太常見）：`--user-authorized` 下，
+    寫完 result.md 之後在 detached HEAD 做的 commit 判不到（自動模式由 result.md 比 reflog 新那條擋）；
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
     都要靠 issue session 在 `Keep ignored` 欄宣告；
@@ -305,19 +308,25 @@ def pr_files(pr):
     return files if files and len(files) == pr.get("changedFiles") else None
 
 
-def head_in_default_base(repo, wt, head, prs, fetch):
+def head_in_default_base(repo, wt, head, prs, fetch, covered=False, ctx=None):
     """沒有 head 等於 HEAD 的 MERGED PR（沒開過 PR、PR 關掉沒 merge、merge 後 reset 到 base）時的交付判定：HEAD 要是
     origin 預設 branch 的祖先，也就是 branch 上沒有不在 base 的 commit。這個 branch 以前 MERGED 的 PR 的檔案仍要和
-    base 相同：merge 後 reset 到 base、之後 base 又 revert 那個 PR 時，HEAD 還是祖先，但交付已不在 base 上。"""
+    base 相同：merge 後 reset 到 base、之後 base 又 revert 那個 PR 時，HEAD 還是祖先，但交付已不在 base 上。
+    covered：舊 branch 的 tip 在現在的 HEAD 歷史上（換名開 PR），它的 commit 由現在這條 branch 的交付判定涵蓋，不另要求在預設
+    branch 上（code-review）。走這條路徑時把預設 branch 記進 ctx["fallback"]，由 check_delivery 另查 reflog 與 stash。"""
     rc, out = git(repo, "ls-remote", "--symref", "origin", "HEAD")
     m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", out, re.M) if rc == 0 else None
     if not m:
         return ["沒有 head 等於 HEAD 的 MERGED PR，又讀不到 origin 的預設 branch"]
     base_ref = m[1]
+    if ctx is not None and base_ref in ctx["branches"]:  # origin 的 HEAD 指到這個 worktree 自己的 branch（對抗性探測 P07）
+        return [f"origin 的預設 branch {base_ref} 是這個 worktree 用過的 branch，不能拿來證明交付"]
     target = fetch_base(repo, base_ref, fetch)
     if target is None:
         return [f"git fetch origin {base_ref} 失敗"]
-    if git(wt, "merge-base", "--is-ancestor", head, target)[0] != 0:
+    if ctx is not None:
+        ctx["fallback"].add(target)
+    if not covered and git(wt, "merge-base", "--is-ancestor", head, target)[0] != 0:
         return [f"沒有 head 等於 HEAD 的 MERGED PR，且 HEAD 有不在 origin/{base_ref} 的 commit"]
     paths = set()
     for p in prs:
@@ -340,7 +349,7 @@ def head_in_default_base(repo, wt, head, prs, fetch):
     return []
 
 
-def branch_delivery(repo, wt, branch, head, fetch=True):
+def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None):
     """第 4 條（與第 2 條的 PR read-back）：一條 branch 的交付由 PR 與 git 推導，不讀 result.md。沒有 OPEN 的 PR，且
     有恰好一個 head 等於 head 的 MERGED PR、完整交付 diff 都在它的 base 上；或沒有這種 PR、head 的 commit 都已在
     origin 預設 branch（head_in_default_base）。不以「恰好一個 PR」為前提：同 branch 先後 merge 的 PR 都算進交付清單。"""
@@ -349,13 +358,19 @@ def branch_delivery(repo, wt, branch, head, fetch=True):
         return ["PR 查不到（gh 失敗或 origin 解析不了）"]
     if len(prs) >= PR_LIMIT:
         return [f"這個 branch 的 PR 有 {len(prs)} 個以上，清單可能被截斷"]
+    odd = [p for p in prs if not isinstance(p, dict) or p.get("state") not in ("OPEN", "CLOSED", "MERGED")]
+    if odd:  # 缺 state 或寫法不對（小寫 open）時判不出還有沒有開著的 PR（對抗性探測 P08）
+        return ["PR 清單裡有讀不懂 state 的項目，判不出還有沒有開著的 PR"]
+    if ctx is not None:
+        ctx["heads"].update(p["headRefOid"] for p in prs if p.get("state") == "MERGED"
+                            and isinstance(p.get("headRefOid"), str) and FULL_SHA_RE.fullmatch(p["headRefOid"]))
     problems = []
     open_prs = [p for p in prs if p.get("state") == "OPEN"]
     if open_prs:
         problems.append("這個 branch 還有 OPEN 的 PR：" + "、".join(f"#{p.get('number')} {p.get('url')}" for p in open_prs))
     merged = [p for p in prs if p.get("state") == "MERGED" and p.get("headRefOid") == head]
     if not merged:
-        return problems + head_in_default_base(repo, wt, head, prs, fetch)
+        return problems + head_in_default_base(repo, wt, head, prs, fetch, covered, ctx)
     if len(merged) != 1:
         return problems + ["沒有恰好一個 MERGED 且 head 等於 worktree HEAD 的 PR"]
     pr = merged[0]
@@ -420,9 +435,43 @@ def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False,
         moved = head_moved_at(wt)
         if moved is None or result_mtime is None or result_mtime < moved + 1:  # reflog 只到秒：同一秒判不出先後，擋
             problems.append("result.md 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog")
-    problems += branch_delivery(repo, wt, branch, head, fetch)
+    ctx = {"heads": set(), "fallback": set(), "branches": {branch, *(name for name, _ in others)}}
+    problems += branch_delivery(repo, wt, branch, head, fetch, ctx=ctx)
     for name, tip in others:
-        problems += [f"branch {name}（這個 worktree 之前用過）：{p}" for p in branch_delivery(repo, wt, name, tip, fetch)]
+        covered = git(wt, "merge-base", "--is-ancestor", tip, head)[0] == 0
+        problems += [f"branch {name}（這個 worktree 之前用過）：{p}"
+                     for p in branch_delivery(repo, wt, name, tip, fetch, covered, ctx)]
+    if ctx["fallback"]:
+        problems += fallback_leftovers(wt, ctx, [branch] + [name for name, _ in others])
+    return problems
+
+
+def fallback_leftovers(wt, ctx, branches):
+    """有 branch 走 head_in_default_base（沒有 head 等於 tip 的 MERGED PR）時，HEAD 停在 base 上證明不了工作沒被丟下：
+    detached HEAD 上做的 commit、reset 掉的 commit、改名或用 rebase／symbolic-ref 換走的 branch 都只剩 worktree 的
+    HEAD reflog，stash 也不在任何 branch 上（對抗性探測 P01–P06）。worktree HEAD reflog 上每個 commit 都要在 fetch 過的
+    預設 branch 或已 MERGED PR 的 head 上；這個 worktree 的 branch 上做的 stash 也擋。amend／rebase 掉的舊 commit 一樣會擋，
+    這條路徑寧可先問。"""
+    rc, out = git(wt, "reflog", "--format=%H", "HEAD")
+    shas = sorted(set(out.split())) if rc == 0 else []
+    if not shas or not all(FULL_SHA_RE.fullmatch(x) for x in shas):
+        return ["讀不到 worktree HEAD 的 reflog，判不出有沒有被丟下的 commit"]
+    excludes = sorted(ctx["fallback"]) + [h for h in sorted(ctx["heads"]) if git(wt, "cat-file", "-e", f"{h}^{{commit}}")[0] == 0]
+    rc, left = git(wt, "rev-list", "--max-count=5", *shas, "--not", *excludes)
+    problems = []
+    if rc != 0:
+        problems.append("比對不了 worktree HEAD reflog 與預設 branch")
+    elif left.strip():
+        problems.append(f"worktree HEAD reflog 上有不在預設 branch、也不在已 merge 的 PR head 上的 commit（reset、detached、"
+                        f"改名或換走的 branch 留下的）：{', '.join(c[:12] for c in left.split())}")
+    rc, out = git(wt, "stash", "list", "--format=%gs")
+    if rc != 0:
+        problems.append("讀不到 git stash list")
+    else:
+        mine = [ln for ln in out.splitlines()
+                if any(ln.startswith((f"WIP on {b}:", f"On {b}:")) for b in branches)]
+        if mine:
+            problems.append(f"這個 worktree 的 branch 上有 git stash：{mine[:3]}")
     return problems
 
 

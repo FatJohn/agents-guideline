@@ -1398,7 +1398,9 @@ class DoneBase(Base):
         return git(self.repo, "rev-parse", "HEAD")
 
     def no_commit(self):
-        git(self.wt, "reset", "-q", "--hard", self.base)
+        """換成一個剛從 base 開、沒做過 commit 的 worktree（reset 掉 commit 會被 reflog 那條擋）。"""
+        self.wt = self.root / "wt-fresh"
+        git(self.repo, "worktree", "add", "-q", "-b", "feat/x2", str(self.wt), self.base)
         self.head = self.base
 
 
@@ -1442,7 +1444,7 @@ class DoneSignal(DoneBase):
         self.no_commit()
         self.write(self.base, Status="done")
         self.assertEqual(self.judge({}), [])
-        self.assertEqual(self.judge({"feat/x": [self.pr(1, self.base, "CLOSED", self.base)]}), [])
+        self.assertEqual(self.judge({"feat/x2": [self.pr(1, self.base, "CLOSED", self.base)]}), [])
 
     def test_no_pr_with_uncommitted_change_blocks(self):
         self.no_commit()
@@ -1501,6 +1503,52 @@ class DoneSignal(DoneBase):
         self.assertTrue(any("不在 origin/main 的 commit" in p for p in problems), problems)
 
 
+class FallbackLeftovers(DoneBase):
+    """沒有 head 等於 HEAD 的 MERGED PR 時，HEAD 停在 base 上證明不了工作沒被丟下（#104 對抗性探測 P01–P08）。"""
+
+    def test_detached_commit_then_back_to_base_blocks(self):
+        self.no_commit()
+        git(self.wt, "checkout", "-q", "--detach")
+        self.commit("work.txt")
+        git(self.wt, "checkout", "-q", "feat/x2")
+        self.write(self.base, Status="done")
+        for authorized in (False, True):
+            self.assertTrue(any("reflog 上有不在預設 branch" in p for p in self.judge({}, authorized)))
+
+    def test_unpushed_commit_reset_away_blocks(self):
+        m = self.merge(self.head, 1)
+        first = self.pr(1, self.head, "MERGED", self.base, m)
+        self.commit("second.txt")  # 第二輪的 commit 沒推
+        git(self.wt, "fetch", "-q", "origin")
+        git(self.wt, "reset", "-q", "--hard", "origin/main")
+        self.write(m, Status="done")
+        self.assertTrue(any("reflog 上有不在預設 branch" in p for p in self.judge({"feat/x": [first]})))
+
+    def test_stash_on_this_branch_blocks(self):
+        self.no_commit()
+        (self.wt / "a.txt").write_text("wip\n")
+        git(self.wt, "stash", "push", "-q", "-m", "wip")
+        self.write(self.base, Status="done")
+        self.assertTrue(any("git stash" in p for p in self.judge({})))
+
+    def test_unreadable_pr_state_blocks(self):
+        self.no_commit()
+        self.write(self.base, Status="done")
+        for state in (None, "open"):
+            with self.subTest(state):
+                p = self.pr(1, self.base, "OPEN", self.base)
+                p["state"] = state
+                self.assertTrue(any("state" in x for x in self.judge({"feat/x2": [p]})))
+
+    def test_origin_head_pointing_at_own_branch_blocks(self):
+        self.no_commit()
+        self.commit("work.txt")
+        git(self.wt, "push", "-q", "origin", "feat/x2")
+        git(self.root / "o.git", "symbolic-ref", "HEAD", "refs/heads/feat/x2")
+        self.write(self.base, Status="done")
+        self.assertTrue(any("預設 branch feat/x2" in p for p in self.judge({})))
+
+
 class MultipleBranches(DoneBase):
     """同一個 worktree 先後開過多條 branch：#104 之前只看現在這條（舊 branch 的 PR 還開著也放行），現在逐條推導。"""
 
@@ -1529,6 +1577,19 @@ class MultipleBranches(DoneBase):
     def test_old_branch_deleted_is_not_checked(self):
         git(self.repo, "branch", "-D", "feat/x")
         self.assertEqual(self.judge({"feat/y": [self.current]}), [])
+
+    def test_old_branch_renamed_into_current_pr_passes(self):
+        """在 Orca 自動命名的 branch 上 commit，之後 switch -c 換名開 PR、rebase merge：舊 branch 的 commit 已在現在 HEAD 上。"""
+        git(self.wt, "switch", "-q", "feat/x")
+        git(self.wt, "switch", "-qc", "feat/z")
+        self.head = self.commit("z.txt")
+        m = self.merge(self.old, 3)
+        m = self.merge(self.head, 4)
+        current = self.pr(3, self.head, "MERGED", self.base, m)
+        self.write(m, Status="done")
+        self.assertEqual(self.judge({"feat/z": [current], "feat/y": [self.current]}), [])
+        problems = self.judge({"feat/z": [current], "feat/y": [self.current], "feat/x": [self.pr(1, self.old, "OPEN", self.base)]})
+        self.assertTrue(any(p.startswith("branch feat/x") and "#1" in p for p in problems), problems)
 
     def test_branch_checked_out_in_main_worktree_is_skipped(self):
         git(self.wt, "switch", "-q", "--detach")

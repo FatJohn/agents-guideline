@@ -49,7 +49,7 @@ Blocker: <一句；不需授權的待答題寫題號＋一句；無則「無」>
 
 寫 `Keep ignored` 前先看一次 `git status --short --ignored`：清 worktree 時 ignored 檔預設跟著刪，這欄是唯一能留住它們的地方，但它只擋盤點 session 不問就清：使用者說做完或授權清時不看這欄（§3「使用者說『做完』或授權清」），列了的檔一樣會刪。要長久留著的東西 commit 進 PR 或搬出 worktree，並在 `result.md` 寫明放在哪。worktree 內有憑證形狀的 ignored 檔（`.env*`、`*.pem`、`*.key` 等，見 §3 第 5 條）且確定可丟時，在 `Keep ignored` 下一行加 `Disposable secrets: <路徑>, <路徑>`，路徑相對 worktree 根目錄、逐條照 `worktree-clean-check.py` 擋下時列出的寫法（`git status --ignored` 只列到被忽略的目錄，看不到裡面的檔），不能只寫上層目錄；沒有這行就照擋。result.md 只用 ASCII、中文、假名注音、全形字與常用標點（破折號、引號、刪節號、箭頭、`§·×`）：emoji、帶重音的拉丁字母、其他文字與 HTML entity（`&nbsp;`）會讓直接清擋下；全文也只能出現一次 `Keep ignored`（字母間夾空白或符號也算），備註或檔名裡再提到同一串字同樣會擋。
 
-`awaiting verification`＝已派 verifier 未回；`ready for authorization`＝驗收收斂，只差 Pending authorization 列的動作（push、開 PR、改設定這類 session 自己要做的事）；`done`＝這個 session 沒有要做的事，也沒有等使用者決定的題目，是 session 唯一的收尾訊號。PR 還開著也寫 `done`：merge 不算 session 待做的事、不列進 Pending authorization，PR 有沒有 merge 由清理判定從 PR 與 git 推導，merge 之後不必回頭改 `result.md`（使用者在分頁授權 merge 時照做，`Status` 維持 `done`）。寫了 `done` 之後又要動手（使用者在分頁追加、要開下一個 PR），先把 `Status` 改回 `working`。2026-12-04 以前的寫法 `merged` 照認、判定與 `done` 相同，已開著的 session 不必改寫，新寫一律用 `done`。寫 `result.md` 的同一輪，回報給使用者的第一行寫同一件事：「做完」，或「沒做完：差 <什麼>」。清理判定只採用晚於 worktree HEAD 最後一次移動（commit、切 branch、reset、pull 這類）的 `result.md`。TUI 閒置、process 結束、分頁無回應都不對應任何狀態，盤點 session 查到這些只代表該去讀 result.md 或在那個分頁問，不得據此推進狀態。
+`awaiting verification`＝已派 verifier 未回；`ready for authorization`＝驗收收斂且 PR 已開，只差 Pending authorization 列的動作（PR 的 merge 不算，見 `done`）；`done`＝這個 session 沒有要做的事，也沒有等使用者決定的題目，是 session 唯一的收尾訊號。PR 還開著也寫 `done`：merge 不算 session 待做的事、不列進 Pending authorization，PR 有沒有 merge 由清理判定從 PR 與 git 推導，merge 之後不必回頭改 `result.md`（使用者在分頁授權 merge 時照做，`Status` 維持 `done`）。寫了 `done` 之後又要動手（使用者在分頁追加、要開下一個 PR），先把 `Status` 改回 `working`。2026-12-04 以前的寫法 `merged` 照認、判定與 `done` 相同，已開著的 session 不必改寫，新寫一律用 `done`。寫 `result.md` 的同一輪，回報給使用者的第一行寫同一件事：「做完」，或「沒做完：差 <什麼>」。清理判定只採用晚於 worktree HEAD 最後一次移動（commit、切 branch、reset、pull 這類）的 `result.md`。TUI 閒置、process 結束、分頁無回應都不對應任何狀態，盤點 session 查到這些只代表該去讀 result.md 或在那個分頁問，不得據此推進狀態。
 
 **整合**：各 issue 各自走 PR 與 CI；merge 由使用者或盤點 session 依當次授權執行。被判獨立卻在 merge 時才發現互踩的，後 merge 的 issue session 在當前 base 重跑完整檢查，並回報盤點 session 修正下次的共用觸點判斷。某個 issue merge 後才發現壞：revert **該 issue** 的 merge，其餘不動。
 
@@ -94,7 +94,7 @@ Blocker: <一句；不需授權的待答題寫題號＋一句；無則「無」>
 | worktree 內有 ignored 的 `.env` 或 `build/certs/server.pem`，`Disposable secrets` 沒列 | 要先問 | 憑證形狀照擋 |
 | `result.md` 沒有 `Keep ignored` 欄（舊格式），或欄裡列了路徑 | 先送回 issue session 補；列了路徑就保留 | 判不出或已宣告要保留 |
 
-**事後回報一行**：`已清 <issue>：<worktree 路徑>，<branch>@<完整 HEAD SHA>，PR <連結>，Merged <SHA>，issue <已關｜未動（原因）>，docker <已 `rm -v` 的 container id｜無>`。`result.md` 隨 worktree 一起刪：盤點 session 收結果時讀完，把後續事項帶進下一個相關 brief 或 handoff。要救回 branch：`git -C <repo> branch <branch> <SHA>`。
+**事後回報一行**：`已清 <issue>：<worktree 路徑>，<branch>@<完整 HEAD SHA>，PR <連結；多個逐一列；沒有寫「無」>，Merged <SHA；沒有 PR 寫「—」>，issue <已關｜未動（原因）>，docker <已 `rm -v` 的 container id｜無>`。`result.md` 隨 worktree 一起刪：盤點 session 收結果時讀完，把後續事項帶進下一個相關 brief 或 handoff。要救回 branch：`git -C <repo> branch <branch> <SHA>`。
 
 ## 4. 邊界
 
