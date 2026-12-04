@@ -8,6 +8,8 @@
 
 ## 2026-12-04
 
+- **收尾訊號統一為 `result.md` 的 `Status: done`**（#105）：每個被起、有自己 worktree 的 session 都寫 `result.md`，做完就寫 `done`，PR 還開著也一樣；merge 了沒由 `worktree-clean-check.py` 從 PR 與 git 推導（同一個 worktree 的多個 PR、多條 branch 逐條判），merge 後不必回頭改 `result.md`，PR 的 merge 題目不列進 `Pending authorization`。舊值 `merged` 照認，已開著的 session 不必改寫。`issue-status.py --watch` 對 `done` 只在查得到 PR 且沒有 OPEN 時報交付；看板把 `done` 對到 completed。symlink 安裝 pull 後即生效。
+
 - **session 名稱改成看得出所屬 main**（#103）：盤點 session 是 `main-<repo 縮寫>-<MMDD>-<流水號>`，它起的 session 一律 `sub-<repo 縮寫>-<票號或主題>`（取代 `issue-`、`side-`、`takeover-`），接手 session 沿用被接手者的名稱；每份 brief 與接手提示多一行 `Report to: <main 名稱>`，被起的 session 要回訊息時以這行為準。規則在 `worktree-session` 的 `references/cli.md`「session 名稱」。symlink 安裝 pull 後即生效；已開著的 session 不必改名，要換就在該分頁打 `/rename`。
 
 ## 2026-12-01

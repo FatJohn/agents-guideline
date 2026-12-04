@@ -36,8 +36,8 @@ PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base
     origin HEAD`，origin URL 被換成別的 remote 時照單全收（gh 也查同一個 remote）；
   - head 等於 HEAD 的 MERGED PR 那條路徑不查 worktree HEAD reflog（amend 掉的舊 commit 太常見）：`--user-authorized` 下，
     寫完 result.md 之後在 detached HEAD 做的 commit 判不到（自動模式由 result.md 比 reflog 新那條擋）；
-  - stash 只認 `WIP on <這個 worktree 現在的 branch>:`：detached HEAD 或已刪 branch 上的 stash、走 MERGED PR 路徑時的
-    stash 都判不到；refs/stash 是整個 repo 共用的，清 worktree 不會刪掉它，只是沒人提醒它還在；
+  - stash 只認這個 worktree 用過、本機還在的 branch 上的 `WIP on <b>:`／`On <b>:`，且只在有 branch 走
+    沒有 MERGED PR 的路徑時查：detached HEAD 或已刪 branch 上的 stash、每條 branch 都走 MERGED PR 路徑時的 stash 都判不到；refs/stash 是整個 repo 共用的，清 worktree 不會刪掉它，只是沒人提醒它還在；
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
     都要靠 issue session 在 `Keep ignored` 欄宣告；
