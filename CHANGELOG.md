@@ -6,6 +6,10 @@
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
+## 2026-12-05
+
+- **Orca launch 前要先確認 repo 已登記**（#110）：`worktree-session` 的 `references/cli.md` launch 規則補一條：repo 沒登記時 `orca worktree create` 回 `agent_session_operation_unknown` 且什麼都沒建，帶 `--retry-launch` 重送也一樣；先用 `orca repo show` 查，回 `repo_not_found` 就 `orca repo add --path <repo>` 再重跑 create。同一 PR 把本 repo `CLAUDE.md`／`AGENTS.md` 的 Python 測試指令改成兩條 `python3 -m unittest discover`（收到的測試與 pytest 相同，不必裝 pytest）。symlink 安裝 pull 後即生效。
+
 ## 2026-12-04
 
 - **收尾訊號統一為 `result.md` 的 `Status: done`**（#105）：每個被起、有自己 worktree 的 session 都寫 `result.md`，做完就寫 `done`，PR 還開著也一樣；merge 了沒由 `worktree-clean-check.py` 從 PR 與 git 推導（同一個 worktree 的多個 PR、多條 branch 逐條判），merge 後不必回頭改 `result.md`，PR 的 merge 題目不列進 `Pending authorization`。舊值 `merged` 照認，已開著的 session 不必改寫。`issue-status.py --watch` 對 `done` 只在查得到 PR 且沒有 OPEN 時報交付；看板把 `done` 對到 completed。symlink 安裝 pull 後即生效。
