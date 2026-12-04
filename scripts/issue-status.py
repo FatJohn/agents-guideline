@@ -21,7 +21,8 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
 狀態規則：
   狀態只來自 result.md 的 Status 欄，合法值：working、blocked、awaiting verification、
   ready for authorization、done、unknown，以及 #104 之前的 merged（照認）。機械比對只能把它降成 unknown 並寫一句原因，不能推進成別的
-  狀態（例：PR 已 merge 但 result.md 寫 working -> unknown「PR 已 merge，result.md 未更新」，不是 merged）。
+  狀態（例：PR 已 merge 但 result.md 寫 working -> unknown「PR 已 merge，result.md 未更新」，不是 merged 或 done）。
+  done 不要求有 PR、也不因 PR 狀態降級（merge 了沒由 worktree-clean-check.py 推導）。
   降成 unknown 的情形（每個都附原因與 result.md 的 mtime）：
     無 result.md；Status 缺或不是合法值；Status 自報 unknown；
     Candidate SHA 缺或不是 7-40 位 hex 也不是 uncommitted（無法比對），或與 HEAD 前綴不符
@@ -296,6 +297,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
             row["_merged_head"] = open_pr is None and bool(row["head"]) and any(
                 p.get("state") == "MERGED" and p.get("headRefOid") == row["head"] for p in prs)
     pr_known = "_open_pr" in row
+    row["pr_known"] = pr_known
 
     reason = row["reason"]
     status = None
@@ -430,14 +432,17 @@ STATE_FILE = Path.home() / ".cache" / "issue-status-watch" / "announced.json"
 
 def delivered(row):
     """盤點 session 該接手收尾的列：沒有 OPEN 的 PR，且 result.md 自報 done（或舊寫法 merged），或 PR 已 MERGED。
-    自報 done 時 PR 還開著不報，PR merge 後下一輪就報（issue #104）：沒人需要改 result.md。
+    自報 done 時 PR 還開著不報，PR merge 後下一輪就報（issue #104）：沒人需要改 result.md。PR 清單沒查到時 done 不報
+    （舊寫法 merged 照舊報）。
     PR 那一支要求有 result.md 且 PR head 等於 HEAD：`gh pr list --head` 會撈到同名 branch 以前
     merge 過的 PR，重用 branch 名的新 worktree 不能一開工就被報。"""
     pr = row["pr"] or {}
     if pr.get("state") == "OPEN":
         return False
-    if row["reported_status"] in ("done", "merged"):
+    if row["reported_status"] == "merged":
         return True
+    if row["reported_status"] == "done":  # PR 沒查到（gh 失敗、--no-gh、detached）不報：報過就記成已報，之後真的 merge 不會再報
+        return row["pr_known"]
     return pr.get("state") == "MERGED" and bool(row["result_mtime"]) and pr.get("headRefOid") == row["head"]
 
 
