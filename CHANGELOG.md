@@ -8,6 +8,7 @@
 
 ## 2026-12-05
 
+- **`ticket-format` 要求每個問題寫具體情境與範圍邊界**（#111）：〈要做什麼〉的每個問題先用一個具體例子寫誰、在什麼狀態、做了什麼、會怎樣，規格差異寫在後面；用詞跟實際範圍一樣大，容易被誤以為包含的相鄰情況寫明不會走到。symlink 安裝 pull 後即生效。
 - **Orca launch 前要先確認 repo 已登記**（#110）：`worktree-session` 的 `references/cli.md` launch 規則補一條：repo 沒登記時 `orca worktree create` 回 `agent_session_operation_unknown` 且什麼都沒建，帶 `--retry-launch` 重送也一樣；先用 `orca repo show` 查，回 `repo_not_found` 就 `orca repo add --path <repo>` 再重跑 create。同一 PR 把本 repo `CLAUDE.md`／`AGENTS.md` 的 Python 測試指令改成兩條 `python3 -m unittest discover`（收到的測試與 pytest 相同，不必裝 pytest）。symlink 安裝 pull 後即生效。
 
 ## 2026-12-04
