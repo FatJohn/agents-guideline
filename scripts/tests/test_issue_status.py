@@ -882,6 +882,23 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(len(json.loads(iss.STATE_FILE.read_text())), 1)  # a 已記成報過
         self.assertIn(f"{b}\t", next(iter(json.loads(iss.HELD_FILE.read_text()))))  # b 當成不閒置在等
 
+    def test_watch_does_not_write_back_hold_entries_another_watch_dropped(self):
+        """別的監看丟掉的等待起點，這個監看存檔時不能憑啟動時讀到的舊值寫回去。"""
+        a = self.add_wt("a")
+        self.merged_result(a)
+        stale = f"{self.root}/elsewhere\t{'e' * 40}"
+        (self.root / "elsewhere").mkdir()
+        iss.HELD_FILE.parent.mkdir(parents=True)
+        iss.HELD_FILE.write_text(json.dumps({stale: 100.0}))
+
+        def other_watch_drops():
+            iss.HELD_FILE.write_text("{}")
+        busy = mock.Mock(return_value=["worktree 內有還在跑的 process：6 node"])
+        with mock.patch.object(iss, "busy_reasons", busy):
+            self.run_watch([other_watch_drops, lambda: self.merged_result(self.add_wt("b"))],  # b 開始等 -> 觸發存檔
+                           gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertNotIn(stale, json.loads(iss.HELD_FILE.read_text()))
+
     def test_watch_hold_max_is_fifteen_minutes(self):
         self.assertEqual(iss.HOLD_MAX, 15 * 60)
 

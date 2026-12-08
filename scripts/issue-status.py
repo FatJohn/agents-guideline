@@ -544,7 +544,7 @@ def watch(repos, args):
         print(f"[{datetime.now().strftime('%H:%M')}] {line}", flush=True)
 
     pr_cache, announced, bad_prev, last_err = {}, load_announced(), set(), None
-    held = load_held()
+    held = {}  # 只放這個監看自己在等的；整份檔讀進來的話，存檔時會把別的監看已丟掉的舊起點寫回去
     while True:
         try:
             rows, _, bad, _ = collect(repos, args, pr_cache)
@@ -561,7 +561,9 @@ def watch(repos, args):
                     busy = busy_reasons(r["path"])
                 except Exception as e:
                     busy = [f"閒置判定失敗：{type(e).__name__}: {e}"]
-                if busy and time.time() - held.setdefault(key, time.time()) < HOLD_MAX:
+                if busy and key not in held:
+                    held[key] = load_held().get(key, time.time())  # 重掛時接著計時
+                if busy and time.time() - held[key] < HOLD_MAX:
                     continue
                 held.pop(key, None)
                 note = f" || 等閒置逾時（{HOLD_MAX // 60} 分）：{'；'.join(busy[:3])}" if busy else ""
@@ -574,10 +576,10 @@ def watch(repos, args):
             # 這輪看得到的 worktree 上不再等待的條目要拿掉（交付後又開了 PR、HEAD 換了），否則下次交付會從舊的起點算、一來就逾時；
             # 別的監看、這輪讀不到的 repo 的條目不動
             mine = {r["path"] for r in rows}
-            dropped = {k for k in held if k.split("\t")[0] in mine and k not in waiting}
+            dropped = {k for k in {**load_held(), **held} if k.split("\t")[0] in mine and k not in waiting}
             for k in dropped:
-                del held[k]
-            if held != held_before:
+                held.pop(k, None)
+            if held != held_before or dropped:
                 save_held(held, announced, dropped)
             last_err = None
         except Exception as e:  # 單輪失敗不結束監看；同一個錯誤連續發生只印一次
