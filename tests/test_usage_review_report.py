@@ -77,11 +77,18 @@ def call(t, stype, agent_id=None, result=None, note=None, background=None):
             "notification_count": 1 if nt else 0, "first_notification_t": nt["t"] if nt else None}
 
 
-def agent(aid, atype, first, last, requests, tool_use_id, final_chars, final_head, handback=True, tools=None):
+def agent(aid, atype, first, last, requests, tool_use_id, final_chars, final_head, handback=True, tools=None, card_line=""):
     return {"id": aid, "sid": SID_A, "slug": SLUG_A, "type": atype, "meta_type": atype, "retyped": False,
             "model_meta": None, "description": "d", "tool_use_id": tool_use_id, "first": ts(first), "last": ts(last),
             "requests": requests, "prompt_chars": 100, "final_chars": final_chars, "final_head": final_head,
-            "handback": handback, "tools": tools or {}, "tool_errors": 0}
+            "handback": handback, "tools": tools or {}, "tool_errors": 0, "card_line": card_line}
+
+
+SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+def card(status, rnd=1, state=SHA):
+    return f"狀態={status}; 受驗狀態={state}; 輪次={rnd}"
 
 
 def make_data():
@@ -134,10 +141,15 @@ def make_data():
     }
     agents = {
         "ag1": agent("ag1", "worker", "00:10:00", "00:20:30", 3, "tu1", 1200, "Done.", tools={"Read": 4, "SubagentHandback": 1}),
-        "ag2": agent("ag2", "verifier", "00:12:00", "00:12:00", 1, "tu2", 400, "CONVERGED\n\nall checks pass"),
-        "ag3": agent("ag3", "verifier", "00:50:00", "00:50:00", 1, "tuX3", 600, "PROSE-ONLY\n\nthe OPEN list is empty"),
-        "ag4": agent("ag4", "verifier", "01:00:00", "01:00:00", 1, "tuX4", 800, "The REOPENED item is back", handback=False),
-        "ag5": agent("ag5", "verifier", "00:55:00", "00:55:00", 1, "tuX5", 500, "**OPEN**\n\nitems remain"),
+        "ag2": agent("ag2", "verifier", "00:12:00", "00:12:00", 1, "tu2", 400, "CONVERGED：停止驗收\n" + card("CONVERGED"),
+                     card_line=card("CONVERGED")),
+        # the first line quotes the previous round's OPEN; the field line says PROSE-ONLY
+        "ag3": agent("ag3", "verifier", "00:50:00", "00:50:00", 1, "tuX3", 600, "上一輪 OPEN 的兩項已修，PROSE-ONLY：修完 read-back\n"
+                     + card("PROSE-ONLY", 2, SHA + "+abcdef012345"), card_line=card("PROSE-ONLY", 2, SHA + "+abcdef012345")),
+        "ag4": agent("ag4", "verifier", "01:00:00", "01:00:00", 1, "tuX4", 800, "OPEN：old-format card without a field line",
+                     handback=False, card_line="1. PASS"),
+        # the field line sits past the 400-char final_head: only card_line carries it
+        "ag5": agent("ag5", "verifier", "00:55:00", "00:55:00", 1, "tuX5", 500, "判定說明" + "。" * 400, card_line=card("OPEN")),
     }
     return {
         "schema_version": 1, "generated_at": "2031-01-05T00:00:00.000Z", "generator": "usage-review/extract.py",
@@ -389,23 +401,30 @@ class ReportTests(unittest.TestCase):
 
     # -- verifier ---------------------------------------------------------------
 
-    def test_verifier_verdict_regex(self):
-        v = {r["verdict_heuristic"]: r for r in rows(self.rep("verifier"), "verdicts")}
+    def test_verifier_verdict_reads_the_card_field_line(self):
+        v = {r["verdict"]: r for r in rows(self.rep("verifier"), "verdicts")}
         self.assertEqual(v["CONVERGED"]["agents"], 1)
-        self.assertEqual(v["PROSE-ONLY"]["agents"], 1)       # leftmost verdict wins over the OPEN later in the text
-        self.assertEqual(v["OPEN"]["agents"], 1)             # bold **OPEN**
-        self.assertEqual(v["(unclassified)"]["agents"], 1)   # REOPENED is not OPEN
+        self.assertEqual(v["PROSE-ONLY"]["agents"], 1)          # the OPEN quoted at the start of line 1 is ignored
+        self.assertEqual(v["OPEN"]["agents"], 1)                # field line beyond the first 400 chars
+        self.assertEqual(v["(invalid-fields)"]["agents"], 1)    # old format: no field line, no fallback to the text
         self.assertEqual(v["ALL"]["agents"], 4)
         self.assertAlmostEqual(v["CONVERGED"]["cost_usd"], 0.0026, places=9)
         self.assertAlmostEqual(v["ALL"]["cost_usd"], 4 * 0.0026, places=9)
-        self.assertIn("verdict_heuristic", tables(self.rep("verifier"))["verdicts"]["columns"])
-        early = {r["verdict_heuristic"]: r for r in rows(self.rep("verifier", windows=["early=..2031-01-02T00:40:00Z"]), "verdicts")}
+        self.assertIn("verdict", tables(self.rep("verifier"))["verdicts"]["columns"])
+        early = {r["verdict"]: r for r in rows(self.rep("verifier", windows=["early=..2031-01-02T00:40:00Z"]), "verdicts")}
         self.assertEqual(sorted(early), ["ALL", "CONVERGED"])   # only ag2 starts before 00:40; a subagent belongs to the window it starts in
 
     def test_verdict_of_directly(self):
-        for head, expected in (("INCONCLUSIVE\n\nno log", "INCONCLUSIVE"), ("OPEN", "OPEN"), ("nothing here", "(unclassified)"),
-                               ("x CONVERGED y OPEN", "CONVERGED"), ("OPENED the file", "(unclassified)"), ("", "(unclassified)")):
-            self.assertEqual(report.verdict_of({"final_head": head}), expected, head)
+        bad = "(invalid-fields)"
+        for line, expected in ((card("INCONCLUSIVE"), "INCONCLUSIVE"), (card("OPEN", 3, "非 git"), "OPEN"),
+                               (card("OPEN", 1, SHA + "+abcdef012345"), "OPEN"), ("", bad), ("OPEN", bad),
+                               (card("REOPENED"), bad), (card("open"), bad), (card("OPEN", "?"), bad), (card("OPEN", 0), bad),
+                               (card("OPEN", 1, SHA[:12]), bad), (card("OPEN", 1, SHA.upper()), bad),
+                               ("**" + card("OPEN") + "**", bad), (card("OPEN").replace("; ", "；"), bad),
+                               (card("OPEN") + " 其餘略", bad)):
+            self.assertEqual(report.verdict_of({"card_line": line, "final_head": "CONVERGED：x"}), expected, line)
+        self.assertEqual(report.verdict_of({"final_head": "CONVERGED：old data without card_line"}), bad)
+        self.assertEqual(report.card_of({"card_line": card("OPEN", 12, "非 git")}), ("OPEN", "非 git", 12))
 
     # -- sessions ---------------------------------------------------------------
 
@@ -441,7 +460,7 @@ class ReportTests(unittest.TestCase):
             code, text = self.run_cli(["verifier", "--data", str(path)])
             self.assertEqual(code, 0)
             self.assertTrue(text.startswith("# usage-review: verifier"))
-            self.assertIn("| verdict_heuristic |", text)
+            self.assertIn("| verdict |", text)
             self.assertIn("| CONVERGED | 1 |", text)
 
     def test_cli_rejects_bad_input(self):
@@ -547,7 +566,8 @@ class WeeklyTests(unittest.TestCase):
 
     def test_verifier_first_round_and_mechanical_close_then_delta(self):
         v = rows(report.make_report(with_delta_brief(make_weekly_data()), "weekly", tz="UTC"), "verifier_rounds")[0]
-        self.assertEqual((v["agents"], v["first_round"], v["first_round_open"], v["mech_close_then_delta"]), (4, 3, 1, 1))
+        self.assertEqual((v["agents"], v["invalid_fields"], v["first_round"], v["first_round_open"], v["mech_close_then_delta"]),
+                         (4, 1, 2, 1, 1))   # first round = ag2 + ag5 (輪次=1); ag3 is round 2, ag4 has no field line
         self.assertAlmostEqual(v["converged_share"], 0.25)
         self.assertEqual(rows(self.rep(), "verifier_rounds")[0]["mech_close_then_delta"], 0)   # no brief to point back at
         data = with_delta_brief(make_weekly_data())

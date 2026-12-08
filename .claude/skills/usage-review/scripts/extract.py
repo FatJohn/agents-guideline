@@ -391,6 +391,8 @@ class Extractor:
                 a["description"] = call.get("description")
             text = ai["handback_text"] if a["handback"] and ai["handback_text"] else (ai["last_text"] or "")
             a["final_chars"], a["final_head"] = len(text), text[:400]
+            lines = text.split("\n", 2)
+            a["card_line"] = lines[1].rstrip("\r")[:300] if "verifier" in a["type"] and len(lines) > 1 else ""
             a["prompt_chars"] = ai["prompt_chars"] or 0
             agent_type[aid] = a["type"]
 
@@ -456,7 +458,7 @@ class Extractor:
         a = {"id": aid, "sid": sid, "slug": slug, "type": None, "meta_type": meta.get("agentType"),
              "retyped": False, "model_meta": meta.get("model"), "description": meta.get("description"),
              "tool_use_id": meta.get("toolUseId"), "first": None, "last": None, "requests": 0,
-             "prompt_chars": 0, "final_chars": 0, "final_head": "", "handback": False,
+             "prompt_chars": 0, "final_chars": 0, "final_head": "", "card_line": "", "handback": False,
              "tools": {}, "tool_errors": 0}
         self.agents[aid] = a
         self.agent_int[aid] = {"tool_ids": set(), "err_ids": set(), "prompt_chars": None,

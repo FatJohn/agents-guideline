@@ -45,10 +45,10 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `reports` | subagent 最終報告長度（依 type）與 handback 比率；Agent tool_result 長度 | tool_result 常只是啟動說明，以 `final_chars` 為準 |
 | `dispatch` | Agent 呼叫的參數組合；錯誤數；notification status；平行度（連通的在途區間） | 在途區間是近似值 |
 | `controller` | 主對話 Edit／Write 與 Bash 寫檔 vs 派工數（逐專案目錄）；worker 交回後到下一個 verifier 派出前的改檔次數（只有含 worker 派工的 session 才有值） | Bash 寫檔與「交回後」皆為啟發式 |
-| `verifier` | verifier 判定分布與各自成本 | 判定由 `final_head` 的 regex 抓，為啟發式 |
+| `verifier` | verifier 判定分布與各自成本 | 判定讀判定卡第二行的欄位行（`card_line`）；缺或不合法歸 `(invalid-fields)`，欄位行上線前的舊回報全在這類 |
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
-| `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定、首輪、review 分類、fork 歸屬是啟發式，模擬是粗估 |
+| `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
 | `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含要求改 result.md 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
@@ -143,7 +143,7 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
 完整陷阱清單在 `references/caveats.md`，下面幾條會直接改變結論，回報時要寫進去：
 
 1. **口徑**：預設只報 raw（jsonl 記的 output）。jsonl 只記串流開頭的 usage，部分 model 的 output 被少記；`--corrected` 是本機校準的**啟發式**（`pricing.json` 的 `output_correction`），**一定要和 raw 並列**，不能單獨當事實。
-2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`verdict_heuristic`、`out_est`／`cost_est`、`humans[].kind`、過期重寫與平行度。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
+2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`out_est`／`cost_est`、`humans[].kind`、過期重寫與平行度。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
 3. **本機 ≠ 全部**：其他裝置、claude.ai、手機的 session 不在本機；本機總額不是帳單，advisor 的用量不在 request 的 token 欄位裡（總額是下限）。
 4. **cache write 的 TTL**：沒有 1h／5m 細分的 request 整筆當 1h（成本上界），`cw_ttl_unknown_reqs` 不為 0 時總額偏高。
 5. **角色以主對話 `Agent` 呼叫的 `subagent_type` 為準**（agent 定義被刪後 meta 會被改寫，`retyped` 欄位標出）。型別來源都對不上的 subagent 角色是 `unknown`。

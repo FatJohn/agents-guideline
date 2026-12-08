@@ -36,7 +36,9 @@ SUB_TTL_S = 300    # subagents are assumed to write 5m cache
 REWRITE_CW_RATIO = 0.5
 # (name, lower bound inclusive, upper bound exclusive) on ctx = inp + cw + cr
 CTX_BUCKETS = (("lt100k", None, 100_000), ("100k_200k", 100_000, 200_000), ("200k_400k", 200_000, 400_001), ("gt400k", 400_001, None))
-VERDICT_RE = re.compile(r"(?<![A-Za-z])(CONVERGED|PROSE-ONLY|INCONCLUSIVE|OPEN)(?![A-Za-z])")
+# line 2 of a verifier verdict card (handoff skill §3): status, verified state, round of the same product
+CARD_RE = re.compile(r"狀態=(CONVERGED|PROSE-ONLY|OPEN|INCONCLUSIVE); 受驗狀態=([0-9a-f]{40}(?:\+[0-9a-f]{12})?|非 git); 輪次=([1-9][0-9]*)")
+CARD_INVALID = "(invalid-fields)"
 
 # ---------------------------------------------------------------- small numeric helpers
 
@@ -649,9 +651,15 @@ def cmd_controller(ctx, win, args):
 # ---------------------------------------------------------------- verifier
 
 
+def card_of(a):
+    """(status, verified state, round) from the card's field line, or None when it is missing or any value is invalid."""
+    m = CARD_RE.fullmatch(a.get("card_line") or "")
+    return (m.group(1), m.group(2), int(m.group(3))) if m else None
+
+
 def verdict_of(a):
-    m = VERDICT_RE.search((a.get("final_head") or "")[:400])
-    return m.group(1) if m else "(unclassified)"
+    c = card_of(a)
+    return c[0] if c else CARD_INVALID
 
 
 def cmd_verifier(ctx, win, args):
@@ -661,12 +669,12 @@ def cmd_verifier(ctx, win, args):
             groups[verdict_of(a)].append(ctx.agent_cost.get(a["id"], 0.0))
     n_all = sum(len(v) for v in groups.values())
     total = sum(sum(v) for v in groups.values())
-    order = ("CONVERGED", "PROSE-ONLY", "OPEN", "INCONCLUSIVE", "(unclassified)")
+    order = ("CONVERGED", "PROSE-ONLY", "OPEN", "INCONCLUSIVE", CARD_INVALID)
     rows = [[k, len(groups[k]), ratio(len(groups[k]), n_all), sum(groups[k]), median(groups[k])] for k in order if k in groups]
     rows.append(["ALL", n_all, ratio(n_all, n_all), total, median([c for v in groups.values() for c in v])])
-    return [table("verdicts", "verifier 判定分布（啟發式）", ["verdict_heuristic", "agents", "agents_share", "cost_usd", "median_cost_usd"], rows,
-                  "啟發式：type 含 verifier 的 subagent，取 final_head 前 400 字第一個符合 CONVERGED／PROSE-ONLY／INCONCLUSIVE／OPEN 的詞；"
-                  "找不到為 (unclassified)。成本是該 subagent 全部 request，依開始時間歸窗口。")]
+    return [table("verdicts", "verifier 判定分布", ["verdict", "agents", "agents_share", "cost_usd", "median_cost_usd"], rows,
+                  "type 含 verifier 的 subagent，讀判定卡第二行的欄位行（狀態=…; 受驗狀態=…; 輪次=…，handoff skill §3）；"
+                  f"欄位行缺、格式不符或任一值不合法時歸 {CARD_INVALID}，不從內文猜。成本是該 subagent 全部 request，依開始時間歸窗口。")]
 
 
 # ---------------------------------------------------------------- agents
@@ -829,7 +837,7 @@ def cmd_weekly(ctx, win, args):
                         "reqs_at_or_above_median＝這些 session 裡 ctx ≥ 門檻的 request 數中位。"))
 
     vers = sorted((a for a in ctx.agents_in(win) if "verifier" in ctx.agent_type(a)), key=lambda a: a["first"])
-    first = [a for a in vers if not DELTA_RE.search(a.get("description") or "")]
+    first = [a for a in vers if (card_of(a) or (None, None, 0))[2] == 1]
     by_s = collections.defaultdict(list)
     for a in vers:
         by_s[a["sid"]].append(a)
@@ -840,10 +848,11 @@ def cmd_weekly(ctx, win, args):
     first_open = sum(1 for a in first if verdict_of(a) == "OPEN")
     tables.append(table("verifier_rounds", "verifier 判定與輪次（啟發式）",
                         ["agents", "converged_share", "prose_only_share", "open_share", "inconclusive_share",
-                         "first_round", "first_round_open", "first_round_open_share", "mech_close_then_delta"],
+                         "invalid_fields", "first_round", "first_round_open", "first_round_open_share", "mech_close_then_delta"],
                         [[len(vers), ratio(dist["CONVERGED"], len(vers)), ratio(dist["PROSE-ONLY"], len(vers)), ratio(dist["OPEN"], len(vers)),
-                          ratio(dist["INCONCLUSIVE"], len(vers)), len(first), first_open, ratio(first_open, len(first)), mech]],
-                        "啟發式：判定同 verifier 子命令的 regex；first_round＝description 不含 delta；mech_close_then_delta＝同 session "
+                          ratio(dist["INCONCLUSIVE"], len(vers)), dist[CARD_INVALID], len(first), first_open, ratio(first_open, len(first)), mech]],
+                        "判定同 verifier 子命令，讀判定卡欄位行；invalid_fields＝欄位行缺或不合法的張數（不算進 first_round）；"
+                        "first_round＝欄位行合法且 輪次=1。啟發式：mech_close_then_delta＝同 session "
                         "相鄰兩次 verifier，前一次 final_head 有一處直接說可「機械結案」（前 6 字內有不／非／無法且中間沒有，、（的不算，"
                         "所在句子含如果／若／的話的不算）、下一次 description 含 delta，且其 brief 前 600 字在「上一輪／上次／前一次／第 N 輪」"
                         "這類字樣後、同一句 60 字內提到 OPEN／FAIL／INCONCLUSIVE／PROSE-ONLY（不分大小寫）。"))
@@ -1429,9 +1438,9 @@ CMD_FUNCS = {
 CMD_NOTES = {
     "cache": ["過期重寫與 TTL 假設是啟發式；沒有細分的 cache write 一律當 1h。"],
     "controller": ["bash 寫檔與『worker 交回後』都是啟發式，引用時要標示。"],
-    "verifier": ["verifier 判定由 final_head 的 regex 抓出，是啟發式，不等於 verifier 實際結論欄位。"],
+    "verifier": ["verifier 判定讀判定卡第二行的欄位行；欄位行上線前的舊格式回報沒有這行，全部歸 (invalid-fields)。"],
     "dispatch": ["平行度由 Agent 呼叫到第一筆通知（或 tool_result）的區間推得；在途判定是近似值。"],
-    "weekly": ["verifier 判定、首輪、機械結案後 delta、review 分類與 fork 歸屬都是啟發式；接手門檻模擬是粗估。"],
+    "weekly": ["verifier 判定與首輪讀判定卡欄位行，舊格式回報歸 (invalid-fields)；機械結案後 delta、review 分類與 fork 歸屬是啟發式；接手門檻模擬是粗估。"],
     "human": ["訊息分類、決策項目、清理檢查原因與 review 回覆的修／不修全是啟發式（regex 與長度），重要結論用 --samples 回頭核對原文。"],
     "escapes": ["fix／revert 判定、共用檔即相關、驗收涵蓋與 review 分類都是啟發式；命中要人工判是否真的在修原 PR 的缺陷。"],
 }
@@ -1493,7 +1502,7 @@ def build_parser():
         "reports": "subagent final report length and Agent tool_result length",
         "dispatch": "Agent call parameters, errors, notification status, parallelism",
         "controller": "main-thread edits vs Agent calls, edits between a worker's return and the next verifier",
-        "verifier": "verifier verdict distribution (regex heuristic) and cost",
+        "verifier": "verifier verdict distribution (verdict card field line) and cost",
         "agents": "per subagent type: requests, tools, wall clock, cost",
         "sessions": "most expensive sessions",
         "weekly": "rules-effect review: $/PR, PR/h, main ctx vs threshold, verifier rounds, review cost per call, handoff simulation",

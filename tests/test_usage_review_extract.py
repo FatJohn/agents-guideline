@@ -425,5 +425,41 @@ class ExtractTests(unittest.TestCase):
                 usagelib.load_data(bad)
 
 
+class VerdictCardLineTests(unittest.TestCase):
+    """card_line is line 2 of a verifier's full final text, so a field line past the 400-char final_head is kept."""
+
+    FIELD = "狀態=OPEN; 受驗狀態=0123456789abcdef0123456789abcdef01234567; 輪次=1"
+
+    def build(self, tmp, stype, final):
+        sid = "sess-card"
+        root = Path(tmp) / "projects"
+        proj = root / SLUG
+        write_jsonl(proj / f"{sid}.jsonl", [
+            user(ts("04:00:00"), "go", sid=sid, cwd="/work/alpha", version="9.9.9", entrypoint="cli"),
+            assistant(ts("04:00:01"), "msg_vc", "req_vc", usage(inp=1, out=1),
+                      [tool_use("toolu_V1", "Agent", subagent_type=stype, description="check", prompt="q")], sid=sid),
+            user(ts("04:00:02"), [tool_result("toolu_V1", "launched")], sid=sid, toolUseResult={"agentId": "agentv1"}),
+        ])
+        write_jsonl(proj / sid / "subagents" / "agent-agentv1.jsonl", [
+            user(ts("04:00:03"), "q", sid=sid),
+            assistant(ts("04:00:04"), "msg_vs", "req_vs", usage(inp=1, out=1),
+                      [tool_use("toolu_VH", "SubagentHandback", message=final)], sid=sid),
+        ])
+        return run_extract(str(root))["agents"]["agentv1"]
+
+    def test_field_line_past_400_chars_is_captured(self):
+        final = "OPEN：" + "下一步說明" * 100 + "\n" + self.FIELD + "\n1. PASS"
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.build(tmp, "verifier", final)
+        self.assertNotIn("狀態=", a["final_head"])
+        self.assertEqual(a["card_line"], self.FIELD)
+
+    def test_only_line_two_and_only_verifiers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.build(tmp, "verifier", "preamble\nOPEN：x\n" + self.FIELD)["card_line"], "OPEN：x")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.build(tmp, "worker", "OPEN：x\n" + self.FIELD)["card_line"], "")
+
+
 if __name__ == "__main__":
     unittest.main()
