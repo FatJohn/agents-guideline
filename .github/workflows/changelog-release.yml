@@ -1,0 +1,35 @@
+# CHANGELOG.md 是唯一來源；這裡只把最上面的日期段鏡像成 release，release 不要手動編輯。
+name: Mirror CHANGELOG to Releases
+
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish or update the top date section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          date=$(python3 scripts/changelog-release.py --notes-file "$notes")
+          tag="changes-$date"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$date" --notes-file "$notes"
+          else
+            gh release create "$tag" --title "$date" --notes-file "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release view "$tag" --json url --jq .url
