@@ -99,4 +99,4 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 
 ## 啟發式欄位
 
-下列欄位是啟發式，引用時要標示：`bash_writes_heuristic`、`out_est`／`cost_est`、`humans[].kind`（以文字前綴判斷）。之後由 `report.py` 以 regex 產生的分類（例如 verifier 判定）也要在欄位名帶 `_heuristic` 後綴；`human` 子命令整張表都是啟發式分類，改在報表註記與每張表的說明標示，不逐欄加後綴。
+下列欄位是啟發式，引用時要標示：`bash_writes_heuristic`、`out_est`／`cost_est`、`humans[].kind`（以文字前綴判斷）。之後由 `report.py` 以 regex 產生的分類也要在欄位名帶 `_heuristic` 後綴（verifier 判定讀判定卡欄位行，不是啟發式，欄名是 `verdict`）；`human` 子命令整張表都是啟發式分類，改在報表註記與每張表的說明標示，不逐欄加後綴。
