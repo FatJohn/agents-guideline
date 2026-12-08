@@ -134,6 +134,20 @@ class IssueStatusTests(unittest.TestCase):
         self.assertNotIn("Merged", f)
         self.assertNotIn("Pending authorization", f)
 
+    def test_parse_result_baseline_and_free_region(self):
+        """issue #124：凍結基線的兩欄讀值不變；Blocker 之後的 Open questions／Notes 起不解析。"""
+        base = json.loads((Path(__file__).resolve().parent / "fixtures" / "result_fields_baseline.json").read_text(encoding="utf-8"))
+        for fx in base["fixtures"]:
+            with self.subTest(fx["name"]):
+                f = iss.parse_result(fx["text"])
+                self.assertEqual({"pending_authorization": f.get("Pending authorization"), "blocker": f.get("Blocker")},
+                                 fx["issue_status"])
+        text = ("Issue: 1\nStatus: done\nPending authorization: 無\nBlocker: 有\n"
+                "Open questions: Q1 要不要改\nNotes: x\n  Merged: abc1234\nStatus: working\nPR / CI: y\n")
+        f = iss.parse_result(text)
+        self.assertEqual((f["Status"], f["Blocker"], f.get("Merged"), f.get("PR / CI")), ("done", "有", None, None))
+        self.assertEqual(iss.parse_result("Notes: a\nIssue: 1\nBlocker: 無\n")["Issue"], "1")
+
     def test_parse_result_reads_fields_after_headings_but_first_occurrence_wins(self):
         # 實際的 result.md 會把 Blocker／Merged 寫在 `##` 備註段落之後；備註內的條列不蓋掉header 欄位
         text = ("Status: working\nPending authorization: 無\n\n## 備註\n- Status: merged（備註內的條列）\n"

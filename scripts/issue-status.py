@@ -79,6 +79,7 @@ FIELD_RE = re.compile(
     re.IGNORECASE,
 )
 CANON = {k.lower(): k for k in FIELD_KEYS}
+FREE_RE = re.compile(r"(?:Open questions|Notes):")
 HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}")
 GIT_TIMEOUT = 30
 GH_TIMEOUT = 60
@@ -108,9 +109,15 @@ def git(path, *args):
 def parse_result(text):
     """result.md -> {欄位名: 值}。一行可有多欄；同名欄取第一次出現；缺的欄位不在 dict 裡。
     不在標題處停下：實際的 result.md 會在 `##` 備註段落之後才出現 Blocker／Merged 欄；
-    key 只認行首或兩個以上空白之後，所以備註裡的 `- Blocker: ...` 條列不會被誤抓。"""
+    key 只認行首或兩個以上空白之後，所以備註裡的 `- Blocker: ...` 條列不會被誤抓。
+    第一個 `Blocker:` 行之後、行首是 `Open questions:`／`Notes:` 的那一行起是給人看的備註，不解析（與
+    worktree-clean-check.py 的 free_region_start 相同）。"""
     fields = {}
-    for line in text.splitlines():
+    lines = text.splitlines()
+    blocker = next((i for i, ln in enumerate(lines) if ln.startswith("Blocker:")), None)
+    if blocker is not None:
+        lines = lines[:next((i for i in range(blocker + 1, len(lines)) if FREE_RE.match(lines[i])), len(lines))]
+    for line in lines:
         ms = list(FIELD_RE.finditer(line))
         for i, m in enumerate(ms):
             end = ms[i + 1].start() if i + 1 < len(ms) else len(line)
