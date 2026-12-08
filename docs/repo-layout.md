@@ -111,7 +111,8 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」） |
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |
 | `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析 |
-| `scripts/tests/` | `issue-status.py`、`stall-check.py`、`worktree-clean-check.py`、`result-check.py` 的單元測試 |
+| `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`） |
+| `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`stall-check.py`、`worktree-clean-check.py`、`result-check.py` 的單元測試 |
 | `tests/test_*.py` | sync 腳本、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`ripgreprc`），也由 `tests/test_shell_guards.py` 包進 pytest |
 
