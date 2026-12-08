@@ -6,6 +6,10 @@
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
+## 2026-12-08
+
+- **`issue-status.py --watch` 的交付事件帶上清理檢查指令**（#116）：每行 `delivered:` 尾端接 ` || next: ` 與該 worktree 的 `worktree-clean-check.py` 指令（絕對路徑、不帶 `--user-authorized`），並寫明 exit 0 照 worktree-session skill §3「直接清」收尾、事後回報一行，exit 1 才把原因回報給使用者；沒讀過 skill 的接手盤點 session 也拿得到下一步。單次列表不變。symlink 安裝 pull 後即生效；正在跑的監看要重掛才會帶上。
+
 ## 2026-12-05
 
 - **`ticket-format` 要求每個問題寫具體情境與範圍邊界**（#111）：〈要做什麼〉的每個問題先用一個具體例子寫誰、在什麼狀態、做了什麼、會怎樣，規格差異寫在後面；用詞跟實際範圍一樣大，容易被誤以為包含的相鄰情況寫明不會走到。symlink 安裝 pull 後即生效。
