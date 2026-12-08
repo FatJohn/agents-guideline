@@ -109,6 +109,17 @@ class HumanTests(unittest.TestCase):
         self.assertAlmostEqual(total["human_per_merge"], 10 / 3, places=5)
         self.assertAlmostEqual(total["gate_share"], 6 / 10, places=5)
 
+    def test_relays_mentioning_either_delivery_file_count_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            H.write_jsonl(root / SLUG / "sess-r1.jsonl", [
+                u(H.ts("06:00:00"), "盤點 session：請把 result.json 的 status 改成 done", sid="sess-r1"),
+                u(H.ts("06:01:00"), "盤點 session：result.md 和 result.json 都在，刪掉 result.md", sid="sess-r1"),
+                u(H.ts("06:02:00"), "盤點 session：繼續", sid="sess-r1")])
+            data = H.run_extract(str(root), "--human-text")
+        total = next(r for r in tables(report.make_report(data, "human", tz="UTC"))["weekly"]["rows"] if r["week"] == "合計")
+        self.assertEqual((total["relays"], total["relays_result_md"]), (3, 2))
+
     def test_questions_negations_and_look_alikes_are_not_gates(self):
         s = {"slug": SLUG}
         cases = {"不錯，merge": "merge", "沒問題 merge": "merge", "不 merge": "other", "還沒 merge": "other",

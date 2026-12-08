@@ -49,7 +49,7 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
-| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含要求改 result.md 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
+| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
 歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
@@ -102,7 +102,7 @@ python3 <SK>/scripts/report.py escapes --data "$TMPDIR/ur-data.json" --prs "$TMP
 | `harness` | 開頭是 `<bash-input>`／`<bash-stdout>`／`<bash-stderr>`（`!` 指令回顯）或 `[Request interrupted` | 不算 |
 | `test_prompt` | session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；或 session 第一則含 `reply with`／`reply only`／`不要用任何工具`、skill 對照測試的兩句固定開場 | 不算 |
 | `brief` | session 第一則（`harness` 不算第一則）且超過 400 字 | 不算 |
-| `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到 `result.md` 的 | 不算 |
+| `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到交付檔（`result.md` 或 `result.json`，兩種都提到算一則）的，報表欄名沿用 `relays_result_md` | 不算 |
 | `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」；不是問句（結尾「嗎」「呢」或問號），沒有「不要／先不／暫緩」等否定、緊貼的「不／沒／還沒 merge」、`merge conflict`、`merged`；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
 | `done` | 120 字以內、含「做完」；問句（「這邊做完了？」）也算，同樣是使用者在收尾那一步打的字 | 算 |
 | `cleanup` | 40 字以內、整則只有「清」或「關」，或含「清掉」「關掉」「刪掉」；不是問句，沒有「不要／不用／不」等否定 | 算 |
