@@ -848,6 +848,40 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(again, [])
         self.assertEqual(json.loads(iss.HELD_FILE.read_text()), {})  # 報出去就不再等
 
+    def test_watch_hold_restarts_when_delivery_lapses_before_it_is_reported(self):
+        """done 寫下時還沒開 PR 就開始等；PR 開出來就不再算交付，舊的起點要丟掉，merge 後重新計時，不能一來就逾時。"""
+        a = self.add_wt("a")
+        b = self.add_wt("b")
+        write_result(a, status="done")
+        key = f"{a}\t{git(a, 'rev-parse', 'HEAD')}"
+        other = f"{b}\t{git(b, 'rev-parse', 'HEAD')}"
+        iss.HELD_FILE.parent.mkdir(parents=True)
+        iss.HELD_FILE.write_text(json.dumps({key: 0, other: 0}))  # a 很久以前開始等；b 是別的監看在等的
+        prs = {"now": [pr(1, "OPEN")]}
+        gh = mock.Mock(side_effect=lambda *_: prs["now"])
+        forever = mock.Mock(return_value=["worktree 內有還在跑的 process：5 node"])
+        with mock.patch.object(iss, "busy_reasons", forever), mock.patch.object(iss, "PR_CACHE_TTL", 0):
+            self.assertEqual(self.run_watch([lambda: None], gh=gh, extra=("--repo", str(self.repo))), [])
+            self.assertNotIn(key, json.loads(iss.HELD_FILE.read_text()))
+            prs["now"] = [pr(1, "MERGED", git(a, "rev-parse", "HEAD"))]
+            lines = self.run_watch([lambda: None], gh=gh)
+        self.assertEqual(lines, [])  # 重新計時，還在上限內
+        held = json.loads(iss.HELD_FILE.read_text())
+        self.assertGreater(held[key], 0)
+        self.assertNotIn(other, held)  # b 在這個 repo 裡、這輪看得到、沒交付 -> 也拿掉
+
+    def test_watch_idle_check_crash_on_one_row_does_not_lose_earlier_delivery(self):
+        a = self.add_wt("a")
+        b = self.add_wt("b")
+        self.merged_result(a)
+        self.merged_result(b)
+        boom = lambda path: [] if path == str(a) else (_ for _ in ()).throw(AttributeError("x"))
+        with mock.patch.object(iss, "busy_reasons", side_effect=boom):
+            lines = self.run_watch([], gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertEqual(len(json.loads(iss.STATE_FILE.read_text())), 1)  # a 已記成報過
+        self.assertIn(f"{b}\t", next(iter(json.loads(iss.HELD_FILE.read_text()))))  # b 當成不閒置在等
+
     def test_watch_hold_max_is_fifteen_minutes(self):
         self.assertEqual(iss.HOLD_MAX, 15 * 60)
 

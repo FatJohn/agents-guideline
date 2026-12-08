@@ -9,7 +9,8 @@ result.md，再拿 git／gh 的事實對照，每個 worktree 輸出一行。它
 完成證據：要宣稱完成、要 merge，仍要看 PR、CI 與 verifier 的回報本身。
 
 對 repo 完全唯讀（`--watch` 另在 `~/.cache/issue-status-watch/` 記已報過與等待閒置中的交付，不寫 repo）：只跑 `git -C <path>`（rev-parse、status、worktree list、remote get-url；status 加
---no-optional-locks 不更新 index）、`gh -R <owner/repo> pr list`、可選的 `orca worktree list --json`；
+--no-optional-locks 不更新 index）、`gh -R <owner/repo> pr list`、可選的 `orca worktree list --json`，
+`--watch` 另經 worktree-clean-check.py 的 check_idle 跑 stall-check.py、lsof、ps；
 不寫 repo 內的檔、不改 git 狀態、不碰 `orca terminal` 系列。狀態欄不讀 TUI 或 process 狀態（TUI idle、process 結束都不對應
 任何狀態）；只有 `--watch` 在交付還沒報出去時，借 worktree-clean-check.py 的閒置判定決定什麼時候報（見 watch）。
 orca 不在或失敗就略過，只少了 linkedIssue 欄。
@@ -515,9 +516,9 @@ def load_held():
         return {}
 
 
-def save_held(held, announced):
-    """和 save_announced 一樣先重讀再合併（同機的別的監看也在寫），已報過的拿掉。寫不進只會讓計時在重掛時重來，不會重報。"""
-    done = announced | load_announced()
+def save_held(held, announced, dropped=frozenset()):
+    """和 save_announced 一樣先重讀再合併（同機的別的監看也在寫），已報過的與 dropped 拿掉。寫不進只會讓計時在重掛時重來，不會重報。"""
+    done = announced | load_announced() | dropped
     try:
         HELD_FILE.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=HELD_FILE.parent, suffix=".tmp")
@@ -550,12 +551,16 @@ def watch(repos, args):
             for b in sorted(set(bad) - bad_prev):
                 emit(f"error: {b} 不是 git repo 或讀不到 worktree 清單；它的 worktree 暫停追蹤")
             bad_prev = set(bad)
-            fresh, held_before = [], dict(held)
+            fresh, held_before, waiting = [], dict(held), set()
             for r in rows:
                 key = announce_key(r)
                 if not delivered(r) or key in announced:
                     continue
-                busy = busy_reasons(r["path"])
+                waiting.add(key)
+                try:  # 丟出去的話，這輪前面已印出的交付還沒記成報過，重掛會重報
+                    busy = busy_reasons(r["path"])
+                except Exception as e:
+                    busy = [f"閒置判定失敗：{type(e).__name__}: {e}"]
                 if busy and time.time() - held.setdefault(key, time.time()) < HOLD_MAX:
                     continue
                 held.pop(key, None)
@@ -566,8 +571,14 @@ def watch(repos, args):
                 announced |= {announce_key(r) for r in fresh}
                 if not save_announced(announced):
                     emit(f"error: 已報過的交付寫不進 {STATE_FILE}，重掛會再報一次同一筆")
+            # 這輪看得到的 worktree 上不再等待的條目要拿掉（交付後又開了 PR、HEAD 換了），否則下次交付會從舊的起點算、一來就逾時；
+            # 別的監看、這輪讀不到的 repo 的條目不動
+            mine = {r["path"] for r in rows}
+            dropped = {k for k in held if k.split("\t")[0] in mine and k not in waiting}
+            for k in dropped:
+                del held[k]
             if held != held_before:
-                save_held(held, announced)
+                save_held(held, announced, dropped)
             last_err = None
         except Exception as e:  # 單輪失敗不結束監看；同一個錯誤連續發生只印一次
             msg = f"error: 本輪讀取失敗：{type(e).__name__}: {e}"
