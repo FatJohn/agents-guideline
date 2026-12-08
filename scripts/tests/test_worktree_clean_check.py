@@ -959,6 +959,43 @@ class IgnoredDefault(Base):
                     top = self.wt / rel.split("/")[0]
                     shutil.rmtree(top) if top.is_dir() else top.unlink()
 
+    RECORDS = ".build/out/v5/records/0I/"
+    CLASSES = "build/firebase_auth/tmp/kotlin-classes/release/io/flutter/plugins/firebase/auth/"
+
+    def credential_verdicts(self, rels):
+        """每條路徑單獨跑一次，回 {路徑: 有沒有憑證那條 problem}；兩種忽略模式都跑。"""
+        out = {}
+        for ex in (self.FILES, self.DIRS):
+            self.mode(ex)
+            for rel in rels:
+                try:
+                    out[(ex, rel)] = any("憑證" in p for p in self.run_with(rel))
+                finally:
+                    top = self.wt / rel.split("/")[0]
+                    shutil.rmtree(top) if top.is_dir() else top.unlink()
+        return out
+
+    def test_compiled_artifacts_named_credential_pass(self):
+        """issue #115：SDK 型別名含 Credential 的 class／dex 與 Xcode 索引 record 不是憑證。"""
+        rels = (self.RECORDS + "ASCredentialIdentity.h-214US52E5C00I",
+                ".build/app/DerivedData/Index.noindex/DataStore/v5/records/0W/ASPasswordCredential.h-1NJR0FODHHQ0W",
+                self.CLASSES + "InternalAuthCredential$Companion.class",
+                "build/a/.transforms/30fc/transformed/io/x/InternalAuthCredential$Companion.dex")
+        verdicts = self.credential_verdicts(rels)
+        self.assertFalse(any(verdicts.values()), verdicts)
+
+    def test_credentials_in_compiled_artifact_dirs_still_blocked(self):
+        """放行看檔名形狀，不看所在目錄；其他憑證形狀與目錄段照比。"""
+        rels = tuple(d + n for d in (self.RECORDS, self.CLASSES)
+                     for n in ("credentials.json", ".env", "server.pem", "client_secret_1.json"))
+        rels += (self.CLASSES + "secrets.class", self.CLASSES + "Credential.class.bak", self.CLASSES + "Credential.class~",
+                 self.CLASSES + "credentials.ｃｌａｓｓ", self.CLASSES + "Credential.class ", self.CLASSES + "aws-credential",
+                 "build/lint-cache/androidx/credentials/Foo.class", self.RECORDS + "credentials.json-214US52E5C00I",
+                 "build/x/ASCredentialIdentity.h-214US52E5C00I", ".build/records/0i/ASCredentialIdentity.h-214US52E5C00I",
+                 self.RECORDS + "ASCredentialIdentity.h-214us52e5c00i", self.RECORDS + "id_rsa.h-214US52E5C00I")
+        verdicts = self.credential_verdicts(rels)
+        self.assertTrue(all(verdicts.values()), [k for k, v in verdicts.items() if not v])
+
     def test_disposable_secret_listed_exactly_passes(self):
         self.mode(self.DIRS)
         self.assertEqual(self.run_with("build/.env", ".env.test",
