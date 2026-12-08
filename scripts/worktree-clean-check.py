@@ -233,6 +233,10 @@ def parse_result(text):
     # Keep ignored 決定刪不刪：正規化後任何近似寫法（`Keep-ignored`、`KeepIgnored`、全形）在任何位置再出現一次就判不出，擋
     if len(KEEP_LOOSE_RE.findall(norm_name(text))) > 1:
         problems.append("result.md 的 Keep ignored 出現不只一次")
+    # 交叉檢查只讀第一段 Open questions：任何近似寫法（條列、粗體、標題、大小寫、沒有冒號）再出現一次就判不出，擋
+    oq_loose = re.compile(r"^\s*(?:[-*>#\d.]+\s*)?(?:\*\*)?open\s*questions\b", re.IGNORECASE)
+    if sum(1 for ln in all_lines if oq_loose.search(ln)) > 1:
+        problems.append("result.md 的 Open questions 出現不只一次")
     fields["Open questions"] = open_questions(all_lines[cut:])
     return fields, problems
 

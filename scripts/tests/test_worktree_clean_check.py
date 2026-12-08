@@ -666,6 +666,11 @@ class FixedFieldValues(unittest.TestCase):
                 problems = self.judge(self.doc(tail=f"Open questions: {oq}\nNotes: x\n"))
                 self.assertEqual(problems, ["Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」"])
         self.assertEqual(self.judge(self.doc(tail="Open questions:   無  \nNotes: Q1 已答\n")), [])
+        for dup in ("Open questions: Q1 push", "  Open questions: Q1", "- Open questions: Q1", "**Open questions:** Q1",
+                    "## Open questions\n- Q1 push", "open questions：Q1"):
+            with self.subTest(dup=dup):
+                self.assertIn("result.md 的 Open questions 出現不只一次",
+                              self.judge(self.doc(tail=f"Open questions: 無\nNotes: x\n{dup}\n")))
         self.assertEqual(len(self.judge(self.doc(pa="有", tail="Open questions: Q1 push（授權）\n"))), 1)
 
     def test_free_region_keeps_whole_text_guards(self):
