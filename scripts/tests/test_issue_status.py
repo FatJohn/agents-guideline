@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -558,6 +559,60 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, lines)
         self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | merged"), lines[0])
         self.assertIn("pr=#1 MERGED", lines[0])
+
+    def assert_clean_check_hint(self, line, repo, wt):
+        """delivered 行帶可直接執行的 worktree-clean-check.py 指令（絕對路徑、指向該 worktree），寫明 exit 0／1 各做什麼。"""
+        self.assertIn(" || next: ", line)
+        hint = line.split(" || next: ", 1)[1]
+        cmd, _, guide = hint.partition(" ；")
+        argv = shlex.split(cmd)
+        self.assertEqual(argv, ["python3", str(iss.CLEAN_CHECK), "--repo", str(repo), "--worktree", str(wt)])
+        self.assertTrue(Path(argv[1]).is_absolute() and Path(argv[1]).is_file(), argv[1])
+        self.assertTrue(Path(argv[3]).is_absolute() and Path(argv[5]).is_absolute(), argv)
+        self.assertNotIn("--user-authorized", line)
+        self.assertIn("exit 0 就照 worktree-session skill §3「直接清」收尾", guide)
+        self.assertIn("不必再問使用者，事後回報一行", guide)
+        self.assertIn("exit 1 才把腳本列的原因回報給使用者", guide)
+
+    def test_watch_delivered_line_carries_clean_check_command_for_that_worktree(self):
+        a = self.add_wt("a")
+        b = self.add_wt("b")
+        self.merged_result(a)
+        self.merged_result(b)
+        lines = self.run_watch([], gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertEqual(len(lines), 2, lines)
+        for ln in lines:
+            wt = a if ln.startswith(f"delivered: {self._rel('a')} ") else b
+            self.assert_clean_check_hint(ln, self.repo, wt)
+
+    def test_watch_clean_check_command_points_at_each_repo_with_nested_worktrees(self):
+        other = self.root / "other"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "main")
+        (other / "a.txt").write_text("a\n")
+        git(other, "add", "a.txt")
+        git(other, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
+        o = other / ".orca" / "workspaces" / "o"
+        git(other, "worktree", "add", "-q", "-b", "feat/o", str(o))
+        a = self.add_wt("a")
+        nested = a / ".worktrees" / "slice"
+        git(self.repo, "worktree", "add", "-q", "-b", "feat/slice", str(nested))
+        for wt in (o, nested):
+            self.merged_result(wt)
+        lines = self.run_watch([], gh=mock.Mock(return_value=[pr(1, "MERGED")]),
+                               extra=("--repo", str(other), "--include-nested"))
+        self.assertEqual(len(lines), 2, lines)
+        got = {ln.split(" || next: ", 1)[1].split(" --worktree ", 1)[1].split(" ", 1)[0]: ln for ln in lines}
+        self.assertEqual(set(got), {str(o), str(nested)})
+        self.assert_clean_check_hint(got[str(o)], other, o)
+        self.assert_clean_check_hint(got[str(nested)], self.repo, nested)
+
+    def test_one_shot_listing_has_no_clean_check_hint(self):
+        a = self.add_wt("a")
+        self.merged_result(a)
+        _, out, _ = self.run_main(gh=[pr(1, "MERGED")])
+        self.assertNotIn("next:", out)
+        self.assertNotIn("worktree-clean-check", out)
 
     def test_watch_sees_github_side_merge_after_ttl_without_local_change(self):
         a = self.add_wt("a")
