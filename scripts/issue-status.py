@@ -8,10 +8,11 @@
 result.md，再拿 git／gh 的事實對照，每個 worktree 輸出一行。它只是彙整 result.md 與 git／gh 事實，不是
 完成證據：要宣稱完成、要 merge，仍要看 PR、CI 與 verifier 的回報本身。
 
-對 repo 完全唯讀（`--watch` 另在 `~/.cache/issue-status-watch/announced.json` 記已報過交付的 worktree，不寫 repo）：只跑 `git -C <path>`（rev-parse、status、worktree list、remote get-url；status 加
+對 repo 完全唯讀（`--watch` 另在 `~/.cache/issue-status-watch/` 記已報過與等待閒置中的交付，不寫 repo）：只跑 `git -C <path>`（rev-parse、status、worktree list、remote get-url；status 加
 --no-optional-locks 不更新 index）、`gh -R <owner/repo> pr list`、可選的 `orca worktree list --json`；
-不寫 repo 內的檔、不改 git 狀態、不碰 `orca terminal` 系列、不讀 TUI 或 process 狀態（TUI idle、process 結束都不對應
-任何狀態）。orca 不在或失敗就略過，只少了 linkedIssue 欄。
+不寫 repo 內的檔、不改 git 狀態、不碰 `orca terminal` 系列。狀態欄不讀 TUI 或 process 狀態（TUI idle、process 結束都不對應
+任何狀態）；只有 `--watch` 在交付還沒報出去時，借 worktree-clean-check.py 的閒置判定決定什麼時候報（見 watch）。
+orca 不在或失敗就略過，只少了 linkedIssue 欄。
 
 worktree 列舉用 `git -C <repo> worktree list --porcelain`，涵蓋 Orca 建的 `<repo>/.orca/workspaces/...`
 與 `claude -w` 建的，排除第一筆（main worktree）。預設也略過巢狀切片 worktree：路徑落在另一個 linked
@@ -45,6 +46,7 @@ exit code：成功 0；--repo 不是 git repo 時 2。
 會被判 unknown，請 issue session 依模板補成單一 SHA 或 uncommitted。
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -459,6 +461,17 @@ def next_step(row):
             "不必再問使用者，事後回報一行；exit 1 才把腳本列的原因回報給使用者")
 
 
+HOLD_MAX = 15 * 60  # 交付等 worktree 閒置最多等這麼久，逾時照報一次；2026-12 量到 session 收尾與背景 gh watch 約 1～15 分鐘內結束
+
+
+def busy_reasons(path):
+    """worktree-clean-check.py 第 3 條（閒置）擋下的原因；空清單＝閒置。判定本身不在這裡改，只借用。"""
+    spec = importlib.util.spec_from_file_location("worktree_clean_check", CLEAN_CHECK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.check_idle(os.path.realpath(path))
+
+
 def announce_key(row):
     """帶 HEAD：同一路徑重建成別的 issue、或同一 worktree 的後續 PR 交付時要能再報一次。
     不用 PR 編號，gh 一次查不到會讓同一個交付換 key 而重報。"""
@@ -489,10 +502,39 @@ def save_announced(announced):
     return True
 
 
+HELD_FILE = STATE_FILE.with_name("held.json")
+
+
+def load_held():
+    """{announce_key: 開始等閒置的 epoch 秒}。要跨重掛保存：--exit-on-event 每次事件都重掛，計時從頭算的話上限會一直延後。"""
+    try:
+        data = json.loads(HELD_FILE.read_text(encoding="utf-8"))
+        return {k: float(v) for k, v in data.items()
+                if isinstance(k, str) and isinstance(v, (int, float)) and os.path.isdir(k.split("\t")[0])}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def save_held(held, announced):
+    """和 save_announced 一樣先重讀再合併（同機的別的監看也在寫），已報過的拿掉。寫不進只會讓計時在重掛時重來，不會重報。"""
+    done = announced | load_announced()
+    try:
+        HELD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=HELD_FILE.parent, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in {**load_held(), **held}.items() if k not in done}, f)
+        os.replace(tmp, HELD_FILE)
+    except OSError:
+        pass
+
+
 def watch(repos, args):
     """每 args.watch 秒重跑一次，只在某個 worktree 交付（見 delivered）時印一行，每個 worktree 只報一次。
     給 Claude Code 的 Monitor 或背景 Bash 用：每行 stdout（背景 Bash 是每次結束）都會叫醒盤點 session 一輪，所以它不必處理的變化
-    （等使用者、unknown、新增、移除、基線）都不印。args.exit_on_event 時印過任何一行的那一輪結束後就 return
+    （等使用者、unknown、新增、移除、基線）都不印。
+    交付了但 worktree 還不閒置（busy_reasons 非空：issue session 還在收尾、背景 gh watch 還在跑）時先不報，每輪重看，閒置了才報；
+    等滿 HOLD_MAX 仍不閒置（dev server 這類不會自己結束的 process）就照報並附原因。所以每筆交付最多叫醒盤點 session 一次。
+    args.exit_on_event 時印過任何一行的那一輪結束後就 return
     （只有 delivered 回 0，有 error 行回 1，讓完成通知的 exit code 就分得出監看失敗），否則不會自己結束。"""
     emitted = []
 
@@ -501,19 +543,31 @@ def watch(repos, args):
         print(f"[{datetime.now().strftime('%H:%M')}] {line}", flush=True)
 
     pr_cache, announced, bad_prev, last_err = {}, load_announced(), set(), None
+    held = load_held()
     while True:
         try:
             rows, _, bad, _ = collect(repos, args, pr_cache)
             for b in sorted(set(bad) - bad_prev):
                 emit(f"error: {b} 不是 git repo 或讀不到 worktree 清單；它的 worktree 暫停追蹤")
             bad_prev = set(bad)
-            fresh = [r for r in rows if delivered(r) and announce_key(r) not in announced]
-            for r in fresh:
-                emit("delivered: " + render_text([r]) + " || " + next_step(r))
+            fresh, held_before = [], dict(held)
+            for r in rows:
+                key = announce_key(r)
+                if not delivered(r) or key in announced:
+                    continue
+                busy = busy_reasons(r["path"])
+                if busy and time.time() - held.setdefault(key, time.time()) < HOLD_MAX:
+                    continue
+                held.pop(key, None)
+                note = f" || 等閒置逾時（{HOLD_MAX // 60} 分）：{'；'.join(busy[:3])}" if busy else ""
+                fresh.append(r)
+                emit("delivered: " + render_text([r]) + note + " || " + next_step(r))
             if fresh:
                 announced |= {announce_key(r) for r in fresh}
                 if not save_announced(announced):
                     emit(f"error: 已報過的交付寫不進 {STATE_FILE}，重掛會再報一次同一筆")
+            if held != held_before:
+                save_held(held, announced)
             last_err = None
         except Exception as e:  # 單輪失敗不結束監看；同一個錯誤連續發生只印一次
             msg = f"error: 本輪讀取失敗：{type(e).__name__}: {e}"
@@ -536,6 +590,7 @@ def main(argv=None):
                     help="跳過 PR 查詢；此時 ready for authorization／merged 一律 unknown「未查 PR」")
     ap.add_argument("--watch", type=int, metavar="SECONDS",
                     help="持續監看：只在某個 worktree 交付時印一行 delivered（沒有 OPEN 的 PR，且 result.md 自報 done 或 merged，或 PR 已 MERGED 且 head 等於 HEAD），"
+                         "worktree 還不閒置（worktree-clean-check.py 的閒置判定）時等它閒置才印，等滿 15 分照印並附原因，每筆交付最多印一次；"
                          "行尾帶該 worktree 的 worktree-clean-check.py 指令與 exit 0／1 各做什麼；"
                          "每個 worktree 只報一次，重掛也不重報（紀錄在 ~/.cache/issue-status-watch/announced.json）；等使用者、unknown、"
                          "新增、移除都不印；不帶 --exit-on-event 時不會自己結束（給 Claude Code 的 Monitor 當事件來源）。"

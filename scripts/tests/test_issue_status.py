@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ spec = importlib.util.spec_from_file_location("issue_status", SCRIPT)
 iss = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(iss)
 REAL_ORCA_INFO = iss.orca_info
+REAL_BUSY_REASONS = iss.busy_reasons
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -71,6 +73,12 @@ class IssueStatusTests(unittest.TestCase):
         state = mock.patch.object(iss, "STATE_FILE", self.root / "watch-state" / "announced.json")
         state.start()
         self.addCleanup(state.stop)
+        held = mock.patch.object(iss, "HELD_FILE", self.root / "watch-state" / "held.json")
+        held.start()
+        self.addCleanup(held.stop)
+        idle = mock.patch.object(iss, "busy_reasons", return_value=[])  # 預設閒置；閒置判定本身另有測試
+        idle.start()
+        self.addCleanup(idle.stop)
         self.repo = self.root / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
@@ -798,6 +806,89 @@ class IssueStatusTests(unittest.TestCase):
         self.assertTrue(all(ln.startswith("delivered: ") for ln in lines), lines)
         self.assertEqual(left, 1)  # 印完那一輪就結束，不再 sleep
         self.assertEqual(len(json.loads(iss.STATE_FILE.read_text())), 2)  # 結束前已記成報過，重掛不重報
+
+    # --- 交付等 worktree 閒置才報（#113）---
+    def test_watch_holds_delivery_while_busy_and_reports_once_when_idle(self):
+        a = self.add_wt("a")
+        self.merged_result(a)
+        busy = mock.Mock(side_effect=[["claude session 1 狀態是 working"], ["worktree 內有還在跑的 process：2 gh"], [], [], []])
+        with mock.patch.object(iss, "busy_reasons", busy):
+            lines = self.run_watch([lambda: None] * 4, gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | merged"), lines[0])
+        self.assertNotIn("等閒置逾時", lines[0])
+        self.assertEqual(busy.call_count, 3)  # 報過之後不再查閒置
+
+    def test_exit_on_event_keeps_waiting_while_delivered_worktree_is_busy(self):
+        a = self.add_wt("a")
+        self.merged_result(a)
+        busy = mock.Mock(side_effect=[["claude session 1 狀態是 quiet"], ["claude session 1 狀態是 quiet"], []])
+        with mock.patch.object(iss, "busy_reasons", busy):
+            lines, left = self.run_exit_on_event([lambda: None, lambda: None, lambda: None],
+                                                 gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertEqual(left, 1)
+
+    def test_watch_busy_forever_wakes_once_after_hold_max_even_across_rearms(self):
+        a = self.add_wt("a")
+        self.merged_result(a)
+        gh = mock.Mock(return_value=[pr(1, "MERGED")])
+        forever = mock.Mock(return_value=["worktree 內有還在跑的 process：3 node"])
+        with mock.patch.object(iss, "busy_reasons", forever):
+            self.assertEqual(self.run_watch([lambda: None] * 3, gh=gh), [])  # 上限內不叫醒
+            self.assertEqual(self.run_watch([lambda: None], gh=gh), [])  # 重掛後也還在等
+            key = f"{a}\t{git(a, 'rev-parse', 'HEAD')}"
+            started = json.loads(iss.HELD_FILE.read_text())[key]
+            iss.HELD_FILE.write_text(json.dumps({key: started - iss.HOLD_MAX}))  # 開始等的時間跨重掛保存：撥回 HOLD_MAX
+            lines = self.run_watch([lambda: None] * 3, gh=gh)
+            again = self.run_watch([lambda: None] * 3, gh=gh)
+        self.assertEqual(len(lines), 1, lines)  # 同一筆交付最多叫醒一次
+        self.assertIn("等閒置逾時（15 分）：worktree 內有還在跑的 process：3 node", lines[0])
+        self.assertIn(" || next: ", lines[0])
+        self.assertEqual(again, [])
+        self.assertEqual(json.loads(iss.HELD_FILE.read_text()), {})  # 報出去就不再等
+
+    def test_watch_hold_max_is_fifteen_minutes(self):
+        self.assertEqual(iss.HOLD_MAX, 15 * 60)
+
+    def test_watch_cleaned_worktree_and_reported_delivery_do_not_report_again(self):
+        a = self.add_wt("a")
+        b = self.add_wt("b")
+        self.merged_result(a)
+        self.merged_result(b)
+        gh = mock.Mock(return_value=[pr(1, "MERGED")])
+        busy_b = lambda path: ["worktree 內有還在跑的 process：4 gh"] if path == str(b) else []
+        with mock.patch.object(iss, "busy_reasons", side_effect=busy_b):
+            self.assertEqual(len(self.run_watch([], gh=gh)), 1)  # a 報出、b 在等
+        git(self.repo, "worktree", "remove", "--force", str(b))  # b 被清掉（例如使用者手動清）
+        self.assertEqual(iss.load_held(), {})
+        self.assertEqual(self.run_watch([lambda: None], gh=gh), [])  # a 已報過、b 已不在
+
+    def test_held_file_survives_corrupt_content(self):
+        iss.HELD_FILE.parent.mkdir(parents=True)
+        for junk in ("not json", "[1, 2]", '{"x": "y"}', "null"):
+            iss.HELD_FILE.write_text(junk)
+            self.assertEqual(iss.load_held(), {}, junk)
+
+    @unittest.skipUnless(shutil.which("lsof") and shutil.which("ps"), "需要 lsof 與 ps")
+    def test_watch_real_process_in_worktree_holds_until_it_exits(self):
+        """重現：交付時 worktree 裡還有 process（例如 issue session 背景的 gh run watch），結束後下一輪才報。用真的閒置判定。"""
+        a = self.add_wt("a")
+        self.merged_result(a)
+        proc = subprocess.Popen(["sleep", "300"], cwd=a)
+        self.addCleanup(proc.kill)
+        real = mock.patch.object(iss, "busy_reasons", REAL_BUSY_REASONS)
+        real.start()
+        self.addCleanup(real.stop)
+
+        def finish():
+            proc.kill()
+            proc.wait()
+        lines, left = self.run_exit_on_event([lambda: None, finish, lambda: None],
+                                             gh=mock.Mock(return_value=[pr(1, "MERGED")]))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertNotIn("等閒置逾時", lines[0])
+        self.assertEqual(left, 1)  # sleep 還在的兩輪不報，結束後那一輪報
 
     def test_exit_on_event_exits_on_error_line(self):
         a = self.add_wt("a")
