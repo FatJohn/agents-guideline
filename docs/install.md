@@ -173,9 +173,9 @@ claude -p --disallowedTools=Bash "Use the Edit tool yourself to change 'name: x'
 - `jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1：工具照跑、不提醒，transcript 看得到 `clickup-doc-nudge: INACTIVE`／`did not run`。
 - 工具名是 claude.ai 連接器的 ClickUp（`mcp__claude_ai_ClickUp__`）；改用自架 ClickUp MCP server 時名稱不同，matcher 與腳本的 `case` 都要改。端到端實測見 `docs/harness-facts.md`「PreToolUse hook 對 MCP 工具注入提醒」。Windows 未驗證。
 
-### 選配：result.md 的 Status 同步 Orca 看板
+### 選配：交付檔的 Status 同步 Orca 看板
 
-`hooks/orca-board-sync.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PostToolUse` hook：Write、Edit、MultiEdit 寫到某個 worktree 的 `.worktrees/result.md`，或 Bash 跑完時所在 worktree 有這份檔，就讀它的 `Status`，和上次處理過的值不同才跑 `orca worktree set --worktree path:<worktree> --workspace-status <欄位>`；對照表見 `<REPO>/global/shared/skills/worktree-session/references/cli.md`「query status／collect」，表外的值不動看板。issue session 不必再自己跑這行指令。處理過的值記在 `${TMPDIR:-/tmp}/orca-board-sync/`（可用 `ORCA_BOARD_SYNC_STATE` 改）；orca 失敗也記下，不會每個工具呼叫都重試，下一次 `Status` 改變才再試。沒裝 `orca` 或 `jq`、不是 Orca 建的 worktree、orca 失敗時都 exit 0 不輸出，session 照常。
+`hooks/orca-board-sync.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PostToolUse` hook：Write、Edit、MultiEdit 寫到某個 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），或 Bash 跑完時所在 worktree 有這份檔，就讀它的 `Status`（兩份都在當 `unknown`），和上次處理過的值不同才跑 `orca worktree set --worktree path:<worktree> --workspace-status <欄位>`；對照表見 `<REPO>/global/shared/skills/worktree-session/references/cli.md`「query status／collect」，表外的值不動看板。issue session 不必再自己跑這行指令。處理過的值記在 `${TMPDIR:-/tmp}/orca-board-sync/`（可用 `ORCA_BOARD_SYNC_STATE` 改）；orca 失敗也記下，不會每個工具呼叫都重試，下一次 `Status` 改變才再試。沒裝 `orca` 或 `jq`、不是 Orca 建的 worktree、orca 失敗時都 exit 0 不輸出，session 照常。
 
 **追加**到 `hooks.PostToolUse` 陣列（片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
 
@@ -189,7 +189,7 @@ claude -p --disallowedTools=Bash "Use the Edit tool yourself to change 'name: x'
 ```
 
 - 裝完驗證（離線、需要 `jq` 與 `git`，用假的 `orca`）：`bash tests/test-orca-board-sync.sh ~/.claude/hooks/orca-board-sync.sh`。端到端（2026-12-01，Orca 1.4.283）：用 `claude -p --settings <只含這段的檔>` 在 Orca 夾具 worktree 依序以 Write、Edit、Bash 重導向改 `Status`，`orca worktree ps --json` 每 0.5 秒讀一次，三次都在 1 秒內變成對應欄位，子 session 沒有跑任何 orca 指令。
-- Bash 只看 hook 收到的 `cwd` 所在的 worktree；在一個 worktree 裡用 shell 寫另一個 worktree 的 `result.md` 不會同步，用 Write／Edit 寫則會。
+- Bash 只看 hook 收到的 `cwd` 所在的 worktree；在一個 worktree 裡用 shell 寫另一個 worktree 的交付檔不會同步，用 Write／Edit 寫則會。
 - Codex 沒有對應的 hook，Codex 起的 issue session 看板欄位不會跟著動。Windows 未驗證。
 
 ### 選配：自動放行專案根目錄（預設 `$HOME/Projects/`）底下的 `git -C` 清理、push 與常用指令

@@ -45,7 +45,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`，或 `claude -w` 啟動，卻缺 `--model` 或 `--effort` 時擋下，訊息指回 worktree-session `references/cli.md`（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
 | `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句交接提醒（寫交接卡、開新 session），每跨一個 100K 級距一次；subagent 不提醒（選配） |
-| `global/claude/hooks/orca-board-sync.sh` | PostToolUse hook，Write／Edit／Bash 之後讀所在 worktree 的 `.worktrees/result.md`，`Status` 變了就把 Orca 看板欄位設成對應值；沒裝 Orca 或不是 Orca 的 worktree 時靜默（選配） |
+| `global/claude/hooks/orca-board-sync.sh` | PostToolUse hook，Write／Edit／Bash 之後讀所在 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），`Status` 變了就把 Orca 看板欄位設成對應值；沒裝 Orca 或不是 Orca 的 worktree 時靜默（選配） |
 | `global/claude/hooks/clickup-doc-nudge.sh` | PreToolUse hook，主對話呼叫 ClickUp 讀頁／寫頁工具時注入一句省 context 的做法（不重讀、不整頁讀回、只新增時用 append 不重送整頁），不擋呼叫；subagent 不提醒（選配） |
 | `global/claude/config/ripgreprc` | 讓 Bash 的 `rg` 預設 `--hidden` 並排除 `.git`（選配） |
 | `global/claude/settings.snippets.json` | 要手動併入 `~/.claude/settings.json` 的 hook 與 `env` 片段，不整檔覆蓋 |
@@ -110,7 +110,8 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/issue-status.py` | 一次列出一或多個 repo 每個 issue worktree 的狀態；`--watch` 持續監看、某個 worktree 交付時才印一行（盤點 session 用，對 repo 唯讀） |
 | `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」） |
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |
-| `scripts/tests/` | `issue-status.py`、`stall-check.py`、`worktree-clean-check.py` 的單元測試 |
+| `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析 |
+| `scripts/tests/` | `issue-status.py`、`stall-check.py`、`worktree-clean-check.py`、`result-check.py` 的單元測試 |
 | `tests/test_*.py` | sync 腳本、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`ripgreprc`），也由 `tests/test_shell_guards.py` 包進 pytest |
 

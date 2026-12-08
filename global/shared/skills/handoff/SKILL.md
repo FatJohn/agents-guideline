@@ -90,7 +90,7 @@ session → 未來的 session 或另一個 agent，兩平台同一格式：
 
 ## 5. 決策題分流
 
-寫給使用者看的回報（回合結束的回覆、§4 交接卡的「風險／待確認」、issue session `result.md` 的 `Open questions`、`Pending authorization`／`Blocker`）裡，每個待決選擇先分成「直接做」或「要問」，再照下面的版面寫。§2 回報卡是給 controller 的，不適用本節。已在本 session 授權的動作照授權執行，不算待決選擇。
+寫給使用者看的回報（回合結束的回覆、§4 交接卡的「風險／待確認」、issue session 交付檔 `result.json` 的 `Open questions`、`Pending authorization`／`Blocker`）裡，每個待決選擇先分成「直接做」或「要問」，再照下面的版面寫。§2 回報卡是給 controller 的，不適用本節。已在本 session 授權的動作照授權執行，不算待決選擇。
 
 **直接做**：下列五條同時成立。任一條不成立，或判不出某條成不成立，就是「要問」：
 
@@ -112,9 +112,9 @@ Q<n>. <要決定什麼，一句>
 不回答時：<agent 會怎麼做：繼續哪些、哪部分停著、哪個動作不做>
 ```
 
-題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（push、開 PR、merge、留言、刪除）也是一題，建議與不回答時照寫；例外：PR 的 merge 題目照寫在回覆，`result.md` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
+題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（push、開 PR、merge、留言、刪除）也是一題，建議與不回答時照寫；例外：PR 的 merge 題目照寫在回覆，`result.json` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
 
-**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.md` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`Open questions: Q1 push branch＋開 PR（授權）；Q3 是否順手修 parse_date 的時區問題`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下；已答的題與答案寫進 `Notes`。
+**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 push branch＋開 PR（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
 
 **正反例**：
 
