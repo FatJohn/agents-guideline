@@ -118,7 +118,7 @@ write_status done; n=$(calls); hook Write "$R"
 quiet && [ "$(calls)" = $((n+1)) ] && [ "$(last)" = "worktree set --worktree path:$wt --workspace-status in-review --unread --json" ]
 check "result.json and result.md both present: unknown -> in-review" "$?"
 rm -f "$R"
-for bad in '{"Status": "working"' '["working"]' '{"Status": 1}' '{"Status": ["done"]}'; do
+for bad in '{"Status": "working"' '["working"]' '{"Status": 1}' '{"Status": ["done"]}' '{"Status": "Done"}' '{"Status": "done\nx"}'; do
   printf '%s' "$bad" > "$J"; n=$(calls); hook Write "$J"
   quiet && [ "$(calls)" = "$n" ]; check "result.json '$bad': untouched, silent" "$?"
 done

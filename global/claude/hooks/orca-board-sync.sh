@@ -39,7 +39,7 @@ state="$state_dir/$key"
 if [ -f "$json" ] && [ -f "$md" ]; then
   status=unknown
 elif [ -f "$json" ]; then
-  status=$(jq -r 'if type == "object" and (.Status | type) == "string" then .Status else empty end' "$json" 2>/dev/null | head -n 1 | tr '[:upper:]' '[:lower:]')
+  status=$(jq -r 'if type == "object" and (.Status | type) == "string" and (.Status | test("\n") | not) then .Status else empty end' "$json" 2>/dev/null | head -n 1)  # 逐字比對，與清理檢查相同
 elif [ -f "$md" ]; then
   status=$(sed -n 's/^Status:[[:space:]]*//p' "$md" 2>/dev/null | head -n 1 | sed 's/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
 else

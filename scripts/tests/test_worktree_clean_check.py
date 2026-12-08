@@ -769,6 +769,8 @@ class ResultJsonParse(unittest.TestCase):
             (as_json({**VALID_JSON, "Dirty": 0}), "Dirty 要是字串"),
             (as_json({**VALID_JSON, "Disposable secrets": [".env"]}), "Disposable secrets 要是字串"),
             (as_json({**VALID_JSON, "Notes": {"a": 1}}), "Notes 要是字串"),
+            (as_json(VALID_JSON)[:-1] + b', "Notes": "\\ud800"}', "含無效的 Unicode"),
+            (b'{"\\udfff": "x"}', "含無效的 Unicode"),
         ]
         for key in wcc.JSON_REQUIRED:
             cases.append((as_json({k: v for k, v in VALID_JSON.items() if k != key}), f"缺必要欄位：['{key}']"))
@@ -790,6 +792,14 @@ class ResultJsonParse(unittest.TestCase):
                     problems = self.judge(as_json({**VALID_JSON, key: value}))
                     self.assertEqual(len(problems), 1, problems)
                     self.assertIn(f"{key} 格式不對：只能填「無」或「有」", problems[0])
+
+    def test_blank_or_unknown_issue_blocked(self):
+        """值不去空白，但 Issue 只有空白、不可見字元或前面帶空白的 unknown 一樣擋（result.md 同一個值也擋）。"""
+        for value in ("", " ", "\u3000", " unknown: no tracker", "\u200bunknown", "Unknown（沒有票）"):
+            with self.subTest(value=value):
+                fields, problems = wcc.parse_result_json(as_json({**VALID_JSON, "Issue": value}))
+                self.assertIn("result.md 的 Issue 欄是空的或 unknown", wcc.self_report_problems(fields))
+                self.assertIn("Issue 是空的或 unknown：填 tracker 連結或編號", wcc.value_problems(fields))
 
     def test_exact_values_no_trimming(self):
         """值逐字比對：不去空白、不去不可見字元（result.md 會去，但再由字元白名單擋）。"""
@@ -893,7 +903,7 @@ class ResultJson(Base):
         self.write(self.m, Status="done")
         self.write_json()
         self.assertEqual(self.check(self.m), ["result.json 與 result.md 同時存在，判不出哪份是這一輪的自報：只留一份（新寫的用 result.json，刪掉 result.md）"])
-        self.assertEqual(self.check(self.m, authorized=True), [])
+        self.assertEqual(self.check(self.m, authorized=True), ["result.json 與 result.md 同時存在，判不出哪份是這一輪的自報：只留一份（新寫的用 result.json，刪掉 result.md）"])
         (self.wt / "prod.env").write_text("K=1\n")
         self.write_json(**{"Disposable secrets": "prod.env"})
         self.assertTrue(any("憑證形狀" in p for p in self.check(self.m, authorized=True)))
@@ -915,6 +925,24 @@ class ResultJson(Base):
         old = 900000000  # 1998：比 setUp 的 commit（2000）早
         os.utime(self.wt / ".worktrees" / "result.json", (old, old))
         self.assertIn("result.json 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog", self.check(self.m))
+
+    def test_authorized_broken_file_next_to_other_still_blocks(self):
+        """--user-authorized：斷掉的 symlink 或目錄型態的交付檔，旁邊再放一份也照擋（code-review：舊版擋兩條）。"""
+        d = self.wt / ".worktrees"
+        for shape in ("symlink", "dir", "garbage"):
+            with self.subTest(shape):
+                shutil.rmtree(d, ignore_errors=True)
+                d.mkdir()
+                (d / "result.md").symlink_to(self.root / "nope")
+                if shape == "symlink":
+                    (d / "result.json").symlink_to(self.root / "nope2")
+                elif shape == "dir":
+                    (d / "result.json").mkdir()
+                else:
+                    (d / "result.json").write_text("{}")
+                problems = self.check(self.m, authorized=True)
+                self.assertTrue(any("同時存在" in p for p in problems), problems)
+                self.assertTrue(any("result.md 不是一般檔" in p for p in problems), problems)
 
     def test_json_not_a_regular_file(self):
         (self.wt / ".worktrees").mkdir()
@@ -969,6 +997,19 @@ class ResultCheckScript(Base):
                 rc, out = self.run_check()
                 self.assertEqual(rc, 1, out)
                 self.assertIn(want, out)
+
+    def test_parse_failure_prints_only_parse_reasons(self):
+        for raw in ("{", '{"Issue": "1", "Issue": "1"}', "[]"):
+            with self.subTest(raw):
+                self.write_json(raw=raw)
+                rc, out = self.run_check()
+                self.assertEqual(rc, 1)
+                self.assertNotIn("Issue 是空的", out)
+                self.assertEqual(sum(1 for ln in out.splitlines() if ln.startswith("- ")), 1, out)
+
+    def test_old_merged_status_accepted(self):
+        self.write_json(Status="merged")
+        self.assertEqual(self.run_check()[0], 0)
 
     def test_missing_and_both_files(self):
         rc, out = self.run_check()

@@ -21,6 +21,7 @@ result.md（issue #104）：每條 branch（現在這條，加上這個 worktree
 PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base 上，或沒有這種 PR、tip 是 origin 預設 branch 的祖先。
 
 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）：使用者當次對這個 worktree 說做完或授權清時才帶。
+result.json 與 result.md 同時存在、或交付檔不是一般檔時這個模式照擋。
 不看 result.md 的自報欄位、`Keep ignored`、字元白名單與 HTML entity，沒有 result.md 也可以；PR read-back、交付內容
 在 base、工作區乾淨、閒置、憑證形狀、巢狀 repo 照擋。result.md 只剩 `Disposable secrets` 會被採用（條件見 evaluate）。
 
@@ -195,6 +196,13 @@ def parse_result_json(raw):
     if not isinstance(data, dict):
         return {}, ["result.json 最外層要是一個物件（{…}）"]
     problems = []
+    for key, value in data.items():
+        try:
+            key.encode("utf-8")
+            if isinstance(value, str):
+                value.encode("utf-8")
+        except UnicodeEncodeError:  # 孤立 surrogate（`"\ud800"`）：json.loads 照收，印出時會讓 issue-status.py 崩潰
+            return {}, [f"result.json 的 {key!r} 含無效的 Unicode（孤立的 \\ud800–\\udfff 跳脫）"]
     unknown = [k for k in data if k not in JSON_REQUIRED + JSON_OPTIONAL]
     if unknown:
         problems.append(f"result.json 有模板外的 key：{unknown}；可用的 key 見 worktree-session SKILL §2")
@@ -224,13 +232,19 @@ def read_result(wt):
     return path, fields, problems
 
 
+def blank_issue(value):
+    """Issue 是空的或 unknown（去掉不可見字元與空白後判）：result.json 的值不去空白，`" "`、`" unknown"` 也要擋。"""
+    value = INVISIBLE_RE.sub("", value or "").strip()
+    return not value or value.lower().startswith("unknown")
+
+
 def value_problems(fields, wt=None):
     """給 issue session 寫完自查（result-check.py）：不管做完沒，值寫得對不對。Status 是不是 done 不在這裡判。"""
     problems = []
-    if not fields.get("Issue") or fields["Issue"].lower().startswith("unknown"):
+    if blank_issue(fields.get("Issue")):
         problems.append("Issue 是空的或 unknown：填 tracker 連結或編號")
     status = fields.get("Status")
-    if status is not None and status not in STATUSES:
+    if status is not None and status not in STATUSES + ("merged",):  # merged 是舊寫法，清理檢查照認
         problems.append(f"Status 只能填 {' | '.join(STATUSES)}，實際 {status!r}")
     if wt is not None and fields.get("Worktree") is not None and fields["Worktree"] != wt:
         problems.append(f"Worktree 要是這個 worktree 的絕對路徑 {wt}，實際 {fields['Worktree']!r}")
@@ -382,7 +396,7 @@ def query_prs(repo, branch):
 def self_report_problems(fields, name="result.md"):
     """第 2 條裡 issue session 自報、算不出來的欄位。name 是採用的交付檔檔名，只用在訊息。"""
     problems = []
-    if not fields.get("Issue") or fields["Issue"].lower().startswith("unknown"):  # §2 規定填不出來時寫「unknown＋原因」
+    if blank_issue(fields.get("Issue")):  # §2 規定填不出來時寫「unknown＋原因」
         problems.append(f"{name} 的 Issue 欄是空的或 unknown")
     if fields.get("Status") not in DONE_STATUSES:
         problems.append(f"Status 是 {fields.get('Status')!r}，不是 done")
@@ -938,11 +952,10 @@ def evaluate(repo, wt, fetch=True, authorized=False):
         # 沒有任何寫法問題）、且 Worktree 欄就是這個 worktree 時採用：被丟掉的寫法問題因此影響不到它。
         if fields is not None and (problems or fields.get("Worktree") != wt):
             fields.pop("Disposable secrets", None)
-        both = problems if fields is None else []
-        problems = []
-        broken = [n for n in RESULT_NAMES if os.path.lexists(Path(wt, ".worktrees", n)) and not Path(wt, ".worktrees", n).is_file()]
-        if fields is None and not both and broken:
-            problems.append(f".worktrees/{broken[0]} 不是一般檔（目錄或斷掉的 symlink）")
+        both = problems if fields is None else []  # 兩份同時存在：這個模式也擋（舊版把第二份當成 .worktrees/ 的多餘檔擋下）
+        problems = list(both)
+        problems += [f".worktrees/{n} 不是一般檔（目錄或斷掉的 symlink）" for n in RESULT_NAMES
+                     if os.path.lexists(Path(wt, ".worktrees", n)) and not Path(wt, ".worktrees", n).is_file()]
     elif problems and fields is None:  # 兩份同時存在
         return problems, {}
     elif fields is None:
