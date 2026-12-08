@@ -1,0 +1,565 @@
+{
+ "frozen_at": "29f94ab",
+ "note": "改動前用舊程式跑出的判定；clean_check_problems 是 parse_result＋self_report_problems 的原因清單",
+ "fixtures": [
+  {
+   "name": "both_none",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n",
+   "clean_check_problems": [],
+   "blocked": false,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "both_none_trailing_space",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無  \nBlocker: 無 \n",
+   "clean_check_problems": [],
+   "blocked": false,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "real_pa_paren_merge_wait",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無（merge 等使用者在本分頁授權）\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無（merge 等使用者在本分頁授權）",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "real_pa_paren_staging",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無（TICKET-1 標 staging 未授權，沒動）\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無（TICKET-1 標 staging 未授權，沒動）",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "real_pa_paren_release_scope",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無（發版／CDN deploy 不在本票範圍）\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無（發版／CDN deploy 不在本票範圍）",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "real_pa_paren_release_auth",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無（發版與 CDN 部署另需授權）\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無（發版與 CDN 部署另需授權）",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "real_bl_paren_q4_new_ticket",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（Q4 路徑條件執行另開 TICKET-2 https://example.com/t/x，已連結）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（Q4 路徑條件執行另開 TICKET-2 https://example.com/t/x，已連結）"
+   }
+  },
+  {
+   "name": "real_bl_paren_q1_path",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（Q1 ripgrep 改在 /Users/u/Projects/acme/widgets/\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（Q1 ripgrep 改在 /Users/u/Projects/acme/widgets/"
+   }
+  },
+  {
+   "name": "real_bl_paren_q1_answered",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（Q1 使用者 2026-12-06 答「照建議」：維持只比 scheme）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（Q1 使用者 2026-12-06 答「照建議」：維持只比 scheme）"
+   }
+  },
+  {
+   "name": "real_bl_paren_q1_decided",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（Q1 使用者 2026-12-04 決定：前端不擋，已作答判斷由後端另開票處理）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（Q1 使用者 2026-12-04 決定：前端不擋，已作答判斷由後端另開票處理）"
+   }
+  },
+  {
+   "name": "real_bl_paren_multi",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（Q1 另開 #56；Q2 真跑兩次 US$0.2160＋US$0.2460；Q3 已留言 issuecomment-1）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（Q1 另開 #56；Q2 真跑兩次 US$0.2160＋US$0.2460；Q3 已留言 issuecomment-1）"
+   }
+  },
+  {
+   "name": "real_bl_paren_secret",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（production secret 尚未建，維護者自建）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（production secret 尚未建，維護者自建）"
+   }
+  },
+  {
+   "name": "real_bl_paren_screenshot",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無（截圖已依使用者指示附到 TICKET-3，PR 內文改指向該票）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無（截圖已依使用者指示附到 TICKET-3，PR 內文改指向該票）"
+   }
+  },
+  {
+   "name": "real_bl_wait_api",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: testing 用 App 的 Google 登入實走要等 api #1\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "testing 用 App 的 Google 登入實走要等 api #1"
+   }
+  },
+  {
+   "name": "real_bl_wait_approve",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 等 reviewer 重新 approve #234，待辦卡 /Users/u/notes.md\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "等 reviewer 重新 approve #234，待辦卡 /Users/u/notes.md"
+   }
+  },
+  {
+   "name": "real_bl_acceptance_note",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 驗收條件 5 已改在 local-stack 走通（B-3 → 中轉頁 → C-6）\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "驗收條件 5 已改在 local-stack 走通（B-3 → 中轉頁 → C-6）"
+   }
+  },
+  {
+   "name": "pa_question",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: Q1 push branch＋開 PR\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "Q1 push branch＋開 PR",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_question",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: Q3 是否順手修 parse_date 的時區問題\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "Q3 是否順手修 parse_date 的時區問題"
+   }
+  },
+  {
+   "name": "pa_you",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 有\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "有",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_you",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 有\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "有"
+   }
+  },
+  {
+   "name": "pa_ascii_paren",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無 (merge pending)\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無 (merge pending)",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_fullwidth_colon_note",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無：Q1 已決\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無：Q1 已決"
+   }
+  },
+  {
+   "name": "bl_period",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無。\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無。"
+   }
+  },
+  {
+   "name": "pa_empty",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: \nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_empty",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: \n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": ""
+   }
+  },
+  {
+   "name": "pa_none_en",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: None\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "None",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_none_en",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: none\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "none"
+   }
+  },
+  {
+   "name": "pa_missing",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nBlocker: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Pending authorization 欄應恰好一行，實際 0 行",
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": null,
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_missing",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄應恰好一行，實際 0 行",
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": null
+   }
+  },
+  {
+   "name": "bl_continuation_line",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\nQ1 已由使用者決定不做\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_indented_continuation",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n  發版不在本票範圍\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_bullets_after",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n- Q1 已決：不做\n- 發版另開票\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "pa_continuation_line",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\n發版另需授權\nBlocker: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Pending authorization 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_blank_then_note",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n\n發版不在本票範圍\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_blank_then_heading_note",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n\n## 備註\nQ1 已決。\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄後面不是下一個欄位"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "pre_issue_notes_pass",
+   "text": "## 備註\nQ1 已由使用者決定不做（2026-12-08）。\n發版不在本票範圍，另開票。\n\nIssue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n",
+   "clean_check_problems": [],
+   "blocked": false,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "pre_issue_notes_with_field_word",
+   "text": "## 備註\n- Blocker: 已解\n\nIssue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄應恰好一行，實際 2 行"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "pre_issue_notes_line_notes_word",
+   "text": "Notes: Q1 已決\n\nIssue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\n",
+   "clean_check_problems": [],
+   "blocked": false,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_duplicate",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\nBlocker: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Blocker 欄應恰好一行，實際 2 行"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_bullet_variant_only",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\n- Blocker: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Pending authorization 欄後面不是下一個欄位",
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": null
+   }
+  },
+  {
+   "name": "bl_fullwidth_colon_key",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker：無\n",
+   "clean_check_problems": [
+    "result.md 的 Pending authorization 欄後面不是下一個欄位",
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": null
+   }
+  },
+  {
+   "name": "bl_bold_key",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\n**Blocker**: 無\n",
+   "clean_check_problems": [
+    "result.md 的 Pending authorization 欄後面不是下一個欄位",
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": null
+   }
+  },
+  {
+   "name": "pa_inline_after_risk",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無    Pending authorization: 無\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "pa_duplicate_inline",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無    Pending authorization: merge PR\nBlocker: 無\n",
+   "clean_check_problems": [
+    "Pending authorization 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "old_merged_line_after_blocker",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 無\nMerged: ccccccc\n",
+   "clean_check_problems": [],
+   "blocked": false,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "無"
+   }
+  },
+  {
+   "name": "bl_lowercase_none_variant",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: 无\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "无"
+   }
+  },
+  {
+   "name": "bl_nashi",
+   "text": "Issue: 1\nStatus: done\nWorktree: /w/x    Branch: feat/x\nBase SHA: aaaaaaa    Candidate SHA: bbbbbbb    Dirty: 0\nFiles changed: a.txt\nKeep ignored: 無\nVerification: CONVERGED @bbbbbbb\nPR / CI: https://github.com/acme/widgets/pull/1\nCross-issue risk: 無\nPending authorization: 無\nBlocker: なし\n",
+   "clean_check_problems": [
+    "Blocker 不是「無」"
+   ],
+   "blocked": true,
+   "issue_status": {
+    "pending_authorization": "無",
+    "blocker": "なし"
+   }
+  }
+ ]
+}
