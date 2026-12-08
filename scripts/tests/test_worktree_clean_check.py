@@ -992,7 +992,8 @@ class IgnoredDefault(Base):
                  self.CLASSES + "credentials.ｃｌａｓｓ", self.CLASSES + "Credential.class ", self.CLASSES + "aws-credential",
                  "build/lint-cache/androidx/credentials/Foo.class", self.RECORDS + "credentials.json-214US52E5C00I",
                  "build/x/ASCredentialIdentity.h-214US52E5C00I", ".build/records/0i/ASCredentialIdentity.h-214US52E5C00I",
-                 self.RECORDS + "ASCredentialIdentity.h-214us52e5c00i", self.RECORDS + "id_rsa.h-214US52E5C00I")
+                 self.RECORDS + "ASCredentialIdentity.h-214us52e5c00i", self.RECORDS + "id_rsa.h-214US52E5C00I",
+                 "build/0I/ASCredentialIdentity.h-214US52E5C00I", "notes/records/AA/aws_credential.c-ZZ")
         verdicts = self.credential_verdicts(rels)
         self.assertTrue(all(verdicts.values()), [k for k, v in verdicts.items() if not v])
 
