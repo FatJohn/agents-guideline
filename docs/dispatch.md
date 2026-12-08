@@ -37,7 +37,7 @@ verifier 第一行回報狀態與下一步（語意見 `~/.claude/rules/judgment
 
 **`code-review` finding 的修正走同一套分流**：`code-review` 的回報沒有風險分流行，由 controller 用本節的高風險判準自判（安全、權限模型與存取控制的設計、不可逆、重大架構、放寬既有檢查，或缺乏可靠機械證據，任一成立即高風險側）。修正不落入高風險側、且有確定性檢查（測試、突變紅／綠、`rg`、read-back）能證明已修時，和 verifier 的 finding 併成同一次「finding→修正→證據」結案；「修 finding 時動到程式」本身不是再派 delta 的理由。任一筆修正落入高風險側才派一次 fresh delta，brief 把兩個來源的 finding 一起列。delta 輪只派驗收角色（Claude：`verifier`；Codex：一般 `verifier`、高風險 `sol_verifier`），不再配 fresh review（Claude：`code-review`；Codex：`reviewer`）；修正大到等於換了產物時回 §1 首次驗收分工。
 
-**delta 派工**必帶：原 finding、修正 diff、受影響的原始驗收條件與既有證據（含修正者對新寫句子的逐句對照、對新斷言的突變紅／綠輸出）。evidence set 範圍、歸因與收斂判定的 canonical 在 verifier 合約（`~/.claude/agents/verifier.md`；Codex：`<REPO>/global/codex/agents/verifier.toml`）。首輪 brief 指定 repo 外的探針落檔路徑，delta brief 附該路徑；除「改既有檢查」的放寬探測外，delta brief 不另指定新探測形狀或開放式找漏洞。欄位見 handoff §1『brief 卡』。
+**delta 派工**必帶：原 finding、修正 diff、受影響的原始驗收條件、既有證據（含修正者對新寫句子的逐句對照、對新斷言的突變紅／綠輸出）與本輪是同一產物第幾輪（首輪算第 1 輪，verifier 照抄進判定卡第二行的 `輪次`，handoff §3『verifier 判定卡』）。evidence set 範圍、歸因與收斂判定的 canonical 在 verifier 合約（`~/.claude/agents/verifier.md`；Codex：`<REPO>/global/codex/agents/verifier.toml`）。首輪 brief 指定 repo 外的探針落檔路徑，delta brief 附該路徑；除「改既有檢查」的放寬探測外，delta brief 不另指定新探測形狀或開放式找漏洞。欄位見 handoff §1『brief 卡』。
 
 **三輪回報點**：同一產出第 3 次 fresh 驗收後仍需重派（`OPEN`／`INCONCLUSIVE`），回報輪數、FAIL／UNSURE 性質、修正與剩餘項目交使用者決定，不自動開第 4 次；delta 計次，換 model 不重設。§4 換路訊號成立時不等第三輪，照同一格式回報。例外：本 session 已明確要求驗到收斂；或回報後使用者明確同意續驗，此時從零重計下一段三輪。
 
