@@ -147,6 +147,8 @@ class IssueStatusTests(unittest.TestCase):
         f = iss.parse_result(text)
         self.assertEqual((f["Status"], f["Blocker"], f.get("Merged"), f.get("PR / CI")), ("done", "有", None, None))
         self.assertEqual(iss.parse_result("Notes: a\nIssue: 1\nBlocker: 無\n")["Issue"], "1")
+        f = iss.parse_result("Blocker: 無\n\u200bNotes: x\nStatus: working\n")
+        self.assertNotIn("Status", f)
 
     def test_parse_result_reads_fields_after_headings_but_first_occurrence_wins(self):
         # 實際的 result.md 會把 Blocker／Merged 寫在 `##` 備註段落之後；備註內的條列不蓋掉header 欄位

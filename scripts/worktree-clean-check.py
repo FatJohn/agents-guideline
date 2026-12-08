@@ -53,6 +53,8 @@ PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base
     後不會跟著結束（macOS 的 ps 沒有 sigignore／sigcatch 欄，讀不到）；session、MCP server 或 LSP 直接起、執行檔名在
     HELPER_NAMES 裡的工作（例如 `node build.js`、`python3 -m http.server`），看起來和 helper 相同；名稱取自 ps 的 comm，
     process 自己改過的 title 或 `exec -a` 給的 argv[0] 都會照單全收；
+  - `Blocker` 之後第一個行首 `Open questions:`／`Notes:` 起到檔尾不解析欄位（寫在那裡的必填欄等於沒寫，欄位行數仍數全檔）；
+    `Open questions` 只比對整段是不是「無」，不判讀題目內容；
   - 非判定欄同一行用單一空白接 `Blocker:`／`Pending authorization:`（`Verification: x Blocker: …`）：只認行首與 INLINE 的
     兩個空白分隔，不判讀這種寫法；
   - session 在等使用者回答時，stall-check 的狀態也是 idle；
@@ -180,6 +182,15 @@ def free_region_start(lines):
     return next((i for i in range(blocker + 1, len(lines)) if free.match(lines[i])), len(lines))
 
 
+def open_questions(free):
+    """備註段裡 `Open questions:` 到下一個 `Notes:` 行（或檔尾）的文字，去頭尾空白；沒有這欄回 None。"""
+    start = next((i for i, ln in enumerate(free) if ln.startswith("Open questions:")), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(free)) if free[i].startswith("Notes:")), len(free))
+    return "\n".join([free[start][len("Open questions:"):]] + free[start + 1:end]).strip()
+
+
 def parse_result(text):
     """回 (fields, problems)。先去掉不可見字元；欄位只認行首，同一行多欄只限 INLINE。模板每欄要恰好出現一次（大小寫、
     條列、粗體、全形冒號的變形都算同一欄），判定用的值後面不能接延續行。白名單外的字元與 HTML entity 一律擋。"""
@@ -190,8 +201,9 @@ def parse_result(text):
     if ENTITY_RE.search(text):
         problems.append("result.md 有 HTML entity（&…;），判不出寫法")
     text = INVISIBLE_RE.sub("", text)
-    lines = text.splitlines()
-    lines = lines[:free_region_start(lines)]
+    all_lines = text.splitlines()
+    cut = free_region_start(all_lines)
+    lines = all_lines[:cut]
     fields = {}
     for line in lines:
         if not LINE_START_RE.match(line):
@@ -204,7 +216,7 @@ def parse_result(text):
             fields.setdefault(key, value.strip())
     for key in KEYS + OPTIONAL:
         loose = re.compile(r"(?:^\s*(?:[-*>#\d.]+\s*)?(?:\*\*)?|\s\s|\t)" + re.escape(key) + r"(?:\*\*)?\s*[:：]", re.IGNORECASE)
-        hits = sum(1 for ln in lines if loose.search(ln))
+        hits = sum(1 for ln in all_lines if loose.search(ln))
         if key in OPTIONAL + DERIVED and hits > 1:
             problems.append(f"result.md 的 {key} 欄最多一行，實際 {hits} 行")
         elif key not in OPTIONAL + DERIVED and hits != 1:
@@ -221,6 +233,7 @@ def parse_result(text):
     # Keep ignored 決定刪不刪：正規化後任何近似寫法（`Keep-ignored`、`KeepIgnored`、全形）在任何位置再出現一次就判不出，擋
     if len(KEEP_LOOSE_RE.findall(norm_name(text))) > 1:
         problems.append("result.md 的 Keep ignored 出現不只一次")
+    fields["Open questions"] = open_questions(all_lines[cut:])
     return fields, problems
 
 
@@ -289,6 +302,9 @@ def self_report_problems(fields):
             problems.append(f"{key} 是「有」：還有題目在等使用者（題號寫在 Open questions）")
         elif value not in FIXED_VALUES:
             problems.append(f"{key} 格式不對：只能填「無」或「有」，實際 {value!r}；補充說明寫在 Notes")
+    # 題目寫在 Open questions、擋清理靠兩個旗標：忘了把旗標改成「有」不能變成可清
+    if fields.get("Open questions") not in (None, "無") and fields.get("Pending authorization") == fields.get("Blocker") == "無":
+        problems.append("Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」")
     return problems
 
 
