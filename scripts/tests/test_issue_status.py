@@ -207,6 +207,32 @@ class IssueStatusTests(unittest.TestCase):
                                  {k: (js[k] or "").replace("result.json", "result.md") or None if k == "reason" else js[k] for k in keys})
                 self.assertEqual(iss.delivered(md), iss.delivered(js))
 
+    def test_json_status_exact_md_status_case_insensitive(self):
+        """result.json 的 Status 逐字比對（與清理檢查相同）；result.md 照舊不分大小寫。"""
+        wt = self.add_wt("a")
+        write_result_json(wt, status="Done")
+        r = self.rows(gh=[])[self._rel("a")]
+        self.assertEqual(r["status"], "unknown")
+        self.assertIn("Status 值不合法", r["reason"])
+        self.assertFalse(iss.delivered(r))
+        (Path(wt) / ".worktrees" / "result.json").unlink()
+        write_result(wt, status="Done")
+        self.assertEqual(self.rows(gh=[])[self._rel("a")]["status"], "done")
+
+    def test_json_multiline_and_surrogate_values_keep_one_line(self):
+        wt = self.add_wt("a")
+        write_result_json(wt, blocker="有\nline2\nline3", Notes="a\nb")
+        rc, out, _ = self.run_main(gh=[])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len([ln for ln in out.splitlines() if self._rel("a") in ln]), 1, out)
+        self.assertNotIn("line2\n", out)
+        (Path(wt) / ".worktrees" / "result.json").write_text('{"Issue": "1", "Blocker": "\\ud800"}', encoding="utf-8")
+        for args in ((), ("--json",)):
+            with self.subTest(args):
+                rc, out, _ = self.run_main(*args, gh=[])
+                self.assertEqual(rc, 0)
+                self.assertIn("無效的 Unicode", out)
+
     def test_json_both_files_or_bad_json_is_unknown(self):
         wt = self.add_wt("a")
         write_result(wt, status="done")

@@ -47,6 +47,7 @@ exit code：成功 0；--repo 不是 git repo 時 2。
 會被判 unknown，請 issue session 依模板補成單一 SHA 或 uncommitted。
 """
 import argparse
+import functools
 import importlib.util
 import json
 import os
@@ -220,7 +221,7 @@ def fmt_age(seconds):
 
 
 def short(value, n=70):
-    value = (value or "").strip()
+    value = " ".join((value or "").split())  # result.json 的值可以多行：一個 worktree 仍只印一行
     if not value:
         return "-"
     return value if len(value) <= n else value[: n - 1] + "…"
@@ -329,11 +330,13 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
     reason = row["reason"]
     status = None
     if reason is None:
-        raw = (fields.get("Status") or "").strip()
+        raw = fields.get("Status") or ""
+        if result_path.name == "result.md":  # result.json 逐字比對，與清理檢查相同；result.md 照舊去空白、不分大小寫
+            raw = raw.strip()
         row["reported_status"] = raw or None
         if not raw:
             reason = f"{result_path.name} 缺 Status 欄"
-        elif raw.lower() not in STATUSES:
+        elif (raw if result_path.name == "result.json" else raw.lower()) not in STATUSES:
             reason = f"Status 值不合法：{short(raw, 40)}"
         else:
             status = raw.lower()
@@ -488,6 +491,7 @@ def next_step(row):
 HOLD_MAX = 15 * 60  # 交付等 worktree 閒置最多等這麼久，逾時照報一次；2026-12 量到被閒置擋下的 10 筆裡 6 筆在 15 分內轉閒置，其餘是常駐 process
 
 
+@functools.lru_cache(maxsize=None)
 def clean_check():
     spec = importlib.util.spec_from_file_location("worktree_clean_check", CLEAN_CHECK)
     mod = importlib.util.module_from_spec(spec)

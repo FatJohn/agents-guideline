@@ -33,7 +33,7 @@ def main():
     path, fields, problems = wcc.read_result(wt)
     if path is None and not problems:
         problems = [f"{wt}/.worktrees/ 底下沒有 result.json"]
-    if fields is not None:
+    if fields is not None and not problems:  # 解析失敗時 fields 是空的，再查值只會多出假原因
         problems += wcc.value_problems(fields, wt)
     if problems:
         print(f"{path or wt + '/.worktrees/'} 格式不對：")
