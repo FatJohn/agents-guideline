@@ -162,7 +162,7 @@ jsonl 是 Claude Code 的內部紀錄檔。官方 sessions 文件明寫：「The
 ## 未納入（需要時另做）
 
 - **lead time、單一 PR 的成本**：要用 `gh` 把 session 與 PR 配對，本 skill 只存 `sessions[].prs`（`pr-link` 記錄）；窗口層級的 $/PR 由 `weekly --prs` 提供，merge 後被修的比率由 `escapes --prs` 提供。
-- **品質人工改判**：verifier 判定、finding 是否成立需要人看原文，工具只給 regex 分布。
+- **品質人工改判**：verifier 判定卡內容是否屬實、finding 是否成立需要人看原文；工具只讀判定卡欄位行給分布。
 - **polling 浪費**（背景工作期間反覆輪詢）：判定規則與環境相關，未做成通用子命令。
 - **advisor 用量展開**：`usage.iterations[]` 的 `advisor_message` 不展開，見 caveats。
 - **人工訊息的語意分類**：`human` 只用前綴、長度與關鍵字；要判「這則其實是在放行」「這個反問是因為看不懂」要人讀 `--samples` 的原文。
