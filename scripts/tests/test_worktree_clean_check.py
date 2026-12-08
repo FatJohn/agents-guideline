@@ -613,6 +613,10 @@ class FixedFieldValues(unittest.TestCase):
                                  [p for p in fx["clean_check_problems"] if not field_value_problem(p)])
                 self.assertEqual([p.split(" ")[0] for p in now if field_value_problem(p)],
                                  [p.split(" ")[0] for p in fx["clean_check_problems"] if field_value_problem(p)])
+                fields, _ = wcc.parse_result(fx["text"])
+                for p in filter(field_value_problem, now):
+                    key = "Blocker" if p.startswith("Blocker") else "Pending authorization"
+                    self.assertIn("是「有」" if fields.get(key) == "有" else "格式不對", p)
 
     def test_none_passes_yes_blocks(self):
         self.assertEqual(self.judge(self.doc()), [])
@@ -630,12 +634,11 @@ class FixedFieldValues(unittest.TestCase):
                     self.assertIn("「無」或「有」", problems[0])
 
     def test_free_fields_do_not_affect_verdict(self):
-        tail = ("Open questions: Q2 要不要順手改 parse_date（不擋本票）\n"
-                "  第二行：括號（全形）、「引號」、冒號：與 ASCII (paren) 都不判讀\n"
+        tail = ("Open questions: 無\n"
                 "Notes: Q1 已由使用者決定不做（2026-12-08）。\n"
+                "  第二行：括號（全形）、「引號」、冒號：與 ASCII (paren) 都不判讀\n"
                 "- 發版不在本票範圍，另開票。\n"
-                "Blocker: 有\nPending authorization: Q9 push\nStatus: working\n"
-                "\n## 其他\n- Issue: 不算欄位\n")
+                "\n## 其他\n- 發版另開票（範圍外）\n")
         self.assertEqual(self.judge(self.doc(tail=tail)), [])
         self.assertEqual(self.judge(self.doc(tail="Notes: x\n")), [])
         self.assertEqual(self.judge(self.doc(tail="\nOpen questions: 無\n")), [])
@@ -644,6 +647,26 @@ class FixedFieldValues(unittest.TestCase):
                 problems = self.judge(self.doc(bl=value, tail=tail))
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(want, problems[0])
+
+    def test_judgment_fields_repeated_in_free_region_blocked(self):
+        """備註段不解析欄位，但欄位行數仍數全檔：事後在檔尾補 `Status: working` 這類寫法照舊擋（舊版也擋）。"""
+        for extra in ("Status: working", "Pending authorization: 有", "Blocker: Q9", "- Blocker: 等人", "  Keep ignored: x",
+                      "Issue: 2", "Worktree: /other"):
+            with self.subTest(extra):
+                self.assertTrue(self.judge(self.doc(tail=f"Open questions: 無\nNotes: x\n{extra}\n")))
+        text = self.doc().replace("Keep ignored: 無\n", "Keep ignored: 無\nDisposable secrets: .env\n")
+        self.assertTrue(self.judge(text + "Notes: 更正\nDisposable secrets: 無\n"))
+        fields, _ = wcc.parse_result(self.doc(tail="Notes: x\nDisposable secrets: .env\n"))
+        self.assertNotIn("Disposable secrets", fields)  # 只寫在備註段的不採用：憑證照擋
+
+    def test_open_questions_without_flag_blocked(self):
+        """Open questions 寫了題目、兩個旗標卻都是「無」：擋，免得忘了改旗標就被清。"""
+        for oq in ("Q1 push（授權）", "無\n  Q2 補一題", "\n- Q1 x"):
+            with self.subTest(oq):
+                problems = self.judge(self.doc(tail=f"Open questions: {oq}\nNotes: x\n"))
+                self.assertEqual(problems, ["Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」"])
+        self.assertEqual(self.judge(self.doc(tail="Open questions:   無  \nNotes: Q1 已答\n")), [])
+        self.assertEqual(len(self.judge(self.doc(pa="有", tail="Open questions: Q1 push（授權）\n"))), 1)
 
     def test_free_region_keeps_whole_text_guards(self):
         """備註段不解析欄位，但字元白名單、HTML entity 與 Keep ignored 次數照全文檢查。"""

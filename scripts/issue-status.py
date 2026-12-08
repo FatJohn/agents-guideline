@@ -113,7 +113,7 @@ def parse_result(text):
     第一個 `Blocker:` 行之後、行首是 `Open questions:`／`Notes:` 的那一行起是給人看的備註，不解析（與
     worktree-clean-check.py 的 free_region_start 相同）。"""
     fields = {}
-    lines = text.splitlines()
+    lines = re.sub("[\ufeff\u200b-\u200f\u2060]", "", text).splitlines()  # 與 worktree-clean-check.py 的 INVISIBLE_RE 相同
     blocker = next((i for i, ln in enumerate(lines) if ln.startswith("Blocker:")), None)
     if blocker is not None:
         lines = lines[:next((i for i in range(blocker + 1, len(lines)) if FREE_RE.match(lines[i])), len(lines))]
