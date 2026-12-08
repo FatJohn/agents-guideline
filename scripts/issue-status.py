@@ -462,7 +462,7 @@ def next_step(row):
             "不必再問使用者，事後回報一行；exit 1 才把腳本列的原因回報給使用者")
 
 
-HOLD_MAX = 15 * 60  # 交付等 worktree 閒置最多等這麼久，逾時照報一次；2026-12 量到 session 收尾與背景 gh watch 約 1～15 分鐘內結束
+HOLD_MAX = 15 * 60  # 交付等 worktree 閒置最多等這麼久，逾時照報一次；2026-12 量到被閒置擋下的 10 筆裡 6 筆在 15 分內轉閒置，其餘是常駐 process
 
 
 def busy_reasons(path):
