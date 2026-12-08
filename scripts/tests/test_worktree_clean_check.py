@@ -8,6 +8,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -88,6 +89,19 @@ class Base(unittest.TestCase):
             encoding="utf-8")
         later = time.time() + 2  # 比 worktree 最後一筆 reflog（只記到秒）晚，不受測試跑多快影響
         os.utime(d / "result.md", (later, later))
+
+    def write_json(self, raw=None, **over):
+        """result.json（issue #127）；over 的值為 None 時拿掉那個 key，raw 直接寫進檔。"""
+        doc = {"Issue": "1", "Status": "done", "Worktree": str(self.wt), "Files changed": "new.txt", "Keep ignored": "無",
+               "Verification": "CONVERGED @x", "PR / CI": "x", "Cross-issue risk": "無", "Pending authorization": "無",
+               "Blocker": "無", "Open questions": "無", "Notes": ""}
+        doc.update(over)
+        d = self.wt / ".worktrees"
+        d.mkdir(exist_ok=True)
+        text = raw if raw is not None else json.dumps({k: v for k, v in doc.items() if v is not None}, ensure_ascii=False)
+        (d / "result.json").write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+        later = time.time() + 2
+        os.utime(d / "result.json", (later, later))
 
     def check(self, merged, authorized=False, **pr_over):
         files = git(self.wt, "diff", "--name-only", self.base, self.head).splitlines()
@@ -695,6 +709,276 @@ class FixedFieldValues(unittest.TestCase):
         """必填欄寫在 Notes 之後等於沒寫：擋（fail-closed）。"""
         text = self.doc().replace("Pending authorization: 無\nBlocker: 無\n", "Blocker: 無\nNotes: x\nPending authorization: 無\n")
         self.assertTrue(any("Pending authorization" in p for p in self.judge(text)))
+
+
+FORMAT_BASELINE = json.loads((Path(__file__).resolve().parent / "fixtures" / "result_format_baseline.json").read_text(encoding="utf-8"))
+VALID_JSON = {"Issue": "1", "Status": "done", "Worktree": "/w/x", "Files changed": "a.txt", "Keep ignored": "無",
+              "Verification": "CONVERGED @b", "PR / CI": "u", "Cross-issue risk": "無", "Pending authorization": "無",
+              "Blocker": "無", "Open questions": "無"}
+
+
+def as_json(doc):
+    return json.dumps(doc, ensure_ascii=False).encode("utf-8")
+
+
+class ResultMdBaseline(unittest.TestCase):
+    """#127 改動前凍結的 result.md 判定（result_format_baseline.json）：擋與過、原因清單、issue-status 的解析逐字照舊。"""
+
+    def test_md_verdicts_identical_to_frozen(self):
+        spec = importlib.util.spec_from_file_location("issue_status", SCRIPT.parent / "issue-status.py")
+        ist = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ist)
+        self.assertEqual(len(FORMAT_BASELINE["fixtures"]), 64)
+        for fx in FORMAT_BASELINE["fixtures"]:
+            with self.subTest(fx["name"]):
+                fields, problems = wcc.parse_result(fx["text"])
+                self.assertEqual(problems, fx["parse_problems"])
+                self.assertEqual(wcc.self_report_problems(fields), fx["self_report_problems"])
+                self.assertEqual(fields, fx["fields"])
+                self.assertEqual(ist.parse_result(fx["text"]), fx["issue_status_fields"])
+
+
+class ResultJsonParse(unittest.TestCase):
+    """result.json 的解析（issue #127）：結構錯擋，訊息指出哪一欄；自由文字不影響判定。"""
+
+    def judge(self, raw):
+        fields, problems = wcc.parse_result_json(raw)
+        return problems + wcc.self_report_problems(fields)
+
+    def test_valid_passes_and_fields_match_md(self):
+        self.assertEqual(self.judge(as_json(VALID_JSON)), [])
+        md_fields, _ = wcc.parse_result(FORMAT_BASELINE["fixtures"][0]["text"])
+        js_fields, _ = wcc.parse_result_json(as_json({**VALID_JSON, "Open questions": "無"}))
+        for key in ("Issue", "Status", "Keep ignored", "Pending authorization", "Blocker"):
+            self.assertEqual(js_fields[key], md_fields[key], key)
+
+    def test_structural_errors_block_with_field_named(self):
+        cases = [
+            (b'{"Issue": "1", ', "不是合法的 JSON"),
+            (b"", "不是合法的 JSON"),
+            (b"Issue: 1\nStatus: done\n", "不是合法的 JSON"),
+            ("﻿".encode() + as_json(VALID_JSON), "不是合法的 JSON"),
+            (b'{"Issue": "\xff"}', "不是 UTF-8"),
+            (b"[" * 100000, "不是合法的 JSON"),
+            (as_json(VALID_JSON)[:-1] + b', "Blocker": "\xe6\x9c\x89"}', "'Blocker' 出現不只一次"),
+            (as_json(VALID_JSON)[:-1] + b', "Status": "done"}', "'Status' 出現不只一次"),
+            (b'["done"]', "最外層要是一個物件"),
+            (b'"done"', "最外層要是一個物件"),
+            (as_json({**VALID_JSON, "Blockers": "無"}), "模板外的 key：['Blockers']"),
+            (as_json({**VALID_JSON, "pending authorization": "無"}), "模板外的 key"),
+            (as_json({**VALID_JSON, "Dirty": 0}), "Dirty 要是字串"),
+            (as_json({**VALID_JSON, "Disposable secrets": [".env"]}), "Disposable secrets 要是字串"),
+            (as_json({**VALID_JSON, "Notes": {"a": 1}}), "Notes 要是字串"),
+        ]
+        for key in wcc.JSON_REQUIRED:
+            cases.append((as_json({k: v for k, v in VALID_JSON.items() if k != key}), f"缺必要欄位：['{key}']"))
+        for key in ("Pending authorization", "Blocker", "Status", "Keep ignored", "Worktree"):
+            cases.append((as_json({**VALID_JSON, key: None}), f"{key} 要是字串"))
+            cases.append((as_json({**VALID_JSON, key: True}), f"{key} 要是字串"))
+        for raw, want in cases:
+            with self.subTest(raw=raw[:60], want=want):
+                problems = self.judge(raw)
+                self.assertTrue(problems)
+                self.assertTrue(any(want in p for p in problems), problems)
+
+    def test_flags_only_none_or_yes(self):
+        for key in ("Pending authorization", "Blocker"):
+            self.assertEqual(self.judge(as_json({**VALID_JSON, key: "有"})),
+                             [f"{key} 是「有」：還有題目在等使用者（題號寫在 Open questions）"])
+            for value in ("無（Q1 已決）", "無 ", " 無", "無\n", "", "None", "无", "なし", "有（Q1）", "無​"):
+                with self.subTest(key=key, value=value):
+                    problems = self.judge(as_json({**VALID_JSON, key: value}))
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn(f"{key} 格式不對：只能填「無」或「有」", problems[0])
+
+    def test_exact_values_no_trimming(self):
+        """值逐字比對：不去空白、不去不可見字元（result.md 會去，但再由字元白名單擋）。"""
+        self.assertTrue(self.judge(as_json({**VALID_JSON, "Status": "done "})))
+        self.assertTrue(self.judge(as_json({**VALID_JSON, "Status": "Done"})))
+        self.assertTrue(self.judge(as_json({**VALID_JSON, "Status": "do​ne"})))
+        self.assertEqual(self.judge(as_json({**VALID_JSON, "Status": "merged"})), [])  # 與 result.md 相同，舊寫法照認
+
+    def test_free_text_does_not_affect_verdict(self):
+        notes = ("Q1 已決（2026-12-08）。\n第二行：括號（全形）、「引號」、ASCII (paren) [x] {y}\n"
+                 "Blocker: 有\nPending authorization：有\n（Blocker：有）\n- Status: working\nKeep ignored: secret.txt\n"
+                 "Keep-ignored、Open questions: Q9\nDisposable secrets: .env\n\U0001F600 a&nbsp;b Ünïcode ​")
+        for key in ("Notes", "Verification", "Cross-issue risk", "Files changed", "PR / CI"):
+            with self.subTest(key):
+                fields, problems = wcc.parse_result_json(as_json({**VALID_JSON, key: notes}))
+                self.assertEqual(problems + wcc.self_report_problems(fields), [])
+                self.assertNotIn("Disposable secrets", fields)
+                self.assertEqual(wcc.value_problems(fields, "/w/x"), [])
+
+    def test_open_questions_needs_a_flag(self):
+        self.assertEqual(self.judge(as_json({**VALID_JSON, "Open questions": "Q1 push（授權）"})),
+                         ["Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」"])
+        self.assertEqual(len(self.judge(as_json({**VALID_JSON, "Open questions": "Q1 push（授權）", "Pending authorization": "有"}))), 1)
+
+    def test_md_and_json_same_facts_same_verdict(self):
+        """凍結基線裡每筆寫法合格（parse_problems 為空）的 result.md，把它的欄位照抄成 result.json：判定與原因相同。"""
+        rows = 0
+        for fx in FORMAT_BASELINE["fixtures"]:
+            if fx["parse_problems"]:
+                continue
+            rows += 1
+            doc = {k: v for k, v in fx["fields"].items() if k in wcc.JSON_REQUIRED + wcc.JSON_OPTIONAL and v is not None}
+            doc.setdefault("Open questions", "無")
+            with self.subTest(fx["name"]):
+                fields, problems = wcc.parse_result_json(as_json(doc))
+                if problems:  # result.md 裡沒被當成欄位的（例如接在別的欄後面）：result.json 對應的是缺這個 key，同樣擋
+                    self.assertTrue(fx["blocked"])
+                    self.assertTrue(all("缺必要欄位" in p for p in problems), problems)
+                    continue
+                self.assertEqual(wcc.self_report_problems(fields), fx["self_report_problems"])
+                self.assertEqual(bool(wcc.self_report_problems(fields)), fx["blocked"])
+        self.assertEqual(rows, 44)
+
+
+class ResultJson(Base):
+    """result.json 走完整的 evaluate（issue #127）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.m = self.rebase_merge()
+
+    def run_both(self, md, js, authorized=False):
+        d = self.wt / ".worktrees"
+        shutil.rmtree(d, ignore_errors=True)
+        self.write(self.m, **md)
+        got_md = self.check(self.m, authorized)
+        (d / "result.md").unlink()
+        self.write_json(**js)
+        got_js = self.check(self.m, authorized)
+        return got_md, [p.replace("result.json", "result.md") for p in got_js]
+
+    def test_same_facts_same_verdict(self):
+        cases = [
+            ({"Status": "done"}, {}),
+            ({"Status": "merged"}, {"Status": "merged"}),
+            ({"Status": "working"}, {"Status": "working"}),
+            ({"Status": "ready for authorization", "Pending": "有"}, {"Status": "ready for authorization", "Pending authorization": "有"}),
+            ({"Status": "done", "Blocker": "有"}, {"Blocker": "有"}),
+            ({"Status": "done", "Pending": "無（x）"}, {"Pending authorization": "無（x）"}),
+            ({"Status": "done", "Keep": "notes.txt（手寫）"}, {"Keep ignored": "notes.txt（手寫）"}),
+            ({"Status": "done", "Worktree": "/elsewhere"}, {"Worktree": "/elsewhere"}),
+            ({"Status": "done", "extra": "Open questions: Q1 x\n"}, {"Open questions": "Q1 x"}),
+            ({"Status": "done", "extra": "Open questions: 無\nNotes: 多行\n  （全形）\n"}, {"Notes": "多行\n  （全形）"}),
+        ]
+        for md, js in cases:
+            for authorized in (False, True):
+                with self.subTest(md=md, authorized=authorized):
+                    got_md, got_js = self.run_both(md, js, authorized)
+                    self.assertEqual(got_md, got_js)
+
+    def test_json_errors_block_and_name_the_field(self):
+        for over, want in (({"raw": '{"Issue": "1"'}, "不是合法的 JSON"),
+                           ({"Blocker": None}, "缺必要欄位：['Blocker']"),
+                           ({"Pending authorization": "無（merge 等授權）"}, "Pending authorization 格式不對：只能填「無」或「有」"),
+                           ({"raw": '{"Status": "done", "Status": "done"}'}, "'Status' 出現不只一次"),
+                           ({"Dirty": 0}, "Dirty 要是字串")):
+            with self.subTest(want):
+                shutil.rmtree(self.wt / ".worktrees", ignore_errors=True)
+                self.write_json(**over)
+                problems = self.check(self.m)
+                self.assertTrue(any(want in p for p in problems), problems)
+
+    def test_free_text_does_not_affect_evaluate(self):
+        """自由文字含多行、括號、全形標點、欄位名字樣、emoji 與 HTML entity：整體判定照樣通過。"""
+        notes = "Q1 已決（x）。\nBlocker: 有\n（Blocker：有）\nKeep ignored: secret.txt\nStatus: working\n\U0001F600 a&nbsp;b"
+        self.write_json(Notes=notes, Verification=notes, **{"Cross-issue risk": notes})
+        self.assertEqual(self.check(self.m), [])
+
+    def test_both_files_present(self):
+        """兩份同時存在：自動模式擋（判不出哪份是這一輪的）；--user-authorized 不看自報，但 Disposable secrets 不採用。"""
+        self.write(self.m, Status="done")
+        self.write_json()
+        self.assertEqual(self.check(self.m), ["result.json 與 result.md 同時存在，判不出哪份是這一輪的自報：只留一份（新寫的用 result.json，刪掉 result.md）"])
+        self.assertEqual(self.check(self.m, authorized=True), [])
+        (self.wt / "prod.env").write_text("K=1\n")
+        self.write_json(**{"Disposable secrets": "prod.env"})
+        self.assertTrue(any("憑證形狀" in p for p in self.check(self.m, authorized=True)))
+        (self.wt / ".worktrees" / "result.md").unlink()
+        self.assertEqual(self.check(self.m, authorized=True), [])
+        self.assertEqual(self.check(self.m), [])
+
+    def test_disposable_secrets_from_json(self):
+        (self.wt / "prod.env").write_text("K=1\n")
+        self.write_json()
+        self.assertTrue(any("憑證形狀" in p for p in self.check(self.m)))
+        self.write_json(**{"Disposable secrets": "prod.env"})
+        self.assertEqual(self.check(self.m), [])
+        self.write_json(**{"Disposable secrets": "prod.env", "Notes": "x", "Blockers": "無"})  # 寫法不合格：authorized 也不採用
+        self.assertTrue(any("憑證形狀" in p for p in self.check(self.m, authorized=True)))
+
+    def test_json_must_be_newer_than_head_move(self):
+        self.write_json()
+        old = 900000000  # 1998：比 setUp 的 commit（2000）早
+        os.utime(self.wt / ".worktrees" / "result.json", (old, old))
+        self.assertIn("result.json 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog", self.check(self.m))
+
+    def test_json_not_a_regular_file(self):
+        (self.wt / ".worktrees").mkdir()
+        (self.wt / ".worktrees" / "result.json").mkdir()
+        self.assertEqual(self.check(self.m), ["沒有 .worktrees/result.json 或 result.md，來源不明"])
+        self.assertTrue(any("result.json 不是一般檔" in p for p in self.check(self.m, authorized=True)))
+
+    def test_new_template_session_passes(self):
+        """用 SKILL §2 的 result.json 範例（換成這個 worktree 的值）寫交付檔：其餘條件成立時清理檢查通過。"""
+        skill = (SCRIPT.parents[1] / "global" / "shared" / "skills" / "worktree-session" / "SKILL.md").read_text(encoding="utf-8")
+        block = skill.split("```json\n", 1)[1].split("```", 1)[0]
+        doc = json.loads(block)
+        self.assertEqual(set(doc), set(wcc.JSON_REQUIRED + wcc.JSON_OPTIONAL) - {"Disposable secrets", "Merged"})
+        doc.update({"Issue": "1", "Status": "done", "Worktree": str(self.wt), "Keep ignored": "無",
+                    "Pending authorization": "無", "Blocker": "無", "Open questions": "無"})
+        self.write_json(raw=json.dumps(doc, ensure_ascii=False))
+        self.assertEqual(self.check(self.m), [])
+
+
+class ResultCheckScript(Base):
+    """scripts/result-check.py：issue session 寫完自查。合格 exit 0，每種錯誤 exit 1 並印原因。"""
+
+    def run_check(self):
+        p = subprocess.run([sys.executable, str(SCRIPT.parent / "result-check.py"), "--worktree", str(self.wt)],
+                           capture_output=True, text=True)
+        return p.returncode, p.stdout + p.stderr
+
+    def test_valid_exit_0(self):
+        self.write_json(Status="working")
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("result.json 格式合格", out)
+
+    def test_each_error_exit_1_with_reason(self):
+        cases = [
+            ({"raw": "{"}, "不是合法的 JSON"),
+            ({"raw": '{"Blocker": "無", "Blocker": "有"}'}, "'Blocker' 出現不只一次"),
+            ({"Keep ignored": None}, "缺必要欄位：['Keep ignored']"),
+            ({"Blocker": "無（Q1 已決）"}, "Blocker 只能填「無」或「有」"),
+            ({"Pending authorization": "Q1 push"}, "Pending authorization 只能填「無」或「有」"),
+            ({"Dirty": 0}, "Dirty 要是字串"),
+            ({"Blockers": "無"}, "模板外的 key"),
+            ({"Status": "finished"}, "Status 只能填"),
+            ({"Worktree": "/elsewhere"}, "Worktree 要是這個 worktree 的絕對路徑"),
+            ({"Issue": ""}, "Issue 是空的或 unknown"),
+            ({"Open questions": "Q1 x"}, "Open questions 還有題目"),
+        ]
+        for over, want in cases:
+            with self.subTest(want):
+                shutil.rmtree(self.wt / ".worktrees", ignore_errors=True)
+                self.write_json(**over)
+                rc, out = self.run_check()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(want, out)
+
+    def test_missing_and_both_files(self):
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1)
+        self.assertIn("沒有 result.json", out)
+        self.write_json()
+        self.write(self.m if hasattr(self, "m") else "x", Status="done")
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1)
+        self.assertIn("同時存在", out)
 
 
 class Tree(Base):
@@ -1362,7 +1646,7 @@ class Authorized(Base):
 
     def test_no_result_md_passes_only_when_authorized(self):
         self.assertEqual(self.check(self.m, authorized=True), [])
-        self.assertEqual(self.check(self.m), ["沒有 .worktrees/result.md，來源不明"])
+        self.assertEqual(self.check(self.m), ["沒有 .worktrees/result.json 或 result.md，來源不明"])
 
     def test_merge_commit_passes(self):
         git(self.repo, "reset", "-q", "--hard", self.base)
@@ -1480,7 +1764,7 @@ class Authorized(Base):
     def test_other_file_in_dot_worktrees_still_blocks(self):
         (self.wt / ".worktrees").mkdir()
         (self.wt / ".worktrees" / "notes.md").write_text("n\n")
-        self.blocked(".worktrees/ 內除了 result.md 還有別的")
+        self.blocked(".worktrees/ 內除了 result.json／result.md 還有別的")
 
     def test_pr_evidence_still_required(self):
         self.blocked("OPEN", state="OPEN")

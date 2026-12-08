@@ -102,4 +102,26 @@ quiet && [ "$(calls)" = "$n" ]; check "jq not installed: silent" "$?"
 out=$(printf 'garbage' | bash "$HOOK" 2>&1); rc=$?
 quiet; check "non-JSON stdin: silent exit 0" "$?"
 
+# (k) result.json (issue #127): Status read with jq; both files present -> unknown; broken JSON -> untouched
+J="$wt/.worktrees/result.json"
+rm -f "$R"
+for pair in "done|completed" "working|in-progress" "blocked|in-review --unread"; do
+  s=${pair%%|*}; want=${pair#*|}
+  jq -n --arg s "$s" --arg w "$wt" '{Issue:"#1",Status:$s,Worktree:$w,Notes:"Status: merged\n多行（全形）"}' > "$J"
+  n=$(calls); hook Write "$J"
+  quiet && [ "$(calls)" = $((n+1)) ] && [ "$(last)" = "worktree set --worktree path:$wt --workspace-status $want --json" ]
+  check "result.json Write '$s': orca set $want" "$?"
+done
+jq -n '{Status:"working"}' > "$J"; n=$(calls); hook Bash "$wt/sub"
+[ "$(calls)" = $((n+1)) ] && [ "$(last)" = "worktree set --worktree path:$wt --workspace-status in-progress --json" ]; check "result.json via Bash: synced" "$?"
+write_status done; n=$(calls); hook Write "$R"
+quiet && [ "$(calls)" = $((n+1)) ] && [ "$(last)" = "worktree set --worktree path:$wt --workspace-status in-review --unread --json" ]
+check "result.json and result.md both present: unknown -> in-review" "$?"
+rm -f "$R"
+for bad in '{"Status": "working"' '["working"]' '{"Status": 1}' '{"Status": ["done"]}'; do
+  printf '%s' "$bad" > "$J"; n=$(calls); hook Write "$J"
+  quiet && [ "$(calls)" = "$n" ]; check "result.json '$bad': untouched, silent" "$?"
+done
+rm -f "$J"
+
 echo "failures=$fail"; [ "$fail" = 0 ]

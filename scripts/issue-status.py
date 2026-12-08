@@ -3,9 +3,9 @@
 `orca terminal read`。`--watch <秒>` 改成持續監看、只在某個 worktree 交付時印一行，給 Claude Code 的 Monitor 當事件來源；
 再加 `--exit-on-event` 則印完那一輪就結束，給 Bash `run_in_background` 用（結束時才叫醒，沒有到期重掛）。
 
-用途：issue session 把交付包寫在 `<worktree>/.worktrees/result.md`（欄位見
+用途：issue session 把交付包寫在 `<worktree>/.worktrees/result.json`（過渡期的舊 session 寫 result.md；欄位見
 `global/shared/skills/worktree-session/SKILL.md` §2「issue session result」）。這支腳本讀每個 worktree 的
-result.md，再拿 git／gh 的事實對照，每個 worktree 輸出一行。它只是彙整 result.md 與 git／gh 事實，不是
+交付檔（result.json 用 worktree-clean-check.py 的 parse_result_json，格式不對就 unknown；下面說的 result.md 也適用它），再拿 git／gh 的事實對照，每個 worktree 輸出一行。它只是彙整 result.md 與 git／gh 事實，不是
 完成證據：要宣稱完成、要 merge，仍要看 PR、CI 與 verifier 的回報本身。
 
 對 repo 完全唯讀（`--watch` 另在 `~/.cache/issue-status-watch/` 記已報過與等待閒置中的交付，不寫 repo）：只跑 `git -C <path>`（rev-parse、status、worktree list、remote get-url；status 加
@@ -26,7 +26,7 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
   狀態（例：PR 已 merge 但 result.md 寫 working -> unknown「PR 已 merge，result.md 未更新」，不是 merged 或 done）。
   done 不要求有 PR、也不因 PR 狀態降級（merge 了沒由 worktree-clean-check.py 推導）。
   降成 unknown 的情形（每個都附原因與 result.md 的 mtime）：
-    無 result.md；Status 缺或不是合法值；Status 自報 unknown；
+    無交付檔，或 result.json 與 result.md 同時存在；result.json 格式不對；Status 缺或不是合法值；Status 自報 unknown；
     Candidate SHA 缺或不是 7-40 位 hex 也不是 uncommitted（無法比對），或與 HEAD 前綴不符
       （uncommitted 不比 SHA）；
     Dirty 缺或不是整數，或與 `git status --short` 行數不符；
@@ -80,6 +80,8 @@ FIELD_RE = re.compile(
 )
 CANON = {k.lower(): k for k in FIELD_KEYS}
 FREE_RE = re.compile(r"(?:Open questions|Notes):")
+# 交付檔：result.json 用 worktree-clean-check.py 的 parse_result_json 解析（issue #127），result.md 照舊用下面的 parse_result
+RESULT_NAMES = ("result.json", "result.md")
 HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}")
 GIT_TIMEOUT = 30
 GH_TIMEOUT = 60
@@ -244,18 +246,26 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
         "issue": None, "orca_issue": (orca.get(path) or {}).get("linkedIssue"),
         "orca_display": (orca.get(path) or {}).get("displayName"),
     }
-    result_path = Path(path) / ".worktrees" / "result.md"
+    found = [n for n in RESULT_NAMES if os.path.lexists(Path(path, ".worktrees", n))]
+    result_path = Path(path, ".worktrees", found[0] if found else "result.md")
     fields = {}
-    if result_path.is_file():
+    if len(found) > 1:  # 與 worktree-clean-check.py 的 read_result 相同：判不出哪份是這一輪的，不挑一份用
+        row["reason"] = "result.json 與 result.md 同時存在"
+    elif result_path.is_file():
         try:
             st = result_path.stat()
             row["result_mtime"] = datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(timespec="seconds")
             row["result_age"] = fmt_age(time.time() - st.st_mtime)
-            fields = parse_result(result_path.read_text(encoding="utf-8", errors="replace"))
+            if result_path.name == "result.json":
+                fields, problems = clean_check().parse_result_json(result_path.read_bytes())
+                if problems:
+                    row["reason"] = f"result.json 格式不對：{problems[0]}"
+            else:
+                fields = parse_result(result_path.read_text(encoding="utf-8", errors="replace"))
         except OSError as e:
-            row["reason"] = f"result.md 讀取失敗：{e.strerror or e}"
+            row["reason"] = f"{result_path.name} 讀取失敗：{e.strerror or e}"
     else:
-        row["reason"] = "無 result.md"
+        row["reason"] = "無 result.json 或 result.md"
     row["pending_authorization"] = fields.get("Pending authorization")
     row["blocker"] = fields.get("Blocker")
     row["issue"] = fields.get("Issue")
@@ -322,14 +332,14 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
         raw = (fields.get("Status") or "").strip()
         row["reported_status"] = raw or None
         if not raw:
-            reason = "result.md 缺 Status 欄"
+            reason = f"{result_path.name} 缺 Status 欄"
         elif raw.lower() not in STATUSES:
             reason = f"Status 值不合法：{short(raw, 40)}"
         else:
             status = raw.lower()
             row["reported_status"] = status
     if reason is None and status == "unknown":
-        reason = "result.md 自報 unknown"
+        reason = f"{result_path.name} 自報 unknown"
     if reason is None and not git_ok:
         reason = git_err
     derived_ok = status == "merged" and row.get("_merged_head", False)
@@ -339,7 +349,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
             pass
         elif HEX_RE.fullmatch(cand):
             if not row["head"].lower().startswith(cand.lower()):
-                reason = "result.md 過時：Candidate SHA ≠ HEAD"
+                reason = f"{result_path.name} 過時：Candidate SHA ≠ HEAD"
         else:
             reason = "Candidate SHA 缺或格式不明（需單一 SHA 或 uncommitted），無法比對 HEAD"
     if reason is None and not derived_ok:
@@ -347,7 +357,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
         if not re.fullmatch(r"\d+", dirty):
             reason = "Dirty 缺或不是整數，無法比對"
         elif int(dirty) != row["dirty"]:
-            reason = "result.md 過時：Dirty 不符"
+            reason = f"{result_path.name} 過時：Dirty 不符"
     if reason is None and status == "merged" and not derived_ok and not HEX_RE.fullmatch((fields.get("Merged") or "").strip()):
         reason = "Status=merged 但 Merged 欄不是 SHA"
     if reason is None and status in ("ready for authorization", "merged"):
@@ -360,7 +370,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
         elif status == "merged" and not row["_merged_pr"]:
             reason = "Status=merged 但 PR 不是 MERGED"
     if reason is None and pr_known and status not in ("merged", "done") and row["_merged_pr"] and not row["_open_pr"]:
-        reason = "PR 已 merge，result.md 未更新"
+        reason = f"PR 已 merge，{result_path.name} 未更新"
 
     row.pop("_open_pr", None)
     row.pop("_merged_pr", None)
@@ -385,7 +395,7 @@ def render_text(rows):
             if r["reported_status"] and r["reported_status"] != "unknown":
                 extra.append(f"result 自報 {r['reported_status']}")
             if r["result_mtime"]:
-                extra.append(f"result.md mtime {r['result_mtime']}")
+                extra.append(f"result mtime {r['result_mtime']}")
             if extra:
                 reason += f"（{'；'.join(extra)}）"
         head = r["head"][:7] if r["head"] else "-"
@@ -478,12 +488,16 @@ def next_step(row):
 HOLD_MAX = 15 * 60  # 交付等 worktree 閒置最多等這麼久，逾時照報一次；2026-12 量到被閒置擋下的 10 筆裡 6 筆在 15 分內轉閒置，其餘是常駐 process
 
 
-def busy_reasons(path):
-    """worktree-clean-check.py 第 3 條（閒置）擋下的原因；空清單＝閒置。判定本身不在這裡改，只借用。"""
+def clean_check():
     spec = importlib.util.spec_from_file_location("worktree_clean_check", CLEAN_CHECK)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.check_idle(os.path.realpath(path))
+    return mod
+
+
+def busy_reasons(path):
+    """worktree-clean-check.py 第 3 條（閒置）擋下的原因；空清單＝閒置。判定本身不在這裡改，只借用。"""
+    return clean_check().check_idle(os.path.realpath(path))
 
 
 def announce_key(row):
