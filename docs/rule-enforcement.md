@@ -79,14 +79,14 @@
 | `docs/dispatch.md` §6「主對話 context 管理」：跨門檻要交接 | hook | `global/claude/hooks/context-size-nudge.sh` 的 `CLAUDE_CTX_NUDGE_THRESHOLD` | PostToolUse 注入提醒，不阻擋 |
 | ClickUp 文件頁讀寫省 context（不重讀、不整頁讀回、只新增時用 append 不重送整頁） | hook | `global/claude/hooks/clickup-doc-nudge.sh` 的 `case "$tool"` | PreToolUse 注入提醒，不阻擋；規則本文只在腳本裡，沒有對應的文字規則 |
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |
-| worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著 `result.md` 的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
+| worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
 | worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策 |
 
 ## 腳本閘門與測試
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
-| worktree-session §3「直接清」的條件 | 腳本 | `scripts/worktree-clean-check.py` 的 `check_delivery` `check_tree` `idle_problems` | fail-closed；盤點 session 清 worktree 前跑；`result.md` 的可推導欄位（`DERIVED`）不讀；使用者說做完或授權清時帶 `--user-authorized`，不看 `result.md` 自報欄位與 `Keep ignored` |
+| worktree-session §3「直接清」的條件 | 腳本 | `scripts/worktree-clean-check.py` 的 `check_delivery` `check_tree` `idle_problems` | fail-closed；盤點 session 清 worktree 前跑；交付檔（`result.json`，過渡期 `result.md`）的可推導欄位（`DERIVED`）不讀；使用者說做完或授權清時帶 `--user-authorized`，不看自報欄位與 `Keep ignored` |
 | writing-principles 可機械判定的原則 | 腳本 | `global/shared/skills/writing-principles/scripts/check_docs.py` 的 `check_header` `check_links` `check_heading_refs` | 寫文件與 verifier 驗文件時跑 |
 | `maintain-guideline` §3：公開 repo 不寫非公開專案真名 | 腳本 | `scripts/private-names-check.py` 的 `staged_findings` `message_findings` | 只在 clone 設了 `core.hooksPath` 與 `privateNames.file` 時擋 commit；`--no-verify`、rebase、cherry-pick、無衝突 merge 繞得過；PR 內文、issue 不擋 |
 | agent-rules：規則索引單一來源、reviewer 版本 ID 與 severity 對得上 | 腳本 | `global/shared/skills/agent-rules/scripts/rules_index.py` 的 `check_rules` | 用在別的專案 repo，不管本系統 |
