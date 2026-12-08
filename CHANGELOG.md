@@ -8,6 +8,7 @@
 
 ## 2026-12-08
 
+- **盤點 session 只要還有沒清的 issue worktree 就一直掛著監看**（#122）：`worktree-session` skill §2 與 `references/cli.md` 把掛監看的條件改成跟角色無關。起了有 worktree 的 session 的那個 session（含旁支 session、沒有交接卡就接手的、使用者說「派出去就好」的）都要掛，只有使用者明說停掉才停。收到 `delivered` 後只要還有沒清的 worktree，就在回覆使用者之前重掛、不問；新 session 開在別的 repo 時加上它的 `--repo`。使用者只給一句指令也照寫 brief 與 `result.md`。旁支 session 收到 `delivered` 照「直接清」清自己起的 worktree。symlink 安裝 pull 後即生效。
 - **`result.md` 的 `Pending authorization`／`Blocker` 沒待辦時整欄只寫「無」**（#119）：`worktree-session` skill §2 的模板、說明與 brief 句寫明這兩欄不接括號或延續行、答完的題從欄裡拿掉，已答的題、不在本票範圍的後續與補充說明寫在 `result.md` 最前面、`Issue:` 之前的備註段；`worktree-clean-check.py` 對這兩欄的判定不變，「無（…）」照擋。symlink 安裝 pull 後即生效；已開著的 issue session 下次寫 `result.md` 時照新寫法。
 - **`issue-status.py --watch` 等 worktree 閒置才報交付**（#118）：交付時 issue session 還在跑工具、或背景的 `gh run watch` 之類還沒結束（`worktree-clean-check.py` 的閒置判定會擋），監看先不報，閒置了才印 `delivered:`；等滿 15 分仍不閒置（dev server 這類）照報一次並附原因。每筆交付最多叫醒盤點 session 一次，等待計時記在 `~/.cache/issue-status-watch/held.json`、重掛接著算。symlink 安裝 pull 後即生效；正在跑的監看要重掛才會套用。
 - **清理檢查不再把檔名含 Credential 的編譯產物當成憑證**（#117）：`worktree-clean-check.py` 對路徑最後一段是 `*.class`／`*.dex`（英數、`_`、`$`）或 Xcode 索引 `records/<ID 末兩碼>/<原始檔>-<ID>` 的檔不比對 `*credential*`，iOS／Flutter build 過的 worktree 不會再因 `ASCredentialIdentity.h-…`、`InternalAuthCredential$Companion.class` 這類檔擋下直接清；其他憑證形狀與目錄名照比，放在 build 目錄裡的 `credentials.json`、`.env`、`*.pem` 照擋。symlink 安裝 pull 後即生效。
