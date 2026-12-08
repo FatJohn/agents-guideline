@@ -6,6 +6,8 @@ Type: entry point (README).
 
 English | [繁體中文](README.zh-TW.md)
 
+What changed lately: new date sections of [`CHANGELOG.md`](CHANGELOG.md) (Chinese only) are mirrored to [Releases](https://github.com/FatJohn/agents-guideline/releases), one release per date; watch the repo for releases to get notified.
+
 > **Language note (English README only).** The rules, skills, agent definitions and docs in this repo are written in Traditional Chinese (Taiwan usage). To read them in English, have your own AI agent translate them into a copy, keeping file names, paths and quoted 「」 section titles verbatim, or cross-file references break. This README is self-contained, so you can follow the design without reading Chinese.
 
 ## What this is

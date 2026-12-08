@@ -6,6 +6,8 @@
 
 [English](README.md) | 繁體中文
 
+最近改了什麼：[`CHANGELOG.md`](CHANGELOG.md) 新的日期段會鏡像到 [Releases](https://github.com/FatJohn/agents-guideline/releases)，一個日期一則；在 repo 的 Watch 選 Releases 就會收到通知。
+
 ## 這是什麼
 
 這是一套裝進 `~/.claude/` 或 `~/.codex/` 就生效的工作制度，給 AI coding agent 遵守。Claude Code 與 Codex 各有一個最小全域入口：六條邊界加一張路由表。其餘內容拆成 skill、agent 合約與 rubric，用到才載入。目標是讓不同的 coding agent 在這個環境穩定產出可驗證的工作。
