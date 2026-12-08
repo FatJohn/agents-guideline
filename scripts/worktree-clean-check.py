@@ -130,6 +130,11 @@ PS_RE = re.compile(r"\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)(?:\s(.*))?$")
 KEYS = ("Issue", "Status", "Worktree", "Branch", "Base SHA", "Candidate SHA", "Dirty", "Files changed", "Keep ignored",
         "Verification", "PR / CI", "Cross-issue risk", "Pending authorization", "Blocker", "Merged")
 OPTIONAL = ("Disposable secrets",)  # 可省略；出現就只能一行
+# 兩個判定欄只收這兩個值（issue #124）：補充說明寫在 FREE_KEYS，不寫進值裡。舊寫法整欄只寫「無」照過，其他照擋。
+FIXED_VALUES = ("無", "有")
+# 給人看、不判讀的欄。第一個 Blocker 行之後、行首是這兩欄之一的那一行起到檔尾都不解析欄位（備註段），只做全文的
+# 字元白名單、HTML entity 與 Keep ignored 次數檢查；出現在 Blocker 之前的同名行照一般文字處理。
+FREE_KEYS = ("Open questions", "Notes")
 # 可由 git 與 PR 算出、腳本不讀的欄位（docstring）：缺、格式不對都不擋；重複與行首是這些欄的延續行照擋，免得它們成了
 # 判定欄之外寫「還要等授權」的地方（2026-11-30 對抗性探測）。仍列在 KEYS 裡，供分辨「下一行是不是欄位」。
 DERIVED = ("Branch", "Base SHA", "Candidate SHA", "Dirty", "Merged")
@@ -166,6 +171,15 @@ def git(path, *args):
     return run(["git", "--no-optional-locks", "-C", str(path), *args])
 
 
+def free_region_start(lines):
+    """FREE_KEYS 備註段開始的行號；沒有就回 len(lines)。只認第一個 `Blocker:` 行之後的行首寫法。"""
+    blocker = next((i for i, ln in enumerate(lines) if ln.startswith("Blocker:")), None)
+    if blocker is None:
+        return len(lines)
+    free = re.compile(r"(?:" + "|".join(map(re.escape, FREE_KEYS)) + r"):")
+    return next((i for i in range(blocker + 1, len(lines)) if free.match(lines[i])), len(lines))
+
+
 def parse_result(text):
     """回 (fields, problems)。先去掉不可見字元；欄位只認行首，同一行多欄只限 INLINE。模板每欄要恰好出現一次（大小寫、
     條列、粗體、全形冒號的變形都算同一欄），判定用的值後面不能接延續行。白名單外的字元與 HTML entity 一律擋。"""
@@ -177,6 +191,7 @@ def parse_result(text):
         problems.append("result.md 有 HTML entity（&…;），判不出寫法")
     text = INVISIBLE_RE.sub("", text)
     lines = text.splitlines()
+    lines = lines[:free_region_start(lines)]
     fields = {}
     for line in lines:
         if not LINE_START_RE.match(line):
@@ -268,10 +283,12 @@ def self_report_problems(fields):
         problems.append("result.md 的 Issue 欄是空的或 unknown")
     if fields.get("Status") not in DONE_STATUSES:
         problems.append(f"Status 是 {fields.get('Status')!r}，不是 done")
-    if fields.get("Pending authorization") != "無":
-        problems.append("Pending authorization 不是「無」")
-    if fields.get("Blocker") != "無":
-        problems.append("Blocker 不是「無」")
+    for key in ("Pending authorization", "Blocker"):
+        value = fields.get(key)
+        if value == "有":
+            problems.append(f"{key} 是「有」：還有題目在等使用者（題號寫在 Open questions）")
+        elif value not in FIXED_VALUES:
+            problems.append(f"{key} 格式不對：只能填「無」或「有」，實際 {value!r}；補充說明寫在 Notes")
     return problems
 
 

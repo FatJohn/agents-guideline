@@ -3,6 +3,7 @@
 用 tempfile 建真的 bare origin、repo 與 worktree；gh 以 patch `query_prs` 取代，閒置檢查的 process 形狀用
 `idle_problems` 的純函式輸入，另有一組跑真的 lsof／ps。"""
 import importlib.util
+import json
 import os
 import shutil
 import signal
@@ -396,6 +397,11 @@ class ResultFields(Base):
     def test_pending_not_none(self):
         self.assertTrue(self.blocked(Pending="merge"))
 
+    def test_new_template_with_notes_passes(self):
+        """issue #124 的新模板：Open questions／Notes 在 Blocker 後面，多行與全形標點都不擋。"""
+        self.assertEqual(self.blocked(Status="done", extra="Open questions: 無\nNotes: Q1 已由使用者決定不做。\n"
+                                                           "  發版不在本票範圍（另開票）。\n"), [])
+
     def test_blocker_not_none(self):
         self.assertTrue(self.blocked(Blocker="x"))
 
@@ -575,6 +581,92 @@ class ResultFields(Base):
 
     def test_no_result_md(self):
         self.assertTrue(any("來源不明" in p for p in self.check(self.m)))
+
+
+BASELINE = json.loads((Path(__file__).resolve().parent / "fixtures" / "result_fields_baseline.json").read_text(encoding="utf-8"))
+FIELD_MSG_KEYS = ("Pending authorization", "Blocker")
+
+
+def field_value_problem(p):
+    """self_report_problems 對兩個判定欄值的原因（#124 前後文字不同）；欄位行數、延續行這類結構原因不算。"""
+    return p.startswith(FIELD_MSG_KEYS) and not p.startswith("result.md")
+
+
+class FixedFieldValues(unittest.TestCase):
+    """issue #124：Pending authorization／Blocker 只收「無」「有」，補充說明寫在 Open questions／Notes。"""
+
+    def judge(self, text):
+        fields, problems = wcc.parse_result(text)
+        return problems + wcc.self_report_problems(fields)
+
+    def doc(self, pa="無", bl="無", tail=""):
+        return BASELINE["fixtures"][0]["text"].replace("Pending authorization: 無\nBlocker: 無\n",
+                                                       f"Pending authorization: {pa}\nBlocker: {bl}\n") + tail
+
+    def test_baseline_verdicts_unchanged(self):
+        """改動前凍結的寫法（含 2026-12-04 之後實際出現的）：擋與過都照舊，差異只有兩欄值的擋下訊息文字。"""
+        for fx in BASELINE["fixtures"]:
+            with self.subTest(fx["name"]):
+                now = self.judge(fx["text"])
+                self.assertEqual(bool(now), fx["blocked"])
+                self.assertEqual([p for p in now if not field_value_problem(p)],
+                                 [p for p in fx["clean_check_problems"] if not field_value_problem(p)])
+                self.assertEqual([p.split(" ")[0] for p in now if field_value_problem(p)],
+                                 [p.split(" ")[0] for p in fx["clean_check_problems"] if field_value_problem(p)])
+
+    def test_none_passes_yes_blocks(self):
+        self.assertEqual(self.judge(self.doc()), [])
+        for key, kw in (("Pending authorization", {"pa": "有"}), ("Blocker", {"bl": "有"})):
+            with self.subTest(key):
+                self.assertEqual(self.judge(self.doc(**kw)), [f"{key} 是「有」：還有題目在等使用者（題號寫在 Open questions）"])
+
+    def test_other_values_blocked_as_format(self):
+        for value in ("無（Q1 已決）", "無 (x)", "無：x", "無。", "", "None", "有（Q1）", "Q1 push", "无", "なし", "有 x"):
+            for key, kw in (("Pending authorization", {"pa": value}), ("Blocker", {"bl": value})):
+                with self.subTest(key=key, value=value):
+                    problems = self.judge(self.doc(**kw))
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("格式", problems[0])
+                    self.assertIn("「無」或「有」", problems[0])
+
+    def test_free_fields_do_not_affect_verdict(self):
+        tail = ("Open questions: Q2 要不要順手改 parse_date（不擋本票）\n"
+                "  第二行：括號（全形）、「引號」、冒號：與 ASCII (paren) 都不判讀\n"
+                "Notes: Q1 已由使用者決定不做（2026-12-08）。\n"
+                "- 發版不在本票範圍，另開票。\n"
+                "Blocker: 有\nPending authorization: Q9 push\nStatus: working\n"
+                "\n## 其他\n- Issue: 不算欄位\n")
+        self.assertEqual(self.judge(self.doc(tail=tail)), [])
+        self.assertEqual(self.judge(self.doc(tail="Notes: x\n")), [])
+        self.assertEqual(self.judge(self.doc(tail="\nOpen questions: 無\n")), [])
+        for value, want in (("有", "是「有」"), ("無（x）", "格式不對")):
+            with self.subTest(value):
+                problems = self.judge(self.doc(bl=value, tail=tail))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(want, problems[0])
+
+    def test_free_region_keeps_whole_text_guards(self):
+        """備註段不解析欄位，但字元白名單、HTML entity 與 Keep ignored 次數照全文檢查。"""
+        for tail, want in (("Notes: \U0001F600\n", "白名單外的字元"), ("Notes: a&nbsp;b\n", "HTML entity"),
+                           ("Notes: Keep ignored 也提到\n", "Keep ignored 出現不只一次")):
+            with self.subTest(want):
+                self.assertTrue(any(want in p for p in self.judge(self.doc(tail=tail))))
+
+    def test_free_key_before_blocker_is_plain_text(self):
+        """Blocker 之前的 Notes 行不開始備註段：後面的欄位照常解析，延續行規則照舊。"""
+        text = self.doc().replace("Pending authorization:", "Notes: 寫在前面\nPending authorization:")
+        self.assertEqual(self.judge(text), [])
+        text = self.doc().replace("Issue: 1", "Notes: x\nBlocker: 有\nIssue: 1")
+        self.assertTrue(self.judge(text))
+
+    def test_text_between_blocker_and_notes_still_blocked(self):
+        problems = self.judge(self.doc(tail="Q1 已決\nNotes: x\n"))
+        self.assertIn("result.md 的 Blocker 欄後面不是下一個欄位", problems)
+
+    def test_fields_after_notes_are_not_read(self):
+        """必填欄寫在 Notes 之後等於沒寫：擋（fail-closed）。"""
+        text = self.doc().replace("Pending authorization: 無\nBlocker: 無\n", "Blocker: 無\nNotes: x\nPending authorization: 無\n")
+        self.assertTrue(any("Pending authorization" in p for p in self.judge(text)))
 
 
 class Tree(Base):
