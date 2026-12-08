@@ -83,6 +83,7 @@ HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}")
 GIT_TIMEOUT = 30
 GH_TIMEOUT = 60
 PR_CACHE_TTL = 300
+PR_CACHE_TTL_AWAITING_MERGE = 60
 
 
 class GhError(Exception):
@@ -220,6 +221,7 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
     """對單一 worktree 產出一列。status 只可能是 result.md 的 Status 或被降成 unknown。
     pr_cache（--watch 用）以 (slug, branch) 記住上一次成功的 gh 結果：HEAD、result.md mtime 都沒變且未滿
     PR_CACHE_TTL 秒就不重查（TTL 讓 GitHub 端的 merge／close／新開 PR 在本機沒變時也會被看到）；
+    result.md 自報 done 且上次查到 OPEN PR 的只等使用者 merge，TTL 縮成 PR_CACHE_TTL_AWAITING_MERGE；
     gh 失敗時沿用上一次成功的結果，避免一次暫時失敗印出一對誤報。"""
     path = wt["path"]
     try:
@@ -275,8 +277,12 @@ def inspect_worktree(wt, base, slug, use_gh, orca, pr_cache=None):
             key, cached = (slug, wt["branch"]), None
             if pr_cache is not None:
                 cached = pr_cache.get(key)
+            ttl = PR_CACHE_TTL
+            if cached and (fields.get("Status") or "").strip().lower() == "done" \
+                    and any(p.get("state") == "OPEN" for p in cached["prs"]):
+                ttl = PR_CACHE_TTL_AWAITING_MERGE
             if cached and cached["sig"] == (row["head"], row["result_mtime"]) \
-                    and time.time() - cached["at"] < PR_CACHE_TTL:
+                    and time.time() - cached["at"] < ttl:
                 prs = cached["prs"]
             else:
                 prs = query_prs(slug, wt["branch"])
@@ -607,7 +613,7 @@ def main(argv=None):
                          "行尾帶該 worktree 的 worktree-clean-check.py 指令與 exit 0／1 各做什麼；"
                          "每個 worktree 只報一次，重掛也不重報（紀錄在 ~/.cache/issue-status-watch/announced.json）；等使用者、unknown、"
                          "新增、移除都不印；不帶 --exit-on-event 時不會自己結束（給 Claude Code 的 Monitor 當事件來源）。"
-                         "gh 在該 worktree 的 HEAD 或 result.md mtime 變了、或距上次查詢滿 5 分鐘才重查，失敗時沿用上次結果。最小 10 秒")
+                         "gh 在該 worktree 的 HEAD 或 result.md mtime 變了、或距上次查詢滿 5 分鐘（result.md 自報 done 且 PR 還開著的滿 1 分鐘）才重查，失敗時沿用上次結果。最小 10 秒")
     ap.add_argument("--exit-on-event", action="store_true",
                     help="搭配 --watch：某一輪印出 delivered 或 error 行後就結束（只有 delivered 時 exit 0，有 error 行時 exit 1），不再持續監看。"
                          "給 Claude Code 的 Bash run_in_background 用：沒有事件時不結束、不叫醒，也沒有 Monitor 的到期重掛")

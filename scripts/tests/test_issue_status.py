@@ -277,11 +277,49 @@ class IssueStatusTests(unittest.TestCase):
         head = git(a, "rev-parse", "HEAD")
         gh = mock.Mock(side_effect=[[pr(1, "OPEN", head)], [pr(1, "OPEN", head)], [pr(1, "MERGED", head)],
                                     [pr(1, "MERGED", head)]])
-        with mock.patch.object(iss, "PR_CACHE_TTL", 0):
+        with mock.patch.object(iss, "PR_CACHE_TTL", 0), mock.patch.object(iss, "PR_CACHE_TTL_AWAITING_MERGE", 0):
             lines = self.run_watch([lambda: None, lambda: None, lambda: None], gh=gh)
         self.assertEqual(len(lines), 1, lines)
         self.assertTrue(lines[0].startswith(f"delivered: {self._rel('a')} | done"), lines[0])
         self.assertIn("pr=#1 MERGED", lines[0])
+
+    def _pr_requeries(self, status, prs, ages, name="a"):
+        """同一個 pr_cache 先在 t=1000 查一次，再依序在 1000+age 各跑一次 inspect_worktree；回每次是否重查 gh。"""
+        wt = self.add_wt(name)
+        write_result(wt, status=status)
+        cache, gh, out = {}, mock.Mock(return_value=prs), []
+        info = {"path": str(wt), "branch": f"feat/{name}"}
+        with mock.patch.object(iss, "query_prs", gh):
+            for t in [1000, *(1000 + a for a in ages)]:
+                n = gh.call_count
+                with mock.patch.object(iss.time, "time", return_value=t):
+                    iss.inspect_worktree(info, str(self.repo), "acme/widgets", True, {}, cache)
+                out.append(gh.call_count > n)
+        self.assertTrue(out[0])
+        return out[1:]
+
+    def test_pr_cache_done_with_open_pr_requeries_after_60s(self):
+        self.assertEqual(self._pr_requeries("done", [pr(1, "OPEN")], [59, 60]), [False, True])
+
+    def test_pr_cache_other_states_requery_after_300s(self):
+        cases = (("working", [pr(1, "OPEN")]), ("ready for authorization", [pr(1, "OPEN")]),
+                 ("blocked", [pr(1, "OPEN")]), ("done", [pr(1, "CLOSED")]))
+        for i, (status, prs) in enumerate(cases):
+            with self.subTest(status=status, prs=prs):
+                self.assertEqual(self._pr_requeries(status, prs, [60, 299, 300], name=f"s{i}"),
+                                 [False, False, True])
+
+    def test_pr_cache_done_with_open_pr_keeps_last_result_when_gh_fails(self):
+        wt = self.add_wt("a")
+        write_result(wt, status="done")
+        cache, info = {}, {"path": str(wt), "branch": "feat/a"}
+        gh = mock.Mock(side_effect=[[pr(1, "OPEN")], iss.GhError("boom")])
+        with mock.patch.object(iss, "query_prs", gh):
+            for t in (1000, 1060):
+                with mock.patch.object(iss.time, "time", return_value=t):
+                    r = iss.inspect_worktree(info, str(self.repo), "acme/widgets", True, {}, cache)
+        self.assertEqual(gh.call_count, 2)
+        self.assertEqual((r["pr_text"], r["pr_error"], r["status"]), ("#1 OPEN", None, "done"))
 
     def test_watch_done_is_not_delivered_while_pr_list_is_unknown(self):
         a = self.add_wt("a")
