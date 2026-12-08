@@ -10,6 +10,7 @@
 
 ## 2026-12-08
 
+- **usage-review `human` 報表的盤點轉發子計數也認 `result.json`**（#134）：`relays_result_md` 改成數提到 `result.md` 或 `result.json` 的轉發，同一則兩種都提到只算一次；欄名不變。12-08 以前的報表不重算。不必動手。
 - **`CHANGELOG.md` 最上面的日期段自動鏡像成 GitHub Release**（#132）：`CHANGELOG.md` 在 main 上有變動時，新增的 workflow `.github/workflows/changelog-release.yml` 用 `scripts/changelog-release.py` 抽出最上面的日期段，發成 tag `changes-<日期>` 的 release，同一天再變動就更新同一則；README 開頭加上 Releases 與本檔的連結。不必動手；想收到通知就在 GitHub 的 Watch 選 Releases。
 - **issue session 的交付檔改成 `.worktrees/result.json`，寫完跑 `scripts/result-check.py` 自查**（#131）：`worktree-clean-check.py` 用 Python 內建 JSON 解析，重複 key、模板外的 key、缺必要欄位、值不是字串都擋並指出欄位，值逐字比對；`Notes` 等自由文字不影響判定（要保留的 ignored 檔只認 `Keep ignored` 欄）。`issue-status.py` 與看板 hook 同步改讀。過渡期 `result.md` 照舊判定；兩份同時存在一律擋。2026-12-22 起照 `worktree-session` skill §2 的條件判斷能不能移除 `result.md` 支援。symlink 安裝 pull 後即生效；主 checkout 沒 pull 前，新寫的 `result.json` 會被舊腳本當成沒有交付檔擋下；正在跑的監看要重掛才會讀 `result.json`。
 - **verifier 判定卡第二行改成機器可讀的欄位行，usage-review 改讀欄位**（#129）：判定卡第一行 `<狀態>：<下一步>` 不變；第二行固定為 `狀態=<四值之一>; 受驗狀態=<SHA[+指紋]|非 git>; 輪次=<n>`，取代卡尾的受驗狀態行，Claude 與 Codex 的 verifier 同步；delta brief 要寫第幾輪。`usage-review` 的 `verifier` 與 `weekly` 判定、首輪只讀這行，缺或不合法歸 `(invalid-fields)`，舊格式回報全在這類。symlink 安裝 pull 後即生效；Codex 要跑 `python3 scripts/sync-codex-agents.py --apply --update` 重裝 agent TOML。
