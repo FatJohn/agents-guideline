@@ -48,6 +48,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -446,6 +447,18 @@ def delivered(row):
     return pr.get("state") == "MERGED" and bool(row["result_mtime"]) and pr.get("headRefOid") == row["head"]
 
 
+CLEAN_CHECK = Path(__file__).resolve().parent / "worktree-clean-check.py"
+
+
+def next_step(row):
+    """接在 delivered 同一行的下一步：接手的盤點 session 可能沒讀過 worktree-session skill 的清理規則，
+    指令與分流跟著事件送到。刻意不帶 --user-authorized：那個旗標只在使用者當次說做完或授權清時才帶。"""
+    cmd = " ".join(shlex.quote(str(x)) for x in (
+        "python3", CLEAN_CHECK, "--repo", row["repo"], "--worktree", row["path"]))
+    return (f"next: {cmd} ；exit 0 就照 worktree-session skill §3「直接清」收尾（步驟見 references/cli.md「清理」），"
+            "不必再問使用者，事後回報一行；exit 1 才把腳本列的原因回報給使用者")
+
+
 def announce_key(row):
     """帶 HEAD：同一路徑重建成別的 issue、或同一 worktree 的後續 PR 交付時要能再報一次。
     不用 PR 編號，gh 一次查不到會讓同一個交付換 key 而重報。"""
@@ -496,7 +509,7 @@ def watch(repos, args):
             bad_prev = set(bad)
             fresh = [r for r in rows if delivered(r) and announce_key(r) not in announced]
             for r in fresh:
-                emit("delivered: " + render_text([r]))
+                emit("delivered: " + render_text([r]) + " || " + next_step(r))
             if fresh:
                 announced |= {announce_key(r) for r in fresh}
                 if not save_announced(announced):
@@ -523,6 +536,7 @@ def main(argv=None):
                     help="跳過 PR 查詢；此時 ready for authorization／merged 一律 unknown「未查 PR」")
     ap.add_argument("--watch", type=int, metavar="SECONDS",
                     help="持續監看：只在某個 worktree 交付時印一行 delivered（沒有 OPEN 的 PR，且 result.md 自報 done 或 merged，或 PR 已 MERGED 且 head 等於 HEAD），"
+                         "行尾帶該 worktree 的 worktree-clean-check.py 指令與 exit 0／1 各做什麼；"
                          "每個 worktree 只報一次，重掛也不重報（紀錄在 ~/.cache/issue-status-watch/announced.json）；等使用者、unknown、"
                          "新增、移除都不印；不帶 --exit-on-event 時不會自己結束（給 Claude Code 的 Monitor 當事件來源）。"
                          "gh 在該 worktree 的 HEAD 或 result.md mtime 變了、或距上次查詢滿 5 分鐘才重查，失敗時沿用上次結果。最小 10 秒")
