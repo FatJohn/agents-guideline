@@ -47,7 +47,7 @@ Blocker: <一句；不需授權的待答題寫題號＋一句；沒有就整欄�
 
 `Branch`、`Base SHA`、`Candidate SHA`、`Dirty` 能從 git 與 PR 算出來，是給人看的參考：清理判定由腳本自己取，不讀這幾欄，缺或寫錯都不擋（舊模板的 `Merged` 欄同樣不讀，留著不擋）；但同一欄寫成兩行、或欄位後面接不是欄位的延續行會擋，補充說明寫在別處，不要接在這幾欄後面。判定會讀的自報欄位只有 `Issue`、`Status`、`Worktree`、`Keep ignored`（與 `Disposable secrets`）、`Pending authorization`、`Blocker`，這幾欄照實填。
 
-`Pending authorization` 與 `Blocker` 只列還在等使用者的題，沒有就整欄只寫「無」，後面不接括號、說明或延續行：`無（發版另需授權）` 這種寫法本身在說還有事，清理檢查照擋，不會放寬。題目答完就從欄裡拿掉，不寫成「無（Q1 已決：…）」。已答的題與答案、不在本票範圍的後續（另開的票、發版或部署、別人要做的事）、驗收細節這類補充說明，寫在 `result.md` 最前面、`Issue:` 之前的備註段：寫在最後一欄 `Blocker` 後面，`worktree-clean-check.py` 會當成延續行擋下；備註段裡不要有以欄位名加冒號開頭的行，也不要寫到 `Keep ignored` 那串字。盤點 session 收結果時讀這段，把後續事項帶進下一份 brief。後續事項裡還要使用者在本 session 決定或授權的，才編題號進這兩欄。
+`Pending authorization` 與 `Blocker` 只列還在等使用者的題，沒有就整欄只寫「無」，後面不接括號、說明或延續行：`無（發版另需授權）` 這種寫法本身在說還有事，清理檢查照擋，不會放寬。題目答完就從欄裡拿掉，不寫成「無（Q1 已決：…）」。已答的題與答案、不在本票範圍的後續（另開的票、發版或部署、別人要做的事）、驗收細節這類補充說明，寫在 `result.md` 最前面、`Issue:` 之前的備註段：寫在最後一欄 `Blocker` 後面，`worktree-clean-check.py` 會當成延續行擋下；備註段裡不要寫欄位名加冒號（行首或前面空兩格以上都會被當成欄位），也不要寫到 `Keep ignored` 那串字。盤點 session 收結果時讀這段，把後續事項帶進下一份 brief。後續事項裡還要使用者在本 session 決定或授權的，才編題號進這兩欄。
 
 寫 `Keep ignored` 前先看一次 `git status --short --ignored`：清 worktree 時 ignored 檔預設跟著刪，這欄是唯一能留住它們的地方，但它只擋盤點 session 不問就清：使用者說做完或授權清時不看這欄（§3「使用者說『做完』或授權清」），列了的檔一樣會刪。要長久留著的東西 commit 進 PR 或搬出 worktree，並在 `result.md` 寫明放在哪。worktree 內有憑證形狀的 ignored 檔（`.env*`、`*.pem`、`*.key` 等，見 §3 第 5 條）且確定可丟時，在 `Keep ignored` 下一行加 `Disposable secrets: <路徑>, <路徑>`，路徑相對 worktree 根目錄、逐條照 `worktree-clean-check.py` 擋下時列出的寫法（`git status --ignored` 只列到被忽略的目錄，看不到裡面的檔），不能只寫上層目錄；沒有這行就照擋。result.md 只用 ASCII、中文、假名注音、全形字與常用標點（破折號、引號、刪節號、箭頭、`§·×`）：emoji、帶重音的拉丁字母、其他文字與 HTML entity（`&nbsp;`）會讓直接清擋下；全文也只能出現一次 `Keep ignored`（字母間夾空白或符號也算），備註或檔名裡再提到同一串字同樣會擋。
 
