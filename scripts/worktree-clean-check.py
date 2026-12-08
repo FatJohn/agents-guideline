@@ -41,7 +41,7 @@ PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
     都要靠 issue session 在 `Keep ignored` 欄宣告；檔名長成編譯產物（`*.class`、`*.dex`、Xcode 索引
-    `records/<兩碼>/<原始檔>-<ID>`）的不比對 `*credential*`，取了這種名字的憑證判不到；
+    `records/<ID 末兩碼>/<原始檔>-<ID>`）的不比對 `*credential*`，取了這種名字的憑證判不到；
   - 根目錄 `.venv`、`.pytest_cache`、`.husky/_` 內「沒有 tracked 檔」的比對（fold_path）只在 APFS 窮舉過：HFS+ 會忽略零寬字元，
     commit 路徑 `.ve<U+200C>nv/t` 比對不到；ext4 casefold、ZFS、NTFS 未驗；
   - result.md 備註或其他欄裡用白名單內字元寫成的第二份 Keep 宣告：數字或 CJK 同形字代字母（`Keep ign0red`、
@@ -116,7 +116,7 @@ CREDENTIAL_PATTERNS = (
     "*.tfstate*", "*.tfvars",  # Terraform state 與變數檔常含明文密鑰
 )
 # 編譯產物的檔名照抄原始碼的型別名，`*credential*` 會命中 SDK 的型別（issue #115，2026-12-04～08 實測擋下的兩類）：
-# JVM／Android 的 `InternalAuthCredential$Companion.class`／`.dex`，與 Xcode 索引的 `records/<兩碼>/ASCredentialIdentity.h-<ID>`。
+# JVM／Android 的 `InternalAuthCredential$Companion.class`／`.dex`，與 Xcode 索引的 `records/<ID 末兩碼>/ASCredentialIdentity.h-<ID>`。
 # 只有路徑最後一段長成這兩種形狀時，才不比對 `*credential*`，其他憑證形狀與目錄段照比；形狀比對原始檔名、分大小寫、
 # 不做 NFKC，全形或尾端空白的變形照擋。
 COMPILED_EXEMPT_PATTERNS = ("*credential*",)
@@ -549,7 +549,7 @@ def compiled_artifact(parts):
     if COMPILED_NAME_RE.fullmatch(name):
         return True
     return len(parts) >= 3 and parts[-3] == "records" and bool(XCODE_RECORD_DIR_RE.fullmatch(parts[-2])) \
-        and bool(XCODE_RECORD_NAME_RE.fullmatch(name))
+        and bool(XCODE_RECORD_NAME_RE.fullmatch(name)) and name.endswith(parts[-2])
 
 
 def credential_path(parts):
