@@ -40,7 +40,8 @@ PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base
     沒有 MERGED PR 的路徑時查：detached HEAD 或已刪 branch 上的 stash、每條 branch 都走 MERGED PR 路徑時的 stash 都判不到；refs/stash 是整個 repo 共用的，清 worktree 不會刪掉它，只是沒人提醒它還在；
   - 工具專屬產物目錄（REBUILDABLE 等舊白名單）的內容不逐檔檢查；其他 ignored 目錄逐檔比對檔名，只認得
     CREDENTIAL_PATTERNS 列的憑證形狀與巢狀 `.git`，內容不判讀：憑證改了名字、使用者手寫的筆記、本地設定，
-    都要靠 issue session 在 `Keep ignored` 欄宣告；
+    都要靠 issue session 在 `Keep ignored` 欄宣告；檔名長成編譯產物（`*.class`、`*.dex`、Xcode 索引
+    `records/<兩碼>/<原始檔>-<ID>`）的不比對 `*credential*`，取了這種名字的憑證判不到；
   - 根目錄 `.venv`、`.pytest_cache`、`.husky/_` 內「沒有 tracked 檔」的比對（fold_path）只在 APFS 窮舉過：HFS+ 會忽略零寬字元，
     commit 路徑 `.ve<U+200C>nv/t` 比對不到；ext4 casefold、ZFS、NTFS 未驗；
   - result.md 備註或其他欄裡用白名單內字元寫成的第二份 Keep 宣告：數字或 CJK 同形字代字母（`Keep ign0red`、
@@ -114,6 +115,14 @@ CREDENTIAL_PATTERNS = (
     ".npmrc", ".netrc", ".pypirc", ".pgpass", ".htpasswd", "*kubeconfig*", "*.ovpn", "*.kdbx",  # token、密碼、連線設定
     "*.tfstate*", "*.tfvars",  # Terraform state 與變數檔常含明文密鑰
 )
+# 編譯產物的檔名照抄原始碼的型別名，`*credential*` 會命中 SDK 的型別（issue #115，2026-12-04～08 實測擋下的兩類）：
+# JVM／Android 的 `InternalAuthCredential$Companion.class`／`.dex`，與 Xcode 索引的 `records/<兩碼>/ASCredentialIdentity.h-<ID>`。
+# 只有路徑最後一段長成這兩種形狀時，才不比對 `*credential*`，其他憑證形狀與目錄段照比；形狀比對原始檔名、分大小寫、
+# 不做 NFKC，全形或尾端空白的變形照擋。
+COMPILED_EXEMPT_PATTERNS = ("*credential*",)
+COMPILED_NAME_RE = re.compile(r"[A-Za-z0-9_$]+\.(?:class|dex)")
+XCODE_RECORD_DIR_RE = re.compile(r"[0-9A-Z]{2}")
+XCODE_RECORD_NAME_RE = re.compile(r"[A-Za-z0-9_+]+\.(?:h|hh|hpp|m|mm|c|cc|cpp|swift)-[0-9A-Z]+")
 # session 自報做完的值。merged 是 #104 之前的寫法（merge 後才寫），已開著的 session 還會寫，照認、判定與 done 相同。
 DONE_STATUSES = ("done", "merged")
 PS_FORMAT = "pid=,ppid=,pgid=,tpgid=,args="
@@ -527,10 +536,26 @@ def norm_name(name):
     return norm.casefold().rstrip(" \t.")
 
 
-def credential_name(name):
+def credential_name(name, compiled=False):
     """路徑的一段是否像憑證檔。"""
     norm = norm_name(name)
-    return any(fnmatch.fnmatchcase(norm, pat) for pat in CREDENTIAL_PATTERNS)
+    return any(fnmatch.fnmatchcase(norm, pat) for pat in CREDENTIAL_PATTERNS
+               if not (compiled and pat in COMPILED_EXEMPT_PATTERNS))
+
+
+def compiled_artifact(parts):
+    """檔案路徑（已切段）的最後一段是不是 COMPILED_EXEMPT_PATTERNS 那段註解說的編譯產物形狀。"""
+    name = parts[-1]
+    if COMPILED_NAME_RE.fullmatch(name):
+        return True
+    return len(parts) >= 3 and parts[-3] == "records" and bool(XCODE_RECORD_DIR_RE.fullmatch(parts[-2])) \
+        and bool(XCODE_RECORD_NAME_RE.fullmatch(name))
+
+
+def credential_path(parts):
+    """檔案路徑任一段像憑證檔；最後一段是編譯產物形狀時不比對 COMPILED_EXEMPT_PATTERNS。"""
+    compiled = compiled_artifact(parts)
+    return any(credential_name(p, compiled and i == len(parts) - 1) for i, p in enumerate(parts))
 
 
 def bare_repo(path):
@@ -564,7 +589,7 @@ def scan_ignored(wt, rel, tracked, cache):
     parts = rel.rstrip("/").split("/")
     if any(norm_name(p) == ".git" for p in parts):
         hits.append((rel.rstrip("/"), "git"))
-    elif not rel.endswith("/") and any(credential_name(p) for p in parts):
+    elif not rel.endswith("/") and credential_path(parts):
         hits.append((rel, "credential"))
     top = Path(wt, *parts)
     # status 不列 `.git`（含 gitfile），巢狀 repo 的內容會逐項列成 ignored：往上找到 worktree 根目錄為止
@@ -585,7 +610,7 @@ def scan_ignored(wt, rel, tracked, cache):
             path = Path(dirpath, name).relative_to(wt).as_posix()
             if norm_name(name) == ".git":
                 hits.append((path, "git"))
-            elif name in filenames and any(credential_name(p) for p in path.split("/")):
+            elif name in filenames and credential_path(path.split("/")):
                 hits.append((path, "credential"))
     if errors:
         hits.append((rel.rstrip("/"), "unreadable"))
