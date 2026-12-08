@@ -7,6 +7,9 @@ worktree 並回報。全部檢查都會跑完，一次列出所有原因。exit 
 只讀：`git fetch` 只更新遠端 ref，其餘是 git／gh／lsof／ps 的查詢與 `stall-check.py --json`，不關 session、
 不刪任何東西。
 
+交付檔是 `.worktrees/result.json`（issue #127：parse_result_json，Python 內建 JSON 解析、重複 key 擋）或過渡期的 result.md
+（parse_result，逐行解析，下面各段說的 result.md 寫法規則只適用它）；兩份同時存在就擋（read_result）。
+
 result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA、Candidate SHA、Dirty、Merged）不讀、不比對，缺了或
 寫錯都不擋（重複或後面接延續行照擋）：branch 取 `git worktree list`，交付清單的起點取 HEAD 與同 branch 各 MERGED PR（head
 在 HEAD 歷史上的）baseRefOid 的 merge-base，HEAD 由「PR head 等於 HEAD」綁定，dirty 由 git status 判，merge commit 取 PR read-back。
@@ -127,6 +130,8 @@ XCODE_RECORD_DIR_RE = re.compile(r"[0-9A-Z]{2}")
 XCODE_RECORD_NAME_RE = re.compile(r"[A-Za-z0-9_+]+\.(?:h|hh|hpp|m|mm|c|cc|cpp|swift)-[0-9A-Z]+")
 # session 自報做完的值。merged 是 #104 之前的寫法（merge 後才寫），已開著的 session 還會寫，照認、判定與 done 相同。
 DONE_STATUSES = ("done", "merged")
+# SKILL §2 模板的 Status 值（給 result-check.py 自查用；merged 是舊寫法，新寫一律用 done）
+STATUSES = ("working", "blocked", "awaiting verification", "ready for authorization", "done", "unknown")
 PS_FORMAT = "pid=,ppid=,pgid=,tpgid=,args="
 PS_RE = re.compile(r"\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)(?:\s(.*))?$")
 KEYS = ("Issue", "Status", "Worktree", "Branch", "Base SHA", "Candidate SHA", "Dirty", "Files changed", "Keep ignored",
@@ -154,6 +159,87 @@ KEEP_LOOSE_RE = re.compile("[\\W_]*".join("keep") + "[\\W_]*" + "[\\W_]*".join("
 ALLOWED_RANGES = ((0x20, 0x7E), (0xA7, 0xA7), (0xB7, 0xB7), (0xD7, 0xD7), (0x2010, 0x2027), (0x2190, 0x21FF),
                   (0x3000, 0x30FF), (0x3100, 0x312F), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xFF01, 0xFF9F), (0xFFE0, 0xFFEF))
 ENTITY_RE = re.compile(r"&#?\w+;")
+# result.json（issue #127）：key 與 result.md 的欄位名相同，值一律是字串、逐字比對（不去空白、不去不可見字元，寫錯就是
+# 不等於「無」或 done，照擋），所以不需要 result.md 的字元白名單、HTML entity 與 Keep ignored 次數檢查；Notes 等自由文字
+# 寫什麼都不影響判定。重複的 key、模板外的 key、缺必要欄位、值不是字串都擋。
+JSON_REQUIRED = tuple(k for k in KEYS if k not in DERIVED) + ("Open questions",)
+JSON_OPTIONAL = DERIVED + OPTIONAL + ("Notes",)
+# 兩份同時存在時判不出哪份是這一輪的自報：一律擋，不挑一份用。
+RESULT_NAMES = ("result.json", "result.md")
+
+
+class DuplicateKey(ValueError):
+    pass
+
+
+def no_duplicates(pairs):
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise DuplicateKey(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def parse_result_json(raw):
+    """result.json 的 bytes -> (fields, problems)，fields 的形狀與 parse_result 相同。只檢查結構（與 parse_result 一樣不判讀
+    兩個旗標與 Status 的值，那些由 self_report_problems／value_problems 判）。"""
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+    except DuplicateKey as e:
+        return {}, [f"result.json 的 key {e.args[0]!r} 出現不只一次：每個欄位只能寫一次"]
+    except UnicodeDecodeError:
+        return {}, ["result.json 不是 UTF-8"]
+    except (ValueError, RecursionError) as e:
+        return {}, [f"result.json 不是合法的 JSON：{e}"]
+    if not isinstance(data, dict):
+        return {}, ["result.json 最外層要是一個物件（{…}）"]
+    problems = []
+    unknown = [k for k in data if k not in JSON_REQUIRED + JSON_OPTIONAL]
+    if unknown:
+        problems.append(f"result.json 有模板外的 key：{unknown}；可用的 key 見 worktree-session SKILL §2")
+    missing = [k for k in JSON_REQUIRED if k not in data]
+    if missing:
+        problems.append(f"result.json 缺必要欄位：{missing}")
+    for key, value in data.items():
+        if key in JSON_REQUIRED + JSON_OPTIONAL and not isinstance(value, str):
+            problems.append(f"result.json 的 {key} 要是字串，實際是 {type(value).__name__}")
+    return {k: v for k, v in data.items() if k in JSON_REQUIRED + JSON_OPTIONAL and isinstance(v, str)}, problems
+
+
+def read_result(wt):
+    """回 (path, fields, problems)：採用 `.worktrees/` 底下哪一份交付檔。沒有就 (None, None, [])；result.json 與 result.md
+    同時存在就 (None, None, [原因])。存在卻不是一般檔的（目錄、斷掉的 symlink）當成沒有，由呼叫端決定擋不擋。"""
+    d = Path(wt) / ".worktrees"
+    present = [d / n for n in RESULT_NAMES if os.path.lexists(d / n)]
+    if len(present) > 1:
+        return None, None, ["result.json 與 result.md 同時存在，判不出哪份是這一輪的自報：只留一份（新寫的用 result.json，刪掉 result.md）"]
+    path = next((p for p in present if p.is_file()), None)
+    if path is None:
+        return None, None, []
+    if path.name == "result.json":
+        fields, problems = parse_result_json(path.read_bytes())
+    else:
+        fields, problems = parse_result(path.read_text(encoding="utf-8", errors="replace"))
+    return path, fields, problems
+
+
+def value_problems(fields, wt=None):
+    """給 issue session 寫完自查（result-check.py）：不管做完沒，值寫得對不對。Status 是不是 done 不在這裡判。"""
+    problems = []
+    if not fields.get("Issue") or fields["Issue"].lower().startswith("unknown"):
+        problems.append("Issue 是空的或 unknown：填 tracker 連結或編號")
+    status = fields.get("Status")
+    if status is not None and status not in STATUSES:
+        problems.append(f"Status 只能填 {' | '.join(STATUSES)}，實際 {status!r}")
+    if wt is not None and fields.get("Worktree") is not None and fields["Worktree"] != wt:
+        problems.append(f"Worktree 要是這個 worktree 的絕對路徑 {wt}，實際 {fields['Worktree']!r}")
+    for key in ("Pending authorization", "Blocker"):
+        if key in fields and fields[key] not in FIXED_VALUES:
+            problems.append(f"{key} 只能填「無」或「有」，實際 {fields[key]!r}；補充說明寫在 Notes")
+    if fields.get("Open questions") not in (None, "無") and fields.get("Pending authorization") == fields.get("Blocker") == "無":
+        problems.append("Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」")
+    return problems
 
 
 def run(cmd, cwd=None):
@@ -293,11 +379,11 @@ def query_prs(repo, branch):
     return data if isinstance(data, list) else None
 
 
-def self_report_problems(fields):
-    """第 2 條裡 issue session 自報、算不出來的欄位。"""
+def self_report_problems(fields, name="result.md"):
+    """第 2 條裡 issue session 自報、算不出來的欄位。name 是採用的交付檔檔名，只用在訊息。"""
     problems = []
     if not fields.get("Issue") or fields["Issue"].lower().startswith("unknown"):  # §2 規定填不出來時寫「unknown＋原因」
-        problems.append("result.md 的 Issue 欄是空的或 unknown")
+        problems.append(f"{name} 的 Issue 欄是空的或 unknown")
     if fields.get("Status") not in DONE_STATUSES:
         problems.append(f"Status 是 {fields.get('Status')!r}，不是 done")
     for key in ("Pending authorization", "Blocker"):
@@ -474,15 +560,15 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
     return problems
 
 
-def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None, others=()):
+def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None, others=(), name="result.md"):
     """第 2、4 條：result.md 的自報欄位（authorized 時不看）、result.md 比 HEAD 最後一次移動新（authorized 時不看），
     以及現在這條 branch 與 others（other_branches 找到的舊 branch）各自的交付都推導得出已在 base。
     PR 有沒有 merge 不讀 result.md：session 在 PR merge 前寫 done，之後沒人改 result.md 也照樣推導（issue #104）。"""
-    problems = [] if authorized else self_report_problems(fields)
+    problems = [] if authorized else self_report_problems(fields, name)
     if not authorized:
         moved = head_moved_at(wt)
         if moved is None or result_mtime is None or result_mtime < moved + 1:  # reflog 只到秒：同一秒判不出先後，擋
-            problems.append("result.md 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog")
+            problems.append(f"{name} 比 worktree HEAD 最後一次移動（reflog）舊，或讀不到 reflog")
     ctx = {"heads": set(), "fallback": set(), "branches": {branch, *(name for name, _ in others)}}
     problems += branch_delivery(repo, wt, branch, head, fetch, ctx=ctx)
     for name, tip in others:
@@ -688,7 +774,7 @@ def check_tree(wt, fields, authorized=False):
         fields = fields or {}
     elif fields.get("Keep ignored") != "無":  # 不給預設值：寫法變形時 fields 沒有這欄，也要擋
         doomed = sorted(r for r in ignored if r.split("/")[0] != ".worktrees")
-        problems.append(f"result.md 的 Keep ignored 不是「無」（{fields.get('Keep ignored')!r}），有 issue session 要保留的 ignored 檔；"
+        problems.append(f"交付檔的 Keep ignored 不是「無」（{fields.get('Keep ignored')!r}），有 issue session 要保留的 ignored 檔；"
                         f"清掉會一起刪的 ignored 項目 {len(doomed)} 個（/ 結尾是整個目錄）：{doomed[:20]}")
     disposable = split_paths(fields.get("Disposable secrets"))
     secrets, repos, unreadable, roots, nested = [], [], [], {}, {}
@@ -722,10 +808,10 @@ def check_tree(wt, fields, authorized=False):
     if root.is_dir():
         for p in root.rglob("*"):
             rel = p.relative_to(root).as_posix()
-            if rel != "result.md":
+            if rel not in RESULT_NAMES:
                 extra.append(rel)
     if extra:
-        problems.append(f".worktrees/ 內除了 result.md 還有別的（可能是巢狀 worktree）：{sorted(extra)[:5]}")
+        problems.append(f".worktrees/ 內除了 result.json／result.md 還有別的（可能是巢狀 worktree）：{sorted(extra)[:5]}")
     return problems
 
 
@@ -846,35 +932,37 @@ def evaluate(repo, wt, fetch=True, authorized=False):
         return ["worktree 沒有 branch（detached HEAD）"], {}
     if any(p != wt and p.startswith(wt + "/") for p, _ in entries):
         return ["這個 worktree 底下還有巢狀 worktree"], {}
-    result = Path(wt) / ".worktrees" / "result.md"
-    fields, problems = None, []
-    if result.is_file():
-        fields, problems = parse_result(result.read_text(encoding="utf-8", errors="replace"))
+    result, fields, problems = read_result(wt)
     if authorized:
         # 這個模式下 result.md 只能讓判定更嚴。會讓判定變鬆的宣告（Disposable secrets）只在整份檔寫法合格（下面丟掉前
         # 沒有任何寫法問題）、且 Worktree 欄就是這個 worktree 時採用：被丟掉的寫法問題因此影響不到它。
         if fields is not None and (problems or fields.get("Worktree") != wt):
             fields.pop("Disposable secrets", None)
+        both = problems if fields is None else []
         problems = []
-        if fields is None and os.path.lexists(result):
-            problems.append(".worktrees/result.md 不是一般檔（目錄或斷掉的 symlink）")
+        broken = [n for n in RESULT_NAMES if os.path.lexists(Path(wt, ".worktrees", n)) and not Path(wt, ".worktrees", n).is_file()]
+        if fields is None and not both and broken:
+            problems.append(f".worktrees/{broken[0]} 不是一般檔（目錄或斷掉的 symlink）")
+    elif problems and fields is None:  # 兩份同時存在
+        return problems, {}
     elif fields is None:
-        return ["沒有 .worktrees/result.md，來源不明"], {}
+        return ["沒有 .worktrees/result.json 或 result.md，來源不明"], {}
     else:
         if fields.get("Worktree") != wt:
-            problems.append("result.md 的 Worktree 欄不等於這個 worktree")
+            problems.append(f"{result.name} 的 Worktree 欄不等於這個 worktree")
     rc, head = git(wt, "rev-parse", "HEAD")
     if rc != 0:
         return problems + ["讀不到 HEAD"], fields or {}
     head = head.strip()
     try:
-        mtime = os.stat(result).st_mtime
+        mtime = os.stat(result).st_mtime if result else None
     except OSError:
         mtime = None
     others = other_branches(wt, branch, entries)
     if others is None:
         problems.append("讀不到 worktree HEAD 的 reflog，判不出這個 worktree 用過哪些 branch")
-    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime, others or ())
+    problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime, others or (),
+                               result.name if result else "result.md")
     problems += check_tree(wt, fields, authorized)
     problems += check_idle(wt)
     return problems, {**(fields or {}), "head": head, "branch": branch}

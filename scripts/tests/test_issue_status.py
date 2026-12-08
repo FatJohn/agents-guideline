@@ -55,6 +55,19 @@ def write_result(wt, status="working", cand=None, dirty="0", merged="—", pendi
     )
 
 
+def write_result_json(wt, status="working", cand=None, dirty="0", merged="—", pending="無", blocker="無", **more):
+    """與 write_result 同一組事實寫成 result.json（issue #127）。"""
+    if cand is None:
+        cand = git(wt, "rev-parse", "--short", "HEAD")
+    d = Path(wt) / ".worktrees"
+    d.mkdir(exist_ok=True)
+    doc = {"Issue": "https://github.com/acme/widgets/issues/1", "Status": status, "Worktree": str(wt), "Branch": "x",
+           "Base SHA": "abc1234", "Candidate SHA": cand, "Dirty": dirty, "Files changed": "a.txt", "Keep ignored": "無",
+           "Verification": "未驗收", "PR / CI": "無", "Cross-issue risk": "無", "Pending authorization": pending,
+           "Blocker": blocker, "Merged": merged, "Open questions": "無", **more}
+    (d / "result.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+
 def pr(number, state, head="f" * 40):
     return {"number": number, "state": state, "url": f"https://github.com/acme/widgets/pull/{number}",
             "mergedAt": "2026-10-17T00:00:00Z" if state == "MERGED" else None, "headRefOid": head}
@@ -158,6 +171,60 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(f["Status"], "working")
         self.assertEqual((f["Blocker"], f["Merged"]), ("等答覆", "—"))
 
+
+    # --- result.json（issue #127）---
+    def test_json_and_md_with_same_facts_give_same_row(self):
+        """同一組事實寫成 result.md 與 result.json：狀態、原因、兩個旗標、是否報交付都相同。"""
+        wt = self.add_wt("a")
+        head = git(wt, "rev-parse", "HEAD")
+        cases = [
+            ({"status": "working"}, []),
+            ({"status": "working", "cand": "1234567"}, []),
+            ({"status": "working", "dirty": "3"}, []),
+            ({"status": "working", "cand": "PR1 abc1234（已 merge）"}, []),
+            ({"status": "blocked", "blocker": "有"}, []),
+            ({"status": "ready for authorization", "pending": "有"}, [pr(8, "OPEN", head)]),
+            ({"status": "ready for authorization"}, []),
+            ({"status": "done"}, [pr(8, "OPEN", head)]),
+            ({"status": "done"}, [pr(7, "MERGED", head)]),
+            ({"status": "done"}, []),
+            ({"status": "merged", "merged": "5f69d0a"}, [pr(7, "MERGED", head)]),
+            ({"status": "working"}, [pr(7, "MERGED", head)]),
+            ({"status": "unknown"}, []),
+            ({"status": "finished"}, []),
+        ]
+        keys = ("status", "reason", "reported_status", "pending_authorization", "blocker", "issue", "pr_text")
+        for kw, prs in cases:
+            with self.subTest(kw=kw, prs=prs):
+                d = Path(wt) / ".worktrees"
+                shutil.rmtree(d, ignore_errors=True)
+                write_result(wt, **kw)
+                md = self.rows(gh=prs)[self._rel("a")]
+                (d / "result.md").unlink()
+                write_result_json(wt, **kw)
+                js = self.rows(gh=prs)[self._rel("a")]
+                self.assertEqual({k: md[k] for k in keys},
+                                 {k: (js[k] or "").replace("result.json", "result.md") or None if k == "reason" else js[k] for k in keys})
+                self.assertEqual(iss.delivered(md), iss.delivered(js))
+
+    def test_json_both_files_or_bad_json_is_unknown(self):
+        wt = self.add_wt("a")
+        write_result(wt, status="done")
+        write_result_json(wt, status="done")
+        r = self.rows(gh=[])[self._rel("a")]
+        self.assertEqual((r["status"], r["reason"]), ("unknown", "result.json 與 result.md 同時存在"))
+        self.assertFalse(iss.delivered(r))
+        (Path(wt) / ".worktrees" / "result.md").unlink()
+        for bad, want in (('{"Status": "done", "Status": "done"}', "出現不只一次"), ('{"Status": "done"', "不是合法的 JSON"),
+                          ('["done"]', "最外層要是一個物件")):
+            with self.subTest(bad):
+                (Path(wt) / ".worktrees" / "result.json").write_text(bad, encoding="utf-8")
+                r = self.rows(gh=[])[self._rel("a")]
+                self.assertEqual(r["status"], "unknown")
+                self.assertIn("result.json 格式不對", r["reason"])
+                self.assertIn(want, r["reason"])
+                self.assertFalse(iss.delivered(r))
+
     def test_parse_slug_ssh_and_https(self):
         for url in ("git@github.com:acme/widgets.git", "https://github.com/acme/widgets",
                     "https://github.com/acme/widgets.git", "ssh://git@github.com/acme/widgets.git",
@@ -170,7 +237,7 @@ class IssueStatusTests(unittest.TestCase):
         self.add_wt("a")
         r = self.rows(gh=[])[self._rel("a")]
         self.assertEqual(r["status"], "unknown")
-        self.assertIn("無 result.md", r["reason"])
+        self.assertIn("無 result.json 或 result.md", r["reason"])
         self.assertIsNone(r["result_mtime"])
 
     def test_working_with_matching_sha_and_dirty_stays_working(self):
@@ -489,7 +556,7 @@ class IssueStatusTests(unittest.TestCase):
         self.assertIn("blocker=等使用者決定", line_a)
         line_b = next(ln for ln in lines if ln.startswith(self._rel("b")))
         self.assertIn("unknown", line_b)
-        self.assertIn("無 result.md", line_b)
+        self.assertIn("無 result.json 或 result.md", line_b)
 
     def test_unknown_line_carries_reason_and_result_mtime(self):
         wt = self.add_wt("a")
@@ -497,7 +564,7 @@ class IssueStatusTests(unittest.TestCase):
         self.commit(wt)
         rc, out, _ = self.run_main(gh=[])
         self.assertIn("Candidate SHA ≠ HEAD", out)
-        self.assertRegex(out, r"result\.md mtime \d{4}-\d\d-\d\dT")
+        self.assertRegex(out, r"result mtime \d{4}-\d\d-\d\dT")
 
     def test_not_a_git_repo_exits_nonzero(self):
         plain = self.root / "plain"
