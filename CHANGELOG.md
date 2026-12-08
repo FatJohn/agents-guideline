@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-09
+
+- **同一天再更新 release 時，tag `changes-<日期>` 移到觸發這次更新的 commit**（#138）：`.github/workflows/changelog-release.yml` 的同日更新分支在改完內文後直接改 tag ref，Releases 頁的內文、tag 與 source code 一致；第一次建立不變。`changes-2026-12-08` 在本 PR merge 後手動移到最後一次改 12-08 段的 commit。不必動手。
+
 ## 2026-12-08
 
 - **usage-review `human` 報表的盤點轉發子計數也認 `result.json`**（#134）：`relays_result_md` 改成數提到 `result.md` 或 `result.json` 的轉發，同一則兩種都提到只算一次；欄名不變。12-08 以前的報表不重算。不必動手。
