@@ -73,6 +73,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `first`、`last`、`requests` | 窗口內事件最早／最晚時間；歸屬於它的 req 數 |
 | `prompt_chars` | 第一則 user 訊息（派工 prompt）長度 |
 | `final_chars`、`final_head` | 最終報告的長度與前 400 字：有 `SubagentHandback` 呼叫時取其 `message`，否則取最後一段非空 assistant 文字 |
+| `card_line` | type 含 `verifier` 時為同一份最終報告的第二行（不受 400 字截斷，最多 300 字）：判定卡的欄位行，見 `global/shared/skills/handoff/SKILL.md` §3；其他角色與只有一行的報告為空字串；舊版 extract 的輸出沒有這個鍵 |
 | `handback` | 是否呼叫過 `SubagentHandback` |
 | `tools` | `{工具名: 次數}`，依 tool_use id 去重；含 `SubagentHandback` 本身 |
 | `tool_errors` | `is_error` 的 tool_result 數 |

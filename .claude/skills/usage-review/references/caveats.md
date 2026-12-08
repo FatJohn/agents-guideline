@@ -109,7 +109,7 @@
     出處：`<REPO>/docs/dispatch.md` §1『驗證不自驗』（唯讀角色也受影響）。
 
 20. **啟發式分類要標示**
-    現象：verifier 判定 regex、`bash_writes_heuristic`、`out_est`、`humans[].kind` 都是依文字樣式猜的。
+    現象：`bash_writes_heuristic`、`out_est`、`humans[].kind` 都是依文字樣式猜的。verifier 判定與首輪不在此列：改讀判定卡第二行的欄位行（`card_line`），欄位缺或不合法歸 `(invalid-fields)`，不從內文猜；代價是欄位行上線前的回報全歸這一類，跨上線日比較判定分布時只能看上線後的窗口。
     影響：會有誤判與漏判；regex 誤判在舊分析中常需要人工改判。
     處理：這類欄位名帶 `_heuristic` 或在 `schema.md` 標明啟發式；回報時要註明，重要結論回頭抽樣核對原文。
 
