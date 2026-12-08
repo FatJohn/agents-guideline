@@ -607,6 +607,25 @@ class IssueStatusTests(unittest.TestCase):
         self.assert_clean_check_hint(got[str(o)], other, o)
         self.assert_clean_check_hint(got[str(nested)], self.repo, nested)
 
+    def test_watch_clean_check_command_is_absolute_and_quoted_for_relative_linked_repo_arg(self):
+        spaced = self.root / "主 repo"
+        self.repo.rename(spaced)
+        self.repo = spaced
+        wt = self.repo / "wt 一"
+        git(self.repo, "worktree", "add", "-q", "-b", "feat/spaced", str(wt))
+        self.merged_result(wt)
+        cwd = os.getcwd()
+        os.chdir(wt)  # --repo 給相對路徑，而且是 linked worktree
+        self.addCleanup(os.chdir, cwd)
+        out = io.StringIO()
+        with mock.patch.object(iss, "query_prs", mock.Mock(return_value=[pr(1, "MERGED")])), \
+                mock.patch.object(iss.time, "sleep", mock.Mock(side_effect=AssertionError("不該再等"))), \
+                redirect_stdout(out):
+            self.assertEqual(iss.main(["--repo", ".", "--watch", "10", "--exit-on-event"]), 0)
+        lines = [ln.split("] ", 1)[1] for ln in out.getvalue().splitlines()]
+        self.assertEqual(len(lines), 1, lines)
+        self.assert_clean_check_hint(lines[0], self.repo, wt)
+
     def test_one_shot_listing_has_no_clean_check_hint(self):
         a = self.add_wt("a")
         self.merged_result(a)
