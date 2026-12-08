@@ -28,7 +28,9 @@ jobs:
           date=$(python3 scripts/changelog-release.py --notes-file "$notes")
           tag="changes-$date"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$date" --notes-file "$notes"
+            gh release edit "$tag" --title "$date" --notes-file "$notes" --target "$GITHUB_SHA"
+            # 既有 tag 不會因 release 的 target 改變而移動，要直接改 ref；內文先更新，移 tag 失敗時 run 變紅但內文仍是新的。
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true >/dev/null
           else
             gh release create "$tag" --title "$date" --notes-file "$notes" --target "$GITHUB_SHA"
           fi
