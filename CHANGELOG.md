@@ -8,6 +8,7 @@
 
 ## 2026-12-08
 
+- **verifier 判定卡第二行改成機器可讀的欄位行，usage-review 改讀欄位**（#129）：判定卡第一行 `<狀態>：<下一步>` 不變；第二行固定為 `狀態=<四值之一>; 受驗狀態=<SHA[+指紋]|非 git>; 輪次=<n>`，取代卡尾的受驗狀態行，Claude 與 Codex 的 verifier 同步；delta brief 要寫第幾輪。`usage-review` 的 `verifier` 與 `weekly` 判定、首輪只讀這行，缺或不合法歸 `(invalid-fields)`，舊格式回報全在這類。symlink 安裝 pull 後即生效；Codex 要跑 `python3 scripts/sync-codex-agents.py --apply --update` 重裝 agent TOML。
 - **`result.md` 的 `Pending authorization`／`Blocker` 只收「無」「有」，補充寫在 `Open questions`／`Notes`**（#126）：`worktree-clean-check.py` 對這兩欄「無」通過、「有」擋下，其他值以「格式不對」擋下並寫明可填的值；`Blocker` 後面新增的 `Open questions`（待答題號）與 `Notes`（已答的題、範圍外後續、補充）給人看、不判讀，多行與全形標點都不擋。`issue-status.py`、`worktree-session` skill 模板、handoff §5 同步。舊寫法判定不變（整欄只寫「無」照過、其他照擋），已開著的 session 不必改寫。symlink 安裝 pull 後即生效；正在跑的監看要重掛才會套用新的欄位讀法。
 - **`issue-status.py --watch` 對等 merge 的 worktree 每 1 分鐘重查 PR**（#125）：`result.md` 自報 `done`、上次查到 OPEN PR 的 worktree，PR 查詢快取滿 60 秒就重查，使用者在 GitHub 上 merge 後約 1 分鐘內報交付；其他 worktree 維持 5 分鐘（共用 `gh` 額度）。symlink 安裝 pull 後即生效；正在跑的監看要重掛才會套用。
 - **盤點 session 只要還有沒清的 issue worktree 就一直掛著監看**（#122）：`worktree-session` skill §2 與 `references/cli.md` 把掛監看的條件改成跟角色無關。起了有 worktree 的 session 的那個 session（含旁支 session、沒有交接卡就接手的、使用者說「派出去就好」的）都要掛，只有使用者明說停掉才停。收到 `delivered` 後只要還有沒清的 worktree，就在回覆使用者之前重掛、不問；新 session 開在別的 repo 時加上它的 `--repo`。使用者只給一句指令也照寫 brief 與 `result.md`。旁支 session 收到 `delivered` 照「直接清」清自己起的 worktree。symlink 安裝 pull 後即生效。
