@@ -10,6 +10,7 @@
 
 ## 2026-12-09
 
+- **usage-review `human` 報表的盤點轉發子計數只認交付檔本身**（#136）：`relays_result_md` 只數提到檔名正好是 `result.md`／`result.json` 的轉發（可帶 `.worktrees/` 之類的路徑前綴），`research-result.md`、`research_result.json` 這類旁支結果檔不再算進來；轉發本身的判定不變。過去的報表不重算。不必動手。
 - **同一天再更新 release 時，tag `changes-<日期>` 移到觸發這次更新的 commit**（#138）：`.github/workflows/changelog-release.yml` 的同日更新分支在改完內文後直接改 tag ref，Releases 頁的內文、tag 與 source code 一致；第一次建立不變。`changes-2026-12-08` 在本 PR merge 後手動移到最後一次改 12-08 段的 commit。不必動手。
 
 ## 2026-12-08

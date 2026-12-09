@@ -102,7 +102,7 @@ python3 <SK>/scripts/report.py escapes --data "$TMPDIR/ur-data.json" --prs "$TMP
 | `harness` | 開頭是 `<bash-input>`／`<bash-stdout>`／`<bash-stderr>`（`!` 指令回顯）或 `[Request interrupted` | 不算 |
 | `test_prompt` | session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；或 session 第一則含 `reply with`／`reply only`／`不要用任何工具`、skill 對照測試的兩句固定開場 | 不算 |
 | `brief` | session 第一則（`harness` 不算第一則）且超過 400 字 | 不算 |
-| `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到交付檔（`result.md` 或 `result.json`，兩種都提到算一則）的，報表欄名沿用 `relays_result_md` | 不算 |
+| `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到交付檔（檔名正好是 `result.md` 或 `result.json`，可帶路徑前綴，`foo-result.md` 這類不算；兩種都提到算一則）的，報表欄名沿用 `relays_result_md` | 不算 |
 | `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」；不是問句（結尾「嗎」「呢」或問號），沒有「不要／先不／暫緩」等否定、緊貼的「不／沒／還沒 merge」、`merge conflict`、`merged`；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
 | `done` | 120 字以內、含「做完」；問句（「這邊做完了？」）也算，同樣是使用者在收尾那一步打的字 | 算 |
 | `cleanup` | 40 字以內、整則只有「清」或「關」，或含「清掉」「關掉」「刪掉」；不是問句，沒有「不要／不用／不」等否定 | 算 |

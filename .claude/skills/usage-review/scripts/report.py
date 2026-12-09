@@ -1150,7 +1150,8 @@ DECISION_INLINE_RE = re.compile(r"(\d)\s+(\S+)")
 DECISION_INLINE_FULL_RE = re.compile(r"(\d\s+\S+\s*)+")
 DECISION_ACCEPT_RE = re.compile(r"^(ok|好|可以|同意|要|做|開|跑|補|對|是|授權|merge|合併|清|刪|刪掉|關|go|yes|送|照建議|都好|沒問題)"
                                 r"[\s，,。.!]*(.{0,6})$", re.I)
-RESULT_FILES = ("result.md", "result.json")
+# A delivery file is named exactly result.md / result.json; a path prefix is fine, foo-result.md is a side file.
+RESULT_FILE_RE = re.compile(r"(?<![A-Za-z0-9_.-])result\.(?:md|json)")
 # worktree-clean-check.py output (text or --json)
 CC_PASS = "可以直接清"
 CC_BLOCK = "保留，不要直接清"
@@ -1328,7 +1329,7 @@ def cmd_human(ctx, win, args):
         for key in (week(t), "合計"):
             c = weeks[key]
             c[cls] += 1
-            if cls == "relay" and any(n in (m.get("text") or "") for n in RESULT_FILES):
+            if cls == "relay" and RESULT_FILE_RE.search(m.get("text") or ""):
                 c["relay_result_file"] += 1
     wrows = []
     for key in sorted(k for k in weeks if k != "合計") + (["合計"] if weeks else []):
@@ -1342,7 +1343,7 @@ def cmd_human(ctx, win, args):
                     ["week", "human_msgs", "merge_approvals", "merge_conditional", "done", "cleanup", "gate_msgs", "gate_share",
                      "human_per_merge", "briefs", "relays", "relays_result_md", "test_prompts", "harness_msgs"], wrows,
                     "分類是啟發式（前綴、長度、關鍵字）。human_msgs 不含 brief（session 第一則且超過 400 字）、盤點轉發（relays）、"
-                    "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。relays_result_md＝relays 裡提到交付檔（result.md 或 result.json）的則數，兩種都提到算一則。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals。")]
+                    "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。relays_result_md＝relays 裡提到交付檔（檔名正好是 result.md 或 result.json，foo-result.md 這類不算）的則數，兩種都提到算一則。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals。")]
 
     waits = []
     for t, _, cls, m in msgs:

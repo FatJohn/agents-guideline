@@ -120,6 +120,18 @@ class HumanTests(unittest.TestCase):
         total = next(r for r in tables(report.make_report(data, "human", tz="UTC"))["weekly"]["rows"] if r["week"] == "合計")
         self.assertEqual((total["relays"], total["relays_result_md"]), (3, 2))
 
+    def test_relays_mentioning_only_side_result_files_do_not_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            H.write_jsonl(root / SLUG / "sess-r2.jsonl", [
+                u(H.ts("06:00:00"), "盤點 session：旁支已寫好 research-result.md，請讀", sid="sess-r2"),
+                u(H.ts("06:01:00"), "盤點 session：看 foo-result.md 和 research_result.json", sid="sess-r2"),
+                u(H.ts("06:02:00"), "盤點 session：看 .worktrees/result.json", sid="sess-r2"),
+                u(H.ts("06:03:00"), "盤點 session：把 `result.md` 改掉", sid="sess-r2")])
+            data = H.run_extract(str(root), "--human-text")
+        total = next(r for r in tables(report.make_report(data, "human", tz="UTC"))["weekly"]["rows"] if r["week"] == "合計")
+        self.assertEqual((total["relays"], total["relays_result_md"]), (4, 2))
+
     def test_questions_negations_and_look_alikes_are_not_gates(self):
         s = {"slug": SLUG}
         cases = {"不錯，merge": "merge", "沒問題 merge": "merge", "不 merge": "other", "還沒 merge": "other",
