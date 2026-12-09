@@ -10,6 +10,7 @@
 
 ## 2026-12-09
 
+- **`ticket-format` 補標題、prefix、label 規則，描述改成先寫情況**（#140）：標題不用規格代號、問題票寫看得到的症狀；prefix 只在同一清單混放多團隊時加，值與 label 清單交給專案規定，label 在 ClickUp 指 Tags；描述段落改成〈情況〉→〈重現步驟〉→〈要做什麼〉→〈驗收條件〉，〈情況〉必寫；括號裡的完整說明拆成獨立句。舊格式票改描述時不整份重排。symlink 安裝 pull 後即生效。
 - **usage-review `human` 報表的盤點轉發子計數只認交付檔本身**（#136）：`relays_result_md` 只數提到 `result.md`／`result.json` 且前面沒連著英數、`_`、`.`、`-` 的轉發（可帶 `.worktrees/` 之類的路徑前綴），`research-result.md`、`research_result.json` 這類旁支結果檔不再算進來；轉發本身的判定不變。過去的報表不重算。不必動手。
 - **同一天再更新 release 時，tag `changes-<日期>` 移到觸發這次更新的 commit**（#138）：`.github/workflows/changelog-release.yml` 的同日更新分支在改完內文後直接改 tag ref，Releases 頁的內文、tag 與 source code 一致；第一次建立不變。`changes-2026-12-08` 在本 PR merge 後手動移到最後一次改 12-08 段的 commit。不必動手。
 
