@@ -86,6 +86,7 @@
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
+| worktree-session §2「條件式 merge」的條件 | 腳本 | `scripts/merge-gate.py` 的 `judge` `check_brief` `check_verification` | fail-closed；issue session merge 前跑，exit 0 才 merge；高風險側由 session 判、以 `--risk` 宣告，腳本只讀宣告；merge 指令帶 `--match-head-commit` 由 GitHub 擋 head 已變 |
 | worktree-session §3「直接清」的條件 | 腳本 | `scripts/worktree-clean-check.py` 的 `check_delivery` `check_tree` `idle_problems` | fail-closed；盤點 session 清 worktree 前跑；交付檔（`result.json`，過渡期 `result.md`）的可推導欄位（`DERIVED`）不讀；使用者說做完或授權清時帶 `--user-authorized`，不看自報欄位與 `Keep ignored` |
 | writing-principles 可機械判定的原則 | 腳本 | `global/shared/skills/writing-principles/scripts/check_docs.py` 的 `check_header` `check_links` `check_heading_refs` | 寫文件與 verifier 驗文件時跑 |
 | `maintain-guideline` §3：公開 repo 不寫非公開專案真名 | 腳本 | `scripts/private-names-check.py` 的 `staged_findings` `message_findings` | 只在 clone 設了 `core.hooksPath` 與 `privateNames.file` 時擋 commit；`--no-verify`、rebase、cherry-pick、無衝突 merge 繞得過；PR 內文、issue 不擋 |
