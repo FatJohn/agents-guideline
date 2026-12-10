@@ -39,6 +39,14 @@ CTX_BUCKETS = (("lt100k", None, 100_000), ("100k_200k", 100_000, 200_000), ("200
 # line 2 of a verifier verdict card (handoff skill §3): status, verified state, round of the same product
 CARD_RE = re.compile(r"狀態=(CONVERGED|PROSE-ONLY|OPEN|INCONCLUSIVE); 受驗狀態=([0-9a-f]{40}(?:\+[0-9a-f]{12})?|非 git); 輪次=([1-9][0-9]*)")
 CARD_INVALID = "(invalid-fields)"
+# why a field line fails CARD_RE, checked in this order (the first one that applies wins)
+CARD_STATUS_RE = re.compile(r"(?<!受驗)狀態=([^;；]*)")
+CARD_STATE_RE = re.compile(r"受驗狀態=([^;；]*)")
+CARD_ROUND_RE = re.compile(r"輪次=([^;；]*)")
+CARD_STATUS_VALUES = ("CONVERGED", "PROSE-ONLY", "OPEN", "INCONCLUSIVE")
+CARD_STATE_VALUE_RE = re.compile(r"[0-9a-f]{40}(?:\+[0-9a-f]{12})?|非 git")
+CARD_INVALID_REASONS = ("missing_line", "no_fields", "bad_status", "bad_verified_state", "bad_round", "format")
+WAKE_KINDS = ("monitor_event", "monitor_expired", "bash_exit")
 
 # ---------------------------------------------------------------- small numeric helpers
 
@@ -662,11 +670,40 @@ def verdict_of(a):
     return c[0] if c else CARD_INVALID
 
 
+def card_invalid_reason(a):
+    """None for a valid field line, else the first CARD_INVALID_REASONS entry that applies."""
+    line = a.get("card_line") or ""
+    if CARD_RE.fullmatch(line):
+        return None
+    if not line.strip():
+        return "missing_line"
+    status, state, rnd = (rx.search(line) for rx in (CARD_STATUS_RE, CARD_STATE_RE, CARD_ROUND_RE))
+    if not (status or state or rnd):
+        return "no_fields"
+    if not status or status.group(1).strip() not in CARD_STATUS_VALUES:
+        return "bad_status"
+    if not state or not CARD_STATE_VALUE_RE.fullmatch(state.group(1).strip()):
+        return "bad_verified_state"
+    if not rnd or not re.fullmatch(r"[1-9][0-9]*", rnd.group(1).strip()):
+        return "bad_round"
+    return "format"
+
+
+def invalid_reasons_table(vers):
+    n = collections.Counter(card_invalid_reason(a) for a in vers)
+    rows = [[k, n[k]] for k in CARD_INVALID_REASONS if n[k]]
+    rows.append(["ALL", sum(n[k] for k in CARD_INVALID_REASONS)])
+    return table("invalid_reasons", f"判定卡欄位行缺漏原因（{CARD_INVALID} 的分組）", ["reason", "agents"], rows,
+                 "依序判第一個成立的原因：missing_line＝第二行空白或報告只有一行；no_fields＝第二行沒有任何 狀態=／受驗狀態=／輪次= 欄位；"
+                 "bad_status、bad_verified_state、bad_round＝該欄缺或值不合法（受驗狀態要 40 位 sha、可帶 +12 位，或「非 git」；輪次要正整數）；"
+                 "format＝三個值都合法但整行不符格式（多了文字、分隔符不對）。ALL 等於 invalid 總數。")
+
+
 def cmd_verifier(ctx, win, args):
     groups = collections.defaultdict(list)
-    for a in ctx.agents_in(win):
-        if "verifier" in ctx.agent_type(a):
-            groups[verdict_of(a)].append(ctx.agent_cost.get(a["id"], 0.0))
+    vers = [a for a in ctx.agents_in(win) if "verifier" in ctx.agent_type(a)]
+    for a in vers:
+        groups[verdict_of(a)].append(ctx.agent_cost.get(a["id"], 0.0))
     n_all = sum(len(v) for v in groups.values())
     total = sum(sum(v) for v in groups.values())
     order = ("CONVERGED", "PROSE-ONLY", "OPEN", "INCONCLUSIVE", CARD_INVALID)
@@ -674,7 +711,8 @@ def cmd_verifier(ctx, win, args):
     rows.append(["ALL", n_all, ratio(n_all, n_all), total, median([c for v in groups.values() for c in v])])
     return [table("verdicts", "verifier 判定分布", ["verdict", "agents", "agents_share", "cost_usd", "median_cost_usd"], rows,
                   "type 含 verifier 的 subagent，讀判定卡第二行的欄位行（狀態=…; 受驗狀態=…; 輪次=…，handoff skill §3）；"
-                  f"欄位行缺、格式不符或任一值不合法時歸 {CARD_INVALID}，不從內文猜。成本是該 subagent 全部 request，依開始時間歸窗口。")]
+                  f"欄位行缺、格式不符或任一值不合法時歸 {CARD_INVALID}，不從內文猜。成本是該 subagent 全部 request，依開始時間歸窗口。"),
+            invalid_reasons_table(vers)]
 
 
 # ---------------------------------------------------------------- agents
@@ -801,6 +839,40 @@ def prs_in(prs, win):
     return n
 
 
+def window_hours(ctx, win):
+    """Wall-clock hours of the window; an open end falls back to the first / last request inside it."""
+    reqs = ctx.reqs_in(win)
+    lo = ep(win.lo) if win.lo else (reqs[0]["_ep"] if reqs else None)
+    hi = ep(win.hi) if win.hi else (reqs[-1]["_ep"] if reqs else None)
+    return (hi - lo) / 3600 if lo is not None and hi is not None and hi > lo else None
+
+
+def wakes_table(ctx, win, npr):
+    agg = {k: [0, 0, 0.0, set()] for k in WAKE_KINDS}
+    for sid, s in ctx.sessions.items():
+        for w in s.get("wakes") or []:
+            if w["kind"] in agg and win.has(w["t"]):
+                agg[w["kind"]][0] += 1
+                agg[w["kind"]][3].add(sid)
+    for r in ctx.reqs:
+        k = r.get("wake_kind")
+        if k in agg and r["agent"] is None and win.has(r["wake_t"]):
+            agg[k][1] += 1
+            agg[k][2] += r["_usd"] or 0.0
+    hours = window_hours(ctx, win)
+    rows = []
+    for k in WAKE_KINDS + ("ALL",):
+        n, nreq, usd, sids = (agg[k] if k != "ALL" else
+                              [sum(agg[x][i] for x in WAKE_KINDS) for i in range(3)] + [set().union(*(agg[x][3] for x in WAKE_KINDS))])
+        rows.append([k, n, nreq, usd, ratio(usd, hours) if hours else None, ratio(usd, npr) if npr else None, len(sids)])
+    return table("wakes", f"監看叫醒（牆鐘 {hours or 0:,.0f} 小時）",
+                 ["kind", "wakes", "reqs", "cost_usd", "per_wall_hour_usd", "per_pr_usd", "sessions"], rows,
+                 "叫醒輪＝主對話的 task-notification 回合：monitor_expired＝Monitor 到期（重掛）、monitor_event＝Monitor 事件、"
+                 "bash_exit＝跑 issue-status.py --watch 的背景工作結束；判法在 extract（schema.md 的 wakes）。依通知時間歸窗口，"
+                 "成本算到下一個 user 回合前的主對話 request。牆鐘＝窗口起訖（開放端用窗口內第一筆／最後一筆 request）。"
+                 "舊版 extract 的輸出沒有 wakes，此表全為 0。")
+
+
 def cmd_weekly(ctx, win, args):
     reqs = ctx.reqs_in(win)
     usd = sum(r["_usd"] or 0.0 for r in reqs)
@@ -856,6 +928,20 @@ def cmd_weekly(ctx, win, args):
                         "相鄰兩次 verifier，前一次 final_head 有一處直接說可「機械結案」（前 6 字內有不／非／無法且中間沒有，、（的不算，"
                         "所在句子含如果／若／的話的不算）、下一次 description 含 delta，且其 brief 前 600 字在「上一輪／上次／前一次／第 N 輪」"
                         "這類字樣後、同一句 60 字內提到 OPEN／FAIL／INCONCLUSIVE／PROSE-ONLY（不分大小寫）。"))
+
+    tables.append(invalid_reasons_table(vers))
+
+    fams = collections.defaultdict(lambda: [0, 0.0, set()])
+    for r in main:
+        f = fams[ul.family(r.get("model"))]
+        f[0] += 1
+        f[1] += r["_usd"] or 0.0
+        f[2].add(r["sid"])
+    rows = [[k, v[0], v[1], ratio(v[1], main_usd), len(v[2])] for k, v in sorted(fams.items(), key=lambda kv: (-kv[1][1], kv[0]))]
+    tables.append(table("main_by_family", "主對話按 model family", ["family", "reqs", "cost_usd", "cost_share", "sessions"], rows,
+                        "主對話 request 依 request 時間歸窗口（兩端都套用）；cost_share 是占主對話成本；sessions＝窗口內有該 family 主對話 request 的 session 數，"
+                        "一個 session 換過 model 會在兩列各算一次。"))
+    tables.append(wakes_table(ctx, win, npr))
 
     forks = fork_parents(ctx)
     fork_usd = collections.defaultdict(float)

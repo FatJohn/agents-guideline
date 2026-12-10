@@ -639,6 +639,70 @@ class WeeklyTests(unittest.TestCase):
         self.assertIsNone(report.REVIEW_RE.search("refresh the preview cache"))
         self.assertIsNotNone(report.REVIEW_RE.search("Fresh code-review of PR-1"))
 
+    def test_main_by_family_cost_share_and_sessions(self):
+        fam = {r["family"]: r for r in rows(self.rep(windows=["w=2031-01-02T00:01:00Z..2031-01-02T20:00:00Z"]), "main_by_family")}
+        main_usd = 0.0104 + 0.742 + 0.022 + 0.003            # both ends apply: m1 (00:00) and m5 (20:00) are outside
+        self.assertEqual(list(fam), ["opus", "sonnet", "other"])
+        self.assertEqual((fam["opus"]["reqs"], fam["opus"]["sessions"]), (3, 1))
+        self.assertAlmostEqual(fam["opus"]["cost_usd"], 0.7744, places=9)
+        self.assertAlmostEqual(fam["opus"]["cost_share"], 0.7744 / main_usd, places=9)
+        self.assertEqual((fam["sonnet"]["sessions"], fam["other"]["reqs"], fam["other"]["cost_usd"]), (1, 1, 0.0))
+        self.assertNotIn("worker", fam)                       # subagent requests are not main
+
+    def wake_data(self):
+        data = copy.deepcopy(self.data)
+        data["sessions"][SID_A]["wakes"] = [{"t": ts("01:59:00"), "kind": "monitor_event"},
+                                            {"t": ts("02:29:00"), "kind": "monitor_expired"},
+                                            {"t": ts("19:59:00"), "kind": "bash_exit"},
+                                            {"t": ts("23:59:00", "01"), "kind": "bash_exit"}]
+        by_t = {r["t"]: r for r in data["reqs"] if r["agent"] is None}
+        for t, wt, kind in (("02:00:00", ts("01:59:00"), "monitor_event"), ("02:30:00", ts("02:29:00"), "monitor_expired"),
+                            ("20:00:00", ts("19:59:00"), "bash_exit"), ("00:00:00", ts("23:59:00", "01"), "bash_exit")):
+            by_t[ts(t)].update(wake_t=wt, wake_kind=kind)
+        return data
+
+    def test_wakes_by_kind_per_wall_hour_and_per_pr(self):
+        rep = report.make_report(self.wake_data(), "weekly", tz="UTC", prs=PRS, windows=["w=2031-01-02T00:00:00Z..2031-01-03T00:00:00Z"])
+        w = {r["kind"]: r for r in rows(rep, "wakes")}
+        self.assertEqual(list(w), ["monitor_event", "monitor_expired", "bash_exit", "ALL"])
+        self.assertEqual((w["monitor_event"]["wakes"], w["monitor_event"]["reqs"]), (1, 1))
+        self.assertAlmostEqual(w["monitor_event"]["cost_usd"], 0.742, places=9)
+        self.assertAlmostEqual(w["monitor_event"]["per_wall_hour_usd"], 0.742 / 24, places=9)
+        self.assertAlmostEqual(w["monitor_event"]["per_pr_usd"], 0.742 / 2, places=9)
+        # the 00:00 request belongs to a wake-up from the day before: by the wake's time it is outside the window
+        self.assertEqual((w["bash_exit"]["wakes"], w["bash_exit"]["reqs"]), (1, 1))
+        self.assertAlmostEqual(w["bash_exit"]["cost_usd"], 0.1, places=9)
+        self.assertEqual((w["ALL"]["wakes"], w["ALL"]["reqs"], w["ALL"]["sessions"]), (3, 3, 1))
+        self.assertAlmostEqual(w["ALL"]["cost_usd"], 0.864, places=9)
+        self.assertIn("24 小時", tables(rep)["wakes"]["title"])
+        open_end = rows(report.make_report(self.wake_data(), "weekly", tz="UTC", windows=["w=2031-01-02T00:00:00Z.."]), "wakes")
+        self.assertAlmostEqual(open_end[-1]["per_wall_hour_usd"], 0.864 / 20, places=9)   # open end: last request at 20:00
+        self.assertIsNone(open_end[-1]["per_pr_usd"])
+        old = {r["kind"]: r for r in rows(self.rep(), "wakes")}                           # data without wakes fields
+        self.assertEqual((old["ALL"]["wakes"], old["ALL"]["reqs"]), (0, 0))
+
+    def test_invalid_reasons_add_up_to_invalid_fields(self):
+        rep = self.rep()
+        reasons = {r["reason"]: r["agents"] for r in rows(rep, "invalid_reasons")}
+        self.assertEqual(reasons, {"no_fields": 1, "ALL": 1})                             # ag4: "1. PASS"
+        self.assertEqual(reasons["ALL"], rows(rep, "verifier_rounds")[0]["invalid_fields"])
+        ver = {r["reason"]: r["agents"] for r in rows(report.make_report(copy.deepcopy(self.data), "verifier", tz="UTC"), "invalid_reasons")}
+        self.assertEqual(ver["ALL"], 1)
+
+    def test_card_invalid_reason_directly(self):
+        for line, expected in ((card("OPEN"), None), (card("OPEN", 3, "非 git"), None), ("", "missing_line"), ("  ", "missing_line"),
+                               ("1. PASS", "no_fields"), ("OPEN：低風險", "no_fields"),
+                               (card("REOPENED"), "bad_status"), (card("open"), "bad_status"),
+                               (f"受驗狀態={SHA}; 輪次=1", "bad_status"),
+                               (card("OPEN", 1, "portal " + SHA), "bad_verified_state"), (card("OPEN", 1, SHA[:12]), "bad_verified_state"),
+                               (f"狀態=OPEN; 輪次=1", "bad_verified_state"),
+                               (card("OPEN", "delta（read-back 級）"), "bad_round"), (card("OPEN", 0), "bad_round"),
+                               (card("OPEN").replace("; ", "；"), "format"), (card("OPEN").replace("; ", ";"), "format"),
+                               ("判定：" + card("OPEN"), "format"),
+                               (f"受驗狀態={SHA}; 狀態=OPEN; 輪次=1", "format")):   # 受驗狀態= is not read as 狀態=
+            self.assertEqual(report.card_invalid_reason({"card_line": line}), expected, line)
+        self.assertEqual(report.card_invalid_reason({}), "missing_line")
+
     def test_tokens_count_unpriced_output(self):
         s = rows(self.rep(prs=PRS), "summary")[0]
         total = sum(r["inp"] + r["cw"] + r["cr"] + r["out_raw"] for r in self.data["reqs"])
