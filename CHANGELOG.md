@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-11
+
+- **usage-review `weekly` 直接報監看叫醒、主對話按 model 拆帳、判定卡欄位缺漏原因**（#143）：`extract.py` 新增 `sessions[].wakes` 與 request 的 `wake_t`／`wake_kind`，認出 Monitor 事件、Monitor 到期與 `issue-status.py --watch` 背景工作結束三種叫醒；`weekly` 多三張表：`wakes`（各類叫醒的輪數、request、成本、每牆鐘小時與每 PR）、`main_by_family`（主對話各 model family 的成本、占比、session 數）、`invalid_reasons`（`(invalid-fields)` 按缺第二行、沒有欄位、狀態／受驗狀態／輪次不合法、格式不符分組，`verifier` 子命令也有）。週量測報告格式把這三組列為固定項目，`weekly` 加上 `--exclude-project scratchpad`。舊的 extract 輸出沒有叫醒欄位，下次量測重跑 extract 即可，不必另外動手。
+
 ## 2026-12-09
 
 - **`ticket-format` 補標題、prefix、label 規則，描述改成先寫情況**（#140）：標題不用規格代號、問題票寫看得到的症狀；prefix 只在同一清單混放多團隊時加，值與 label 清單交給專案規定，label 在 ClickUp 指 Tags；描述段落改成〈情況〉→〈重現步驟〉→〈要做什麼〉→〈驗收條件〉，〈情況〉必寫；括號裡的完整說明拆成獨立句。舊格式票改描述時不整份重排。symlink 安裝 pull 後即生效。
