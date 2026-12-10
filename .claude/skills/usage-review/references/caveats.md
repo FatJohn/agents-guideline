@@ -144,3 +144,10 @@
     現象：`sessions[].prs` 記的是 session 裡出現過的 PR 連結；盤點 session 常一次連到多個 PR，驗收也可能派在沒有 `pr-link` 的 session。
     影響：多 PR 的 session 裡的 verifier／review 呼叫分不出是驗哪一個 PR；沒連到的 session 的驗收看不到。
     處理：只有「只連這一個 PR」的 session 在 merge 前的呼叫才算涵蓋；只有多 PR session 有呼叫時寫 `unknown`；沒有 session 連到也是 `unknown`；所有連到它的 session 在 merge 前都沒有 verifier／review 呼叫才寫 `none`（所以 `none` 仍可能漏看別的 session 派的驗收）。review 用 `weekly` 同一個 regex（啟發式）；內建 `code-review` 的 fork 子 agent 一律算 code-review，不管它被併進哪個父呼叫，主對話直接打 `/code-review` 的也算。extract 的 `--since` 晚於 PR 開工時，merge 前的派工不在資料裡，會被看成 `none`，所以 extract 的起點要比窗口早。
+
+## F. 監看叫醒（`weekly` 的 `wakes` 表）
+
+27. **叫醒判定靠通知文字與指令字串**
+    現象：Monitor 的事件與到期只能從通知的 `<summary>`／`<event>` 文字（`Monitor event`、`Monitor expired`）認；背景監看結束的通知只帶 task id，要回頭找啟動它的 `Bash`／`Monitor` 呼叫（input 含 `issue-status.py` 與 `--watch`）與那次 tool_result 裡的 `ID: xxx`。
+    影響：Claude Code 改通知措辭或背景工作的回覆格式時，叫醒數會突然掉到 0，報表看起來跟「這期真的沒有叫醒」一樣；監看腳本改名、或用別的指令監看時認不出來；啟動呼叫在另一個 session 檔（fork／resume 前的舊檔）裡的背景監看，結束時認不出。成本算到下一筆不含 tool_result 的 user 記錄為止，叫醒回合裡使用者沒插話、模型接著做別的事時，那些 request 也算進叫醒。同一則通知在 fork 出的兩個 session 檔裡會各算一次叫醒（request 本身仍全域去重）。
+    處理：`--exclude-project scratchpad` 排除測試夾具的 session（2026-12-04～12-10 的窗口裡有 4 個 `#121` 夾具 session 各叫醒 1 次）。叫醒數掉到 0、或跟上次差很多時，先抽一個叫醒回合讀原文確認格式沒變。2026-12-10 用一次性腳本量到的 D／E1／E2 三個窗口（1,092／137／130 輪、134.0／74.5／57.7 美元），本工具在同一份 jsonl 上重算一致；`--since` 設在窗口中間（2026-12-05 12:00）時也與該腳本一致（109 輪）。

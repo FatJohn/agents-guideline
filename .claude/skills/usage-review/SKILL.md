@@ -45,10 +45,10 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `reports` | subagent 最終報告長度（依 type）與 handback 比率；Agent tool_result 長度 | tool_result 常只是啟動說明，以 `final_chars` 為準 |
 | `dispatch` | Agent 呼叫的參數組合；錯誤數；notification status；平行度（連通的在途區間） | 在途區間是近似值 |
 | `controller` | 主對話 Edit／Write 與 Bash 寫檔 vs 派工數（逐專案目錄）；worker 交回後到下一個 verifier 派出前的改檔次數（只有含 worker 派工的 session 才有值） | Bash 寫檔與「交回後」皆為啟發式 |
-| `verifier` | verifier 判定分布與各自成本 | 判定讀判定卡第二行的欄位行（`card_line`）；缺或不合法歸 `(invalid-fields)`，欄位行上線前的舊回報全在這類 |
+| `verifier` | verifier 判定分布與各自成本；`(invalid-fields)` 按缺漏原因分組 | 判定讀判定卡第二行的欄位行（`card_line`）；缺或不合法歸 `(invalid-fields)`，欄位行上線前的舊回報全在這類 |
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
-| `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
+| `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；判定卡欄位缺漏原因；主對話按 model family 的成本、占比與 session 數；監看叫醒（事件、到期重掛、背景監看結束）的輪數、request、成本、每牆鐘小時與每 PR；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
 | `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
@@ -58,12 +58,14 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 
 ```bash
 gh search prs --author=@me --merged --merged-at ">=2026-11-02" --limit 1000 --json repository,number,closedAt > "$TMPDIR/prs.json"
-python3 <SK>/scripts/report.py weekly --data "$TMPDIR/ur-data.json" --prs "$TMPDIR/prs.json" --tz +08:00 \
+python3 <SK>/scripts/report.py weekly --data "$TMPDIR/ur-data.json" --prs "$TMPDIR/prs.json" --tz +08:00 --exclude-project scratchpad \
   --window before=2026-11-03T00:00..2026-11-10T00:00 --window after=2026-11-10T00:00..2026-11-18T13:20
 ```
 
 - `--prs` 吃 JSON 物件陣列，每筆用 `mergedAt`，沒有時用 `closedAt`（`gh search prs --merged` 的 closedAt 就是 merge 時間）；不給時 PR 相關欄位為空。`--project` 等篩選不會套到 PR 清單上，篩專案時 PR 清單要自己給同範圍。活躍小時＝窗口內全部 request 的 10 分鐘 bucket 數 ÷ 6。
 - 內建 `code-review` skill 通常會再 fork 沒有 Agent 呼叫的 general-purpose 子 agent（偶爾不只一個，description 是 `/code-review …` 或空白）；`weekly` 的 review 表把它併回 fork 當下還在跑的父呼叫（主對話直接打 `/code-review` 的 fork 沒有父呼叫，不併），`agents` 子命令仍算成獨立 agent（按 agent 數看 review 會變兩倍）。
+- 監看叫醒（`wakes` 表）由 extract 判定，判法見 `references/schema.md` 的 `wakes`。用 `--exclude-project scratchpad` 排除在暫存目錄開的 session（多半是 `claude -p` 與測試夾具），叫醒數才不會混進夾具；比 `scratchpad-e2e` 多排除的部分讓 2026-11-18～12-10 三個窗口的 $/PR 低約 0.4～1%，跟舊報告比時照 `references/report-format.md` 用同一份資料、同一組旗標重算基線。
+- 主對話按 model family（`main_by_family` 表）與成本表一樣按 request 時間歸窗口，兩端都套用；sessions 是窗口內有該 family 主對話 request 的 session 數。
 - 接手門檻模擬是粗估：每個 session 只換手一次、不算新 session 重讀檔案，方向相反，不是嚴格上界。要用接手規則上線前的窗口：規則生效後跨過較高門檻的 session 被截斷，模擬出來接近 0。
 - 300K 提醒的觸發、接手 session 的啟動、brief 前 600 字（`prompt_head`）之後的字串（例如宣稱對照）需要讀 raw jsonl，不在 extract 的輸出裡，`weekly` 不量。
 - **報告格式**：週量測報告一律照 `references/report-format.md` 的骨架寫：開頭是計分卡（每個指標判 🟢 變好／🔴 變壞／⚪ 持平／🟡 待觀察）與規則表，接著每個 🔴 一列 finding（根因、證據、落點、下次的判定門檻），之後才是結論、窗口與量法、逐題數字。動筆前先讀那份檔。

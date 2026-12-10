@@ -47,6 +47,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `bash_writes_heuristic` | `[{t, head}]`，**啟發式**：`Bash` 指令符合「可能寫檔」的 regex（`sed -i`、`cat >`、`tee`、`perl -pi`、`git apply`、重導向到常見程式／設定副檔名等）。會有誤判與漏判，回報時要標示；`head` 是指令前 200 字 |
 | `sends` | `[{t, to, chars}]`，`SendMessage` |
 | `compact_boundaries` | `[t...]`，`compact_boundary` system 記錄 |
+| `wakes` | `[{t, kind}]`，主對話的監看叫醒回合（user 記錄、文字含 `<task-notification>`）。只讀每則通知自己的 `<summary>` 與 `<event>`，agent 完成通知 `<result>` 裡引用的字不算。`kind` 依序判：`monitor_expired`（`<summary>` 以 `Monitor` 開頭，且 `<summary>` 或 `<event>` 含 `Monitor expired`，或同一行裡 `Monitor` 後面接 `timed out`／`expired`；實際的到期通知 `<summary>` 仍寫 `Monitor event: …`，到期寫在 `<event>`）、`monitor_event`（`<summary>` 以 `Monitor event` 開頭）、`bash_exit`（`<summary>` 不以 `Monitor` 開頭，`<task-id>` 是一個跑 `issue-status.py --watch` 的背景工作：`Bash`／`Monitor` 呼叫的 input 同時含 `issue-status.py` 與 `--watch` 算，task id 取自它 tool_result 裡 `ID: ` 後面的字，或 `task`／`taskId`／`task_id` 後面隔著標點或空白緊接的字（6 字元以上才算））；都不是的通知不輸出。啟動呼叫與它的 tool_result 不受 `--since`／`--until` 限制，整個檔都會讀到，但只在同一個 session 檔裡配對。舊版 extract 的輸出沒有這個鍵。**延伸欄位** |
 
 ## agent_call（主對話的一次 `Agent`／`Task` 呼叫）
 
@@ -91,6 +92,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `cost_raw`、`cost_est` | USD。`cost_raw` 用 `out_raw`；`cost_est` 用 `out_est`（未開補估為 null）。model 對不上 pricing 時兩者都是 null |
 | `tools` | 該 request 發出的 tool_use 名稱（依 id 去重） |
 | `tool_result_chars` | 這些 tool_use 對應的 tool_result 文字字元總和（以 `tool_use_id` 配對，在後續 user 記錄裡） |
+| `wake_t`、`wake_kind` | 主對話 request 屬於哪一次監看叫醒：叫醒回合的 `t` 與 `kind`（同 session 的 `wakes`），一直算到下一筆不含 tool_result 的主對話 user 記錄為止；其他 request 為 null。同一 request 已有值時不覆寫。舊版 extract 的輸出沒有這兩個鍵。**延伸欄位** |
 
 去重鍵 `(mid, rid)` 全域唯一（跨檔也是）。同鍵多筆時：`out_raw` 取最大值，其餘 usage 欄位取 `output_tokens` 最大那筆；`vis` 累加不同 uuid 的 text（同一筆記錄被複製進別的檔不重複加）。model 只看 `type:"assistant"` 的 `message.model`；`<synthetic>` 這類 harness 佔位記錄（usage 全 0）不算 request。
 

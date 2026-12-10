@@ -11,6 +11,18 @@
 
 前三節是判定，後三節是證據；判定裡的每個數字都要能在後三節找到出處。
 
+## 固定項目
+
+每期都要量、都要進逐題數字的三組，數字直接取 `weekly` 的表，不寫一次性腳本：
+
+| 項目 | `weekly` 的表 | 計分卡至少列 | 逐題數字至少寫 |
+|---|---|---|---|
+| 監看叫醒 | `wakes` | 叫醒成本／牆鐘小時、叫醒每 PR 成本 | 各窗口三種叫醒的輪數、request、成本，與跟上期的差 |
+| 主對話按 model | `main_by_family` | 主對話 Fable 成本占比 | 各 family 的成本、占比、session 數 |
+| 判定卡欄位缺漏 | `invalid_reasons` | `(invalid-fields)` 張數 | 各原因的筆數；ALL 要等於 `verifier_rounds` 的 `invalid_fields` |
+
+`weekly` 加 `--exclude-project scratchpad`（理由見 `SKILL.md`「每週規則效果」）；基線用同一份資料、同一組旗標重算。
+
 ## 1. 計分卡
 
 欄位固定：

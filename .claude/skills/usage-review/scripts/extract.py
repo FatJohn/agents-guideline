@@ -45,6 +45,12 @@ HUMAN_TEXT_CHARS = 2000   # --human-text: stored head of each human message
 CLEAN_OUT_CHARS = 4000    # --human-text: stored head of a clean-check output
 # Where the agent id of a launched agent can be read from an Agent tool_result.
 AGENT_ID_RES = (re.compile(r"agentId:\s*([0-9A-Za-z]+)"), re.compile(r'message from "([0-9A-Za-z]+)"'))
+# Watch wake-ups of the main thread: a task-notification turn from a Monitor, or from a background
+# Bash / Monitor that runs `issue-status.py --watch` (its task id is read from the launch tool_result).
+WATCH_TOOLS = ("Bash", "Monitor")
+WAKE_EXPIRED_RE = re.compile(r"Monitor expired|Monitor.*(?:timed out|expired)")
+WAKE_TASK_ID_RE = re.compile(r"<task-id>(\w+)</task-id>")
+WATCH_LAUNCH_ID_RES = (re.compile(r"ID: (\w+)"), re.compile(r"task(?:Id|_id)?\W+(\w{6,})"))
 
 
 # ---------------------------------------------------------------- small helpers
@@ -103,12 +109,12 @@ class Extractor:
                 "sid": sid, "slug": slug, "cwd": None, "version": None, "title": None,
                 "entrypoint": None, "worktree": None, "first": None, "last": None,
                 "prs": [], "humans": [], "agent_calls": {}, "edits": [],
-                "bash_writes_heuristic": [], "sends": [], "compact_boundaries": [],
+                "bash_writes_heuristic": [], "sends": [], "compact_boundaries": [], "wakes": [],
             }
             self.sess_int[sid] = {
                 "active": False, "first": None, "last": None, "custom_title": None, "ai_title": None,
                 "prs": set(), "seen_tu": set(), "ask_ids": set(), "notifs": {},
-                "prev_t": None, "cc_pending": {},
+                "prev_t": None, "cc_pending": {}, "watch_tu": set(), "watch_task": set(), "wake": None,
             }
             if self.human_text:
                 self.sessions[sid]["clean_checks"] = []
@@ -155,6 +161,8 @@ class Extractor:
                     t = U.parse_ts(ts)
                 except ValueError:
                     continue
+                if sub is None:  # a watch started before --since can still end inside the window
+                    self._track_watch(d, ty, si)
                 if not self.in_window(t):
                     continue
                 si["active"] = True
@@ -212,6 +220,9 @@ class Extractor:
         if usage and mid and not (isinstance(model, str) and model.startswith("<")):
             key = (mid, rid)
             self._upsert_req(key, d, t, usage, model, vis, sid=s["sid"], agent=sub["id"] if sub else None)
+            row = self.reqs[key]
+            if sub is None and si["wake"] is not None and row["wake_kind"] is None:
+                row["wake_t"], row["wake_kind"] = si["wake"]
         for b in blocks:
             if not isinstance(b, dict) or b.get("type") != "tool_use":
                 continue
@@ -285,6 +296,7 @@ class Extractor:
                 "t": t, "sid": sid, "agent": agent, "role": None, "model": model,
                 "mid": key[0], "rid": key[1], **fields, "out_est": None, "vis": vis,
                 "cost_raw": None, "cost_est": None, "tools": [], "tool_result_chars": 0,
+                "wake_t": None, "wake_kind": None,
             }
             self.req_int[key] = {"uuids": {uid} if uid else set(), "tools": {}, "tr": {}}
             return
@@ -338,6 +350,11 @@ class Extractor:
         if d.get("isSidechain"):
             return
         raw = text_of(content)
+        si["wake"] = None  # any user turn ends the previous wake-up's requests
+        kind = self._wake_kind(raw, si)
+        if kind is not None:
+            si["wake"] = (U.fmt_ts(t), kind)
+            s["wakes"].append({"t": U.fmt_ts(t), "kind": kind})
         clean = U.strip_system_reminders(raw).strip()
         if not clean:  # nothing but injected system-reminder text: not a human message
             return
@@ -348,6 +365,42 @@ class Extractor:
         if self.human_text and kind == "human":
             row.update(text=clean[:HUMAN_TEXT_CHARS], prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None)
         s["humans"].append(row)
+
+    @staticmethod
+    def _track_watch(d: dict, ty, si: dict) -> None:
+        """Remember `issue-status.py --watch` launches and the task id their tool_result reports."""
+        content = (d.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            return
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            if ty == "assistant" and b.get("type") == "tool_use" and b.get("name") in WATCH_TOOLS and b.get("id"):
+                cmd = json.dumps(b.get("input") or {}, ensure_ascii=False)
+                if "issue-status.py" in cmd and "--watch" in cmd:
+                    si["watch_tu"].add(b["id"])
+            elif ty == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in si["watch_tu"]:
+                txt = result_text(b)
+                for rx in WATCH_LAUNCH_ID_RES:
+                    m = rx.search(txt)
+                    if m:
+                        si["watch_task"].add(m.group(1))
+
+    @staticmethod
+    def _wake_kind(raw: str, si: dict):
+        """monitor_expired / monitor_event / bash_exit for a watch wake-up turn, else None. Only the
+        notification's own <summary> / <event> are read, never an agent's quoted <result> text."""
+        kind = None
+        for block in U._NOTIF_BLOCK.findall(U.strip_system_reminders(raw)):
+            summary, event = U._tag(block, "summary") or "", U._tag(block, "event") or ""
+            if summary.startswith("Monitor"):
+                if WAKE_EXPIRED_RE.search(summary) or WAKE_EXPIRED_RE.search(event):
+                    return "monitor_expired"
+                if summary.startswith("Monitor event"):
+                    kind = kind or "monitor_event"
+            elif U._tag(block, "task-id") in si["watch_task"]:
+                kind = kind or "bash_exit"
+        return kind
 
     @staticmethod
     def _agent_id_from_text(txt: str):

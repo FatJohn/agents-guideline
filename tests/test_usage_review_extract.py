@@ -461,5 +461,90 @@ class VerdictCardLineTests(unittest.TestCase):
             self.assertEqual(self.build(tmp, "worker", "OPEN：x\n" + self.FIELD)["card_line"], "")
 
 
+def bg_notification(task_id, summary, event=None):
+    ev = f"<event>{event}</event>\n" if event is not None else ""
+    return f"<task-notification>\n<task-id>{task_id}</task-id>\n<summary>{summary}</summary>\n{ev}</task-notification>"
+
+
+class WakeTests(unittest.TestCase):
+    """Watch wake-ups: task-notification turns from a Monitor or from a background `issue-status.py --watch` run."""
+
+    @classmethod
+    def setUpClass(cls):
+        sid = "sess-wake"
+        cls._tmp = tempfile.TemporaryDirectory()
+        root = Path(cls._tmp.name) / "projects"
+        watch = "python3 scripts/issue-status.py --repo . --watch"
+        write_jsonl(root / SLUG / f"{sid}.jsonl", [
+            # a watch launched before --since that ends inside the window
+            assistant("2031-01-01T23:00:00.000Z", "msg_we", "req_we", usage(inp=1, out=1),
+                      [tool_use("toolu_WE", "Bash", command=watch, run_in_background=True)], sid=sid),
+            user("2031-01-01T23:00:01.000Z", [tool_result("toolu_WE", "Command running in background with ID: bearly1.")], sid=sid),
+            user(ts("05:00:00"), "watch the sessions", sid=sid, cwd="/work/alpha", version="9.9.9", entrypoint="cli"),
+            assistant(ts("05:00:01"), "msg_w0", "req_w0", usage(inp=1, out=1),
+                      [tool_use("toolu_W1", "Bash", command=watch, run_in_background=True),
+                       tool_use("toolu_W2", "Bash", command="python3 scripts/issue-status.py --repo .", run_in_background=True)],
+                      sid=sid),
+            user(ts("05:00:02"), [tool_result("toolu_W1", "Command running in background with ID: bwatch1. Output is being written to: /x")],
+                 sid=sid),
+            user(ts("05:00:02"), [tool_result("toolu_W2", "Command running in background with ID: bother2.")], sid=sid),
+            # background watch exits: its two requests (one written as two rows) and the one after a tool_result belong to it
+            user(ts("05:10:00"), bg_notification("bwatch1", 'Background command "watch" completed (exit code 0)'), sid=sid),
+            assistant(ts("05:10:01"), "msg_w1", "req_w1", usage(inp=1, out=5), [text("a")], sid=sid),
+            assistant(ts("05:10:01"), "msg_w1", "req_w1", usage(inp=1, out=9), [tool_use("toolu_W3", "Read", file_path="/x")],
+                      sid=sid),
+            user(ts("05:10:02"), [tool_result("toolu_W3", "body")], sid=sid),
+            assistant(ts("05:10:03"), "msg_w2", "req_w2", usage(inp=1, out=1), [text("b")], sid=sid),
+            # a person types: the wake-up's requests stop here
+            user(ts("05:11:00"), "next", sid=sid),
+            assistant(ts("05:11:01"), "msg_w3", "req_w3", usage(inp=1, out=1), [text("c")], sid=sid),
+            user(ts("05:20:00"), bg_notification("bmon1", 'Monitor event: "CI results"'), sid=sid),
+            assistant(ts("05:20:01"), "msg_w4", "req_w4", usage(inp=1, out=1), [text("d")], sid=sid),
+            # the real expiry shape: the summary still says "Monitor event", the event says it expired
+            user(ts("05:30:00"), bg_notification("bmon1", 'Monitor event: "CI results"', "[Monitor expired after 30m]"), sid=sid),
+            assistant(ts("05:30:01"), "msg_w5", "req_w5", usage(inp=1, out=1), [text("e")], sid=sid),
+            # not wake-ups: a background run without --watch, and a Monitor phrase outside a task-notification
+            user(ts("05:40:00"), bg_notification("bother2", 'Background command "status" completed'), sid=sid),
+            assistant(ts("05:40:01"), "msg_w6", "req_w6", usage(inp=1, out=1), [text("f")], sid=sid),
+            user(ts("05:50:00"), "Monitor event: pasted by hand", sid=sid),
+            assistant(ts("05:50:01"), "msg_w7", "req_w7", usage(inp=1, out=1), [text("g")], sid=sid),
+            user(ts("06:00:00"), bg_notification("bearly1", 'Background command "watch" completed'), sid=sid),
+            assistant(ts("06:00:01"), "msg_w8", "req_w8", usage(inp=1, out=1), [text("h")], sid=sid),
+            # an agent's report quoting Monitor wording in its <result> is not a Monitor wake-up
+            user(ts("06:10:00"), "<task-notification>\n<task-id>agentq1</task-id>\n<summary>Agent \"review\" finished</summary>\n"
+                                 "<result>saw Monitor event: x and Monitor expired after 30m</result>\n</task-notification>", sid=sid),
+            assistant(ts("06:10:01"), "msg_w9", "req_w9", usage(inp=1, out=1), [text("i")], sid=sid),
+        ])
+        cls.data = run_extract(str(root))
+        cls.sess = cls.data["sessions"][sid]
+        cls.by_mid = {r["mid"]: r for r in cls.data["reqs"]}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_wake_kinds(self):
+        self.assertEqual([(w["t"], w["kind"]) for w in self.sess["wakes"]],
+                         [(ts("05:10:00"), "bash_exit"), (ts("05:20:00"), "monitor_event"), (ts("05:30:00"), "monitor_expired"),
+                          (ts("06:00:00"), "bash_exit")])
+
+    def test_requests_until_the_next_user_turn_belong_to_the_wake(self):
+        got = {mid: (r["wake_t"], r["wake_kind"]) for mid, r in self.by_mid.items()}
+        self.assertEqual(got["msg_w1"], (ts("05:10:00"), "bash_exit"))
+        self.assertEqual(got["msg_w2"], (ts("05:10:00"), "bash_exit"))   # after a tool_result, still the same turn
+        self.assertEqual(got["msg_w4"], (ts("05:20:00"), "monitor_event"))
+        self.assertEqual(got["msg_w5"], (ts("05:30:00"), "monitor_expired"))
+        self.assertEqual(got["msg_w8"], (ts("06:00:00"), "bash_exit"))   # launched before --since
+        for mid in ("msg_w0", "msg_w3", "msg_w6", "msg_w7", "msg_w9"):
+            self.assertEqual(got[mid], (None, None), mid)
+        self.assertEqual(sum(1 for r in self.data["reqs"] if r["wake_kind"] == "bash_exit"), 3)   # msg_w1's two rows are one request
+
+    def test_subagent_notifications_are_not_wakes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = run_extract(build_root(tmp))
+        self.assertEqual(data["sessions"][SID]["wakes"], [])   # subagent notifications are not wake-ups
+        self.assertTrue(all(r["wake_kind"] is None and r["wake_t"] is None for r in data["reqs"]))
+
+
 if __name__ == "__main__":
     unittest.main()
