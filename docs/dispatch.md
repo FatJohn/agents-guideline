@@ -69,7 +69,7 @@ verifier 第一行回報狀態與下一步（語意見 `~/.claude/rules/judgment
 
 符合任一條就停，其餘情況自主前進不要問：
 
-- 動作屬於**發訊息或寄信、merge PR、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree 與其 branch 除外）、改 CI／release 設定**，且本 session 尚未明確授權（全域邊界 3）。未授權就停止；已在本 session 明確授權時直接執行，不重複詢問。
+- 動作屬於**發訊息或寄信、merge PR（worktree-session §2「條件式 merge」成立者除外）、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree 與其 branch 除外）、改 CI／release 設定**，且本 session 尚未明確授權（全域邊界 3）。未授權就停止；已在本 session 明確授權時直接執行，不重複詢問。
 - 發現必須擴大**功能、契約、權限或外部影響**，而非只是在已授權 scope 內補齊必要實作檔與 dependency。前者停下確認；後者自主完成並在回報說明。
 - 是品味／模糊題且無法由驗收條件收斂（例如文案語氣、提案方向）。
 - 到了 §2「三輪回報點」或 §4 換路訊號成立：照 §2 三輪回報點的格式回報。

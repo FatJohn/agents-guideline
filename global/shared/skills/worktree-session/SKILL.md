@@ -27,7 +27,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 
 **盤點 session**（通常是使用者正在用的那個）只做五件事：現查 tracker 與 open PR，列出可做／blocked 項目、優先序與共用觸點，有共用觸點的 issue 序列開、不同時開；每個 issue（跨 repo 分開做時是每個 repo 的部分）寫一份 brief 到 `<repo>/.worktrees/briefs/<issue>.md`；逐一起 issue session（指令與 fallback 見 `references/cli.md`「盤點 session 與 issue session」）；收結果時只讀各 worktree 的交付檔（`.worktrees/result.json`；過渡期是 `result.md`，見下面「issue session result」）與 `gh pr view`，起完 issue session 就掛監看，之後只要還有自己起、還沒清掉的 issue worktree，就一直有監看在跑：起 session 的是旁支 session、沒有交接卡就接下盤點的 session，或使用者說了「派出去就好、不用管」都一樣，監看只在交付時叫醒、為的是交付後的清理（接手盤點 session 時還有沒清掉的 issue worktree，讀完交接卡就先掛，見 `references/cli.md`「接手 session」的「盤點 session 換手時的監看」；收到事件後的重掛見 `references/cli.md`「盤點 session 只在交付時被叫醒」）、某個 worktree 交付（merge）了才被叫醒，不逐個分頁問進度（`references/cli.md`「query status／collect」）；交付後依 §3 清 worktree。不逐票讀 source、不收完整回報、不追各 issue 的 CI；issue session 等使用者決定或授權的事留在它的分頁，盤點 session 不搬過來問再轉達，使用者主動在這裡說了才轉達一次；要據交付檔做決定或清 worktree 而欄位不足或 `unknown` 時才送回該 issue session 補，不自己重跑它的探索或驗收。交來的改檔工作照樣寫 brief 起 session，不因為它寫在交接卡的「下一步」、接手 prompt 點名了某個 skill，或它是同一張票 merge 之後的後續階段（發版、升依賴、同步副本）就自己做；要開幾個 session 照上面「跨 repo 的票」。使用者說「交給主 session」是交給盤點 session 安排，判不出是要它安排還是要它自己做就問一次。盤點 session 自己寫交接卡或接手 prompt 時，下一步的每一項寫明「起 session」或「本 session 做」，會改檔的一律寫前者。一個 issue 交付後要換主題，開新 session，不在大 context 上接新主題。
 
-**brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑、`Report to: <盤點 session 的名稱>`（名稱 pattern 與用途見 `references/cli.md`「session 名稱」），以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最前面，每個待答題號都寫進 `result.json` 的 Open questions（有要授權的題時 Pending authorization 填「有」，有其餘待答題時 Blocker 填「有」，沒有就填「無」，這兩欄只收這兩個值；PR 的 merge 只寫在回覆，不列；答完的題從 Open questions 拿掉，已答的題、不在本票範圍的後續與補充說明寫在 Notes），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR；沒說就寫「無」。issue session 只認這段，merge、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
+**brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑、`Report to: <盤點 session 的名稱>`（名稱 pattern 與用途見 `references/cli.md`「session 名稱」），以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最前面，每個待答題號都寫進 `result.json` 的 Open questions（有要授權的題時 Pending authorization 填「有」，有其餘待答題時 Blocker 填「有」，沒有就填「無」，這兩欄只收這兩個值；PR 的 merge 只寫在回覆，不列；答完的題從 Open questions 拿掉，已答的題、不在本票範圍的後續與補充說明寫在 Notes），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR，另加下面「條件式 merge」；沒說就寫「無」。issue session 只認這段，merge（「條件式 merge」成立的除外）、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
 
 **issue session result**（issue session → 盤點 session）：落地位置 `$(git rev-parse --show-toplevel)/.worktrees/result.json`（自己的 worktree 內）。每個被起、有自己 worktree 的 session 都寫這份檔，有沒有 PR 都一樣（驗證、評估、調查、只改 tracker 的工作也寫；使用者只給一句指令，例如一個 slash command，也照寫 brief、把那句指令寫進目標並列交付檔，不能只把那句指令當 prompt 送出：沒有交付檔的 worktree，監看永遠報不到它交付）；沒有自己 worktree 的旁支 session 寫 brief 指定的結果檔，見 `references/cli.md`「旁支 session」。填不出來的欄寫 `unknown`＋原因，不留空。多 repo issue 在每個子 repo 的 worktree 各寫一份（`Issue` 相同，其餘欄寫該 worktree 自己的事實，`Pending authorization` 與 `Blocker` 也寫該 worktree 自己的，不寫「見另一份 result.json」）；一個 repo 一個 session 時各 session 寫自己那份，一個 session 跨多個 repo 時由它逐份寫。**每次寫完或改完就跑 `python3 <REPO>/scripts/result-check.py`**（在 worktree 內跑；別處跑加 `--worktree <wt>`），exit 0 才算寫好，非 0 照它印的原因改到 exit 0；它只查格式與值，做完沒由盤點 session 的清理檢查判。Orca 的看板欄位由 hook 跟著 `Status` 自動設定，issue session 不自己同步（對照與登記見 `references/cli.md`「query status／collect」；看板只給人看，不進判定）：
 
@@ -64,7 +64,45 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 
 `awaiting verification`＝已派 verifier 未回；`ready for authorization`＝驗收收斂且 PR 已開，只差 Open questions 裡要授權的動作（`Pending authorization: 有`；PR 的 merge 不算，見 `done`）；`done`＝這個 session 沒有要做的事，也沒有等使用者決定的題目，是 session 唯一的收尾訊號。PR 還開著也寫 `done`：merge 不算 session 待做的事、不列進 Open questions、`Pending authorization` 不因它填「有」，PR 有沒有 merge 由清理判定從 PR 與 git 推導，merge 之後不必回頭改交付檔（使用者在分頁授權 merge 時照做，`Status` 維持 `done`）。寫了 `done` 之後又要動手（使用者在分頁追加、要開下一個 PR），先把 `Status` 改回 `working`。2026-12-04 以前的寫法 `merged` 照認、判定與 `done` 相同，已開著的 session 不必改寫，新寫一律用 `done`。寫交付檔的同一輪，回報給使用者的第一行寫同一件事：「做完」，或「沒做完：差 <什麼>」。清理判定只採用晚於 worktree HEAD 最後一次移動（commit、切 branch、reset、pull 這類）的交付檔。TUI 閒置、process 結束、分頁無回應都不對應任何狀態，盤點 session 查到這些只代表該去讀交付檔或在那個分頁問，不得據此推進狀態。
 
-**整合**：各 issue 各自走 PR 與 CI；merge 由使用者或盤點 session 依當次授權執行。被判獨立卻在 merge 時才發現互踩的，後 merge 的 issue session 在當前 base 重跑完整檢查，並回報盤點 session 修正下次的共用觸點判斷。某個 issue merge 後才發現壞：revert **該 issue** 的 merge，其餘不動。
+**整合**：各 issue 各自走 PR 與 CI；merge 由使用者或盤點 session 依當次授權執行，或由 issue session 依下面「條件式 merge」執行。被判獨立卻在 merge 時才發現互踩的，後 merge 的 issue session 在當前 base 重跑完整檢查，並回報盤點 session 修正下次的共用觸點判斷。某個 issue merge 後才發現壞：revert **該 issue** 的 merge，其餘不動。
+
+**條件式 merge**（全域邊界 3 的例外）：使用者在盤點 session 對某個 issue 說可以條件式 merge，盤點 session 在 brief 唯一的「授權」段寫兩樣：使用者那句話的逐字引用（以「使用者原話：」開頭、提到條件式 merge、只提這個 issue）與一行標記 `條件式 merge：#<issue 編號>`，標記只在使用者說的是「可以」時寫，有條件或問句就不寫、照現行上限；授權只看標記行，使用者事後撤回（「取消」「先不要」「算了」等，用什麼字都算）時盤點 session 刪掉標記行，不是在旁邊補一句改口，並在 issue session 的分頁轉達一次。例：
+
+```text
+使用者原話：「#94 條件式 merge」（對象 #94）
+條件式 merge：#94
+```
+
+段內其他行不提條件式 merge；引用含否定、問句或條件字眼（腳本的 `NEGATIONS`）或提到別的 issue 時腳本交回使用者。合格時 issue session 就可以在下列條件全部成立時自己 merge，不等使用者在分頁放行。brief 沒有標記就照上面的上限，PR 的 merge 等使用者親口說。
+
+1. **只限個人 repo**：repo 的 owner 是目前 `gh` 登入者本人。組織 repo（含公司 repo）、別人的 repo 一律不適用，維持親口放行。
+2. **驗收已結案且驗的就是 PR head**：交付檔 `Verification` 寫成 `CONVERGED @<sha>` 或 `PROSE-ONLY @<sha>`，sha 等於 PR head，PR head 也等於 worktree 的 HEAD。驗收時還沒 commit（受驗狀態帶指紋）、或驗收後又 commit（含開 PR 後補的 CHANGELOG），就照 `<REPO>/docs/dispatch.md` §2「修正與驗收輪次」重驗到 head 再判；只派 code-review、`Verification` 是「未驗收」的 PR 不適用。
+3. **不落高風險側**：沿用 `<REPO>/global/shared/rules/judgment.md` 第 2 條的高風險側；發版、tag、權限變更、改本系統邊界與授權的 PR 也算高風險，改到 `.github/` 一律不適用，改到其他 CI 平台的設定檔也填高風險。
+4. **CI 全綠且對應目前 head**：head commit 的所有 check run 與 commit status 都跑完且通過，至少一項是 success（全部 skipped 或 neutral 等於沒跑）；沒有任何 CI 的 repo 判不出「CI 綠」，不適用。
+5. **沒有 review 留言**：沒有任何人或 bot 留過 review、inline 留言或一般留言，PR 作者也算（個人 repo 的作者帳號就是使用者本人），也沒有待回應的 review request。有任何一則就交給使用者；成立與否的分類不在這個授權內。
+
+判定一律跑 `python3 <REPO>/scripts/merge-gate.py --repo <owner/name> --pr <n> --brief <brief 路徑> --risk <general|high> --worktree <wt>`：第 3 條由 session 判、以 `--risk` 宣告，其餘由腳本讀 GitHub、交付檔與 worktree；任何清單沒讀完都判交給使用者。exit 0 才 merge，照腳本印的指令（帶 `-R` 與 `--match-head-commit <sha>`）加上該 repo 規定的 merge 方式旗標、不帶 `--auto`，GitHub 會拒絕 head 已變的 merge；剛 push 完還沒有 check run 時腳本判「沒有 CI」，等一分鐘重跑一次；exit 2（CI 在跑、靜置期未滿、review request 未回）稍後重跑，等滿 60 分仍是 2 就當成 1；exit 1 或 3 照現行流程交給使用者，原因寫在回報。
+
+腳本讀的 brief 在盤點 session 的 `.worktrees/briefs/`，issue session 也寫得到：issue session 不改自己的 brief，授權段只由盤點 session 寫。
+
+**自動 reviewer 留完言的判定**：等 head 的所有 check run 跑完、最後一項跑完再過 5 分鐘（腳本的靜置期）。依據是 2026-12-10 對一個 12-02 PR 的實測：GitHub code scanning 以 check run `github-advanced-security` 跑完後 28 秒才留 review，而且這個 check run 不在 `gh pr checks` 的列表裡，只看 `gh pr checks` 會漏，所以腳本讀 commit 的 check-runs API。沒裝自動 reviewer 的 repo 套同一條，只多等 5 分鐘。不以 check run 形式跑的 reviewer 判不到：有裝這種 reviewer 的 repo 不給條件式 merge 授權。
+
+**merge 之後**：merge 前交付檔 `Status` 維持 `working`；merge 後 `gh pr view <n> -R <owner/name> --json state,mergeCommit` read-back，`Status` 改 `done`、`Notes` 寫「條件式 merge：<merge commit>」，跑 `result-check.py` 到 exit 0。之後照 §3：監看報交付，盤點 session 判定直接清。判定交給使用者時也照常寫 `done`，PR 的 merge 不列進 Open questions。
+
+| 例子 | 判定 | 為什麼 |
+|---|---|---|
+| brief 有原話引用與標記行；個人 repo；`CONVERGED @<PR head>`；一般側；CI 全過且已過靜置期；沒有留言 | merge，帶 `--match-head-commit` | 條件全部成立 |
+| 同上但 CI 還在跑，或最後一項跑完不到 5 分鐘 | 等，稍後重跑 | 第 4 條與靜置期未成立 |
+| 改到權限模型、發版或 `.github/workflows/` | 交給使用者 | 第 3 條 |
+| 自動 reviewer 留了留言，agent 判定不成立 | 交給使用者 | 第 5 條；分類留言不在授權內 |
+| 人類 reviewer 留言 | 交給使用者 | 第 5 條 |
+| brief 的授權段是「無」、沒有標記行、標記是別的 issue，或只在別段提到條件式 merge | 不 merge，等親口放行 | 沒有合格的標記 |
+| 有標記，但同段提到條件式 merge 的原話引用含 `NEGATIONS` 的字眼（「先不要條件式 merge」）、或一句講了多個 issue | 交給使用者 | 腳本的保險；不涵蓋所有改口用字 |
+| 使用者撤回授權 | 盤點 session 刪掉標記行；之後判定同「沒有標記」 | 授權只看標記行，補改口引用擋不住「取消」「算了」這類用字 |
+| CI 通過後又 push，head 變了 | 新 head 先照第 2 條重驗、寫回 `Verification`，再重新等 CI 與靜置期 | 第 2、4 條只認目前 head；舊 head 的 sha 交給 `--match-head-commit` 會被拒 |
+| 使用者自己在 PR 上留「先別 merge」 | 交給使用者 | 第 5 條；作者留言也算 |
+| 公司組織底下的 repo，其餘條件都成立 | 交給使用者 | 第 1 條 |
+| repo 沒有任何 CI | 交給使用者 | 判不出 CI 綠 |
 
 ## 3. 清理
 
