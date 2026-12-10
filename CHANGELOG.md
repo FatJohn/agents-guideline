@@ -10,6 +10,7 @@
 
 ## 2026-12-11
 
+- **決策題分流：維持現狀的選項與該直接清的清理不再編成題**（#93）：`handoff` §5 的適用範圍明列 issue session、盤點 session 與主 session 的回覆；符合 `worktree-session` §3「直接清」的 worktree 與 branch 清理照該節清、不問；建議是維持現狀或不動作、且與「不回答時」相同的選擇不算待決，列進「已照建議做，可改」，改回＝做那個動作（建議去做某個動作、範圍外問題、改變行為或契約的選擇仍照五條分流）。不必動手。
 - **個人 repo 可以條件式 merge：條件全部成立時 issue session 自己 merge**（#144）：邊界 3 加例外，worktree-session skill §2 新增「條件式 merge」段。盤點 session 在 brief 的授權段寫使用者原話與一行 `條件式 merge：#<n>` 標記；issue session 先跑新的 `scripts/merge-gate.py`，exit 0 才用它印的指令（帶 `--match-head-commit`）merge。條件：只限個人 repo、驗收結案在 PR head、不落高風險側、head 上所有 check 通過並靜置 5 分鐘、沒有任何留言。組織 repo、沒有 CI 的 repo、只派 code-review 的 PR 維持親口放行。使用者要撤回時，盤點 session 刪掉標記行。symlink 安裝 pull 後即生效；要用時在盤點 session 對該 issue 說「條件式 merge」。
 - **usage-review `weekly` 直接報監看叫醒、主對話按 model 拆帳、判定卡欄位缺漏原因**（#143）：`extract.py` 新增 `sessions[].wakes` 與 request 的 `wake_t`／`wake_kind`，認出 Monitor 事件、Monitor 到期與 `issue-status.py --watch` 背景工作結束三種叫醒；`weekly` 多三張表：`wakes`（各類叫醒的輪數、request、成本、每牆鐘小時與每 PR）、`main_by_family`（主對話各 model family 的成本、占比、session 數）、`invalid_reasons`（`(invalid-fields)` 按缺第二行、沒有欄位、狀態／受驗狀態／輪次不合法、格式不符分組，`verifier` 子命令也有）。週量測報告格式把這三組列為固定項目，`weekly` 加上 `--exclude-project scratchpad`。舊的 extract 輸出沒有叫醒欄位，下次量測重跑 extract 即可，不必另外動手。
 

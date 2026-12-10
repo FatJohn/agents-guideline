@@ -90,7 +90,9 @@ session → 未來的 session 或另一個 agent，兩平台同一格式：
 
 ## 5. 決策題分流
 
-寫給使用者看的回報（回合結束的回覆、§4 交接卡的「風險／待確認」、issue session 交付檔 `result.json` 的 `Open questions`、`Pending authorization`／`Blocker`）裡，每個待決選擇先分成「直接做」或「要問」，再照下面的版面寫。§2 回報卡是給 controller 的，不適用本節。已在本 session 授權的動作照授權執行，不算待決選擇。
+寫給使用者看的回報（issue session、盤點 session 與主 session 回合結束的回覆、§4 交接卡的「風險／待確認」、issue session 交付檔 `result.json` 的 `Open questions`、`Pending authorization`／`Blocker`）裡，每個待決選擇先分成「直接做」或「要問」，再照下面的版面寫。§2 回報卡是給 controller 的，不適用本節。已在本 session 授權的動作照授權執行，不算待決選擇。符合 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §3「直接清」的 worktree 與 branch 清理照該節清、不問，不符合的照下面分流。
+
+建議的選項是維持現狀或不動作（不加、不改、不開），而且建議與「不回答時」相同的，不算待決：列進「已照建議做，可改」，改回＝做那個動作。建議是去做某個動作的（push、開 PR、留言），以及範圍外的既有問題、會改變票的行為或契約的選擇（下面第 2 條），不在此列，照下面分流。
 
 **直接做**：下列五條同時成立。任一條不成立，或判不出某條成不成立，就是「要問」：
 
@@ -124,6 +126,7 @@ Q<n>. <要決定什麼，一句>
 | 兩個外部行為相同、測試都過的實作擇一（`functools.lru_cache` 或手寫 dict 快取） | 直接做 | 改回＝換實作、重跑同一組測試 |
 | Scope 內補必要的實作檔、測試檔或 dependency | 直接做 | 不擴大功能、契約、權限或外部影響 |
 | 刪掉自己這次建立、還沒 commit 的暫存檔 | 直接做 | 自己建立的；邊界 3 管的是非自己建立的檔 |
+| 建議不加 brief 沒要求的 `--verbose` 選項，不回答時也不加 | 不算待決，列進「已照建議做」 | 改回＝加上；建議是不動作且與不回答時相同 |
 | 順手修範圍外的既有 bug（相鄰函式的 off-by-one） | 要問 | 第 2 條；`judgment.md` 15 不順手改 |
 | 會改變票的行為或驗收條件（要不要相容舊設定 key、公開函式的回傳型別要不要改） | 要問 | 第 2 條 |
 | 刪除非自己建立的檔、在 issue／PR 留言、push、merge | 要問 | 第 4 條；brief 授權段列了的照授權做 |
