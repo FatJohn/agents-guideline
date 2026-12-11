@@ -10,6 +10,7 @@
 
 ## 2026-12-11
 
+- **`git-commit` 加上什麼情況要拆 commit 的判準**（#167）：四條要拆（subject 一句寫不完、改名或格式化混著行為改動、單獨取出會壞、驗收後的修正另開 commit）、一條不拆（拆開會壞或少了另一份講不清楚，衝突時它優先），附正反例。merge 一律 squash 的 repo 與專案另有切法規定的 repo 不適用。commit 訊息格式不變。symlink 安裝 pull 後即生效。
 - **PR 的驗收戳記改用一支腳本印出，`+<n>` 不再計入 rebase 到較新 base 帶進來的 commit**（#165）：`create-pr` 新增 `scripts/fresh_stamp.py`，開 PR 時給每筆 fresh 驗收的角色、判定、受驗狀態與結案方式（`-e`，依派出順序重複給）加上 `--base "origin/$BASE"`，印出整行 `Fresh-verification: …`；沒做 fresh 驗收給 `--none '<原因>'`。§2.6 的手算步驟換成這個指令。格式不變，現有查詢照用。規則變更：受驗之後已在 PR base 上的 commit 不算進 `+<n>`。symlink 安裝 pull 後即生效。
 - **盤點 session 用 `scripts/launch-issue-session.py` 一次起 issue session**（#164）：腳本做完 Orca 登記檢查、`orca worktree create`（固定帶 `--model claude-opus-5-5 --effort medium`）、brief 送達確認（連續兩次只見空提示才補送一次）與 `/rename`，印一行結果；結束碼 0 成功、2 參數錯、3 找不到 orca、4 Orca 登記或建立失敗（3、4 附 fallback 指令）、5 送達判不出來、6 改名未確認。`worktree-session` `references/cli.md`「launch」改成指向腳本，只留怎麼跑、怎麼讀結果、各結束碼怎麼處理。hook `require-issue-session-model.sh` 不變，手打的啟動照擋。symlink 安裝 pull 後即生效，不必動手。
 - **記憶、交接卡、票佇列檔的分工收成一處，加上 auto-memory 索引的整理規則與提醒 hook**（#159）：`docs/design/memory-layers.md` 是唯一記載「什麼寫到哪」的地方，`maintain-guideline` §4 與 `handoff` §4 只指向它；跨 session 的進行中工作改成只寫交接卡，不再同時寫成 project 記憶。`MEMORY.md` 達 20,000 bytes 或 160 行就要整理到 15,000 bytes／120 行以下，過期條目只刪或合併；有盤點 session 時由它起一個整理 session。Codex 不接 Claude 的 auto-memory（理由見該文件）。新增選配 hook `memory-size-nudge.sh`：要在 `~/.claude/settings.json` 的 `hooks.PostToolUse` 追加片段才會生效（`docs/install.md`「選配：auto-memory 索引整理提醒」）。
