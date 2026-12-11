@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-12
+
+- **`stall-check.py` 不再把只做一輪、改名後已閒置的 session 判成 `turn`**（#172）：`/rename` 生效時補寫在紀錄最後的 isMeta 改名通知，內容只有改名那段 system-reminder、且後面接著 `turn_duration` 或前面緊接 `/rename` 的 local command 時算收尾，狀態改判 `idle`，清理檢查的閒置判定跟著放行；其他 isMeta 訊息、使用者手打同樣字樣的提示照樣判 `turn`。symlink 安裝 pull 後即生效；正在跑的 `issue-status.py --watch` 每次判定都重跑 `stall-check.py`，不必重掛。
+
 ## 2026-12-11
 
 - **`launch-issue-session.py` 的啟動提示改成只送一句「請讀 <brief 絕對路徑> 並照做」，由 session 自己讀 brief 檔**（#170）：送達改找這一句，brief 40 行以上也判得出送達並完成改名，不再回 exit 5；補送與 fallback 指令也用同一句。brief 檔讀不到時照舊在建立 worktree 前以 exit 2 結束；`rename=skipped-menu` 的下一步改說 session 可能停在讀檔的權限確認、還沒讀到 brief。symlink 安裝 pull 後即生效。
