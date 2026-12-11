@@ -46,16 +46,65 @@ def fingerprint(repo: str, base: str, commit: str) -> str:
     return h.stdout.decode().strip()[:12]
 
 
-def start_point(repo: str, base: str, fp: str | None, head: str) -> str:
-    """The commit counting starts after: the first commit whose diff from base equals the fingerprint, else base."""
-    if fp is None:
-        return base
-    r = git(repo, "rev-list", "--reverse", f"{base}..{head}")
+def rev_list(repo: str, *args: str) -> list[str]:
+    r = git(repo, "rev-list", *args)
     if r.returncode != 0:
-        raise StampError(f"git rev-list {base}..{head} 失敗：{r.stderr.decode().strip()}")
-    revs = r.stdout.decode().split()
-    for commit in revs:
-        if fingerprint(repo, base, commit) == fp:
+        raise StampError(f"git rev-list {' '.join(args)} 失敗：{r.stderr.decode().strip()}")
+    return r.stdout.decode().split()
+
+
+def is_ancestor(repo: str, a: str, b: str) -> bool:
+    r = git(repo, "merge-base", "--is-ancestor", a, b)
+    if r.returncode not in (0, 1):
+        raise StampError(f"git merge-base --is-ancestor {a} {b} 失敗：{r.stderr.decode().strip()}")
+    return r.returncode == 0
+
+
+def patch_ids(repo: str, commits: list[str]) -> dict[str, str]:
+    """Verbatim patch-id per commit (whitespace, binary content and mode count); empty and merge commits get none."""
+    diff = git(repo, "diff-tree", "--stdin", "-p", "--binary", "--no-ext-diff", "--no-textconv",
+               input_bytes="".join(c + "\n" for c in commits).encode())
+    if diff.returncode != 0:
+        raise StampError(f"git diff-tree 失敗：{diff.stderr.decode().strip()}")
+    r = git(repo, "patch-id", "--verbatim", input_bytes=diff.stdout)
+    if r.returncode != 0:
+        raise StampError(f"git patch-id 失敗：{r.stderr.decode().strip()}")
+    return {commit: pid for pid, commit in (line.split() for line in r.stdout.decode().splitlines())}
+
+
+def anchor(repo: str, base: str, head: str, upstream: str) -> str | None:
+    """The commit in head's history that holds the same PR content as base, or None when that can't be shown.
+
+    A rebase rewrites every PR commit, so base itself may be gone from head: the PR commits up to base must then
+    pair one by one, in order, with head's first PR commits by patch-id. Checking only base's own commit would
+    miss an earlier commit whose content a conflict resolution changed."""
+    old = rev_list(repo, "--reverse", f"{upstream}..{base}")
+    if not old:
+        r = git(repo, "merge-base", head, upstream)
+        if r.returncode != 0:
+            raise StampError(f"git merge-base {head} {upstream} 失敗：{r.stderr.decode().strip()}")
+        return r.stdout.decode().strip()
+    if is_ancestor(repo, base, head):
+        return base
+    new = rev_list(repo, "--reverse", f"{upstream}..{head}")[:len(old)]
+    if len(new) < len(old):
+        return None
+    ids = patch_ids(repo, old + new)
+    if all(o in ids and ids.get(o) == ids.get(n) for o, n in zip(old, new)):
+        return new[-1]
+    return None
+
+
+def start_point(repo: str, base: str, fp: str | None, head: str, upstream: str) -> str:
+    """The commit counting starts after: base's counterpart in head (see anchor), then with a fingerprint the first
+    later commit whose diff from that counterpart equals it; base itself when either step finds nothing."""
+    start = anchor(repo, base, head, upstream)
+    if start is None:
+        return base
+    if fp is None:
+        return start
+    for commit in rev_list(repo, "--reverse", f"{start}..{head}"):
+        if fingerprint(repo, start, commit) == fp:
             return commit
     return base
 
@@ -101,7 +150,7 @@ def build_entry(repo: str, head: str, upstream: str, fields: list[str]) -> str:
     if not m:
         raise StampError(f"受驗狀態要是 SHA（7–40 碼小寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
     base = resolve_commit(repo, m["sha"])
-    n = count_after(repo, start_point(repo, base, m["fp"], head), head, upstream)
+    n = count_after(repo, start_point(repo, base, m["fp"], head, upstream), head, upstream)
     if n > 0 and close == "無後續":
         raise StampError(f"{state} 之後有 {n} 個 commit，結案方式不能給無後續")
     shown = base[:12] + (f"+{m['fp']}" if m["fp"] else "")
