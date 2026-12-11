@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -20,6 +21,18 @@ iss = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(iss)
 REAL_ORCA_INFO = iss.orca_info
 REAL_BUSY_REASONS = iss.busy_reasons
+REAL_SLEEP = time.sleep
+
+
+def watch_sleep(on_round):
+    """patch iss.time.sleep 用：只把監看迴圈那一下（--watch 10）交給 on_round，其他秒數照真的睡。
+    iss.time 就是全域 time module，subprocess 等 git 子行程結束時會走 time.sleep(≤0.05) 的輪詢（issue #151），
+    整個換掉的話那一下會在一輪中途跑掉 steps 或丟出 Stop。"""
+    def fake(seconds):
+        if seconds != 10:
+            return REAL_SLEEP(seconds)
+        return on_round(seconds)
+    return fake
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -682,7 +695,7 @@ class IssueStatusTests(unittest.TestCase):
 
         out = io.StringIO()
         gh = gh if gh is not None else mock.Mock(return_value=[])
-        with mock.patch.object(iss, "query_prs", gh), mock.patch.object(iss.time, "sleep", fake_sleep), \
+        with mock.patch.object(iss, "query_prs", gh), mock.patch.object(iss.time, "sleep", watch_sleep(fake_sleep)), \
                 redirect_stdout(out):
             with self.assertRaises(Stop):
                 iss.main(["--repo", str(self.repo), "--watch", "10", *extra])
@@ -774,7 +787,7 @@ class IssueStatusTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         out = io.StringIO()
         with mock.patch.object(iss, "query_prs", mock.Mock(return_value=[pr(1, "MERGED")])), \
-                mock.patch.object(iss.time, "sleep", mock.Mock(side_effect=AssertionError("不該再等"))), \
+                mock.patch.object(iss.time, "sleep", watch_sleep(mock.Mock(side_effect=AssertionError("不該再等")))), \
                 redirect_stdout(out):
             self.assertEqual(iss.main(["--repo", ".", "--watch", "10", "--exit-on-event"]), 0)
         lines = [ln.split("] ", 1)[1] for ln in out.getvalue().splitlines()]
@@ -932,7 +945,7 @@ class IssueStatusTests(unittest.TestCase):
 
         out = io.StringIO()
         gh = gh if gh is not None else mock.Mock(return_value=[])
-        with mock.patch.object(iss, "query_prs", gh), mock.patch.object(iss.time, "sleep", fake_sleep), \
+        with mock.patch.object(iss, "query_prs", gh), mock.patch.object(iss.time, "sleep", watch_sleep(fake_sleep)), \
                 redirect_stdout(out):
             got = iss.main(["--repo", str(self.repo), "--watch", "10", "--exit-on-event"])
         self.assertEqual(got, rc)
