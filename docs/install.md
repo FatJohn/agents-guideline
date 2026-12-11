@@ -173,6 +173,29 @@ claude -p --disallowedTools=Bash "Use the Edit tool yourself to change 'name: x'
 - `jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1：工具照跑、不提醒，transcript 看得到 `clickup-doc-nudge: INACTIVE`／`did not run`。
 - 工具名是 claude.ai 連接器的 ClickUp（`mcp__claude_ai_ClickUp__`）；改用自架 ClickUp MCP server 時名稱不同，matcher 與腳本的 `case` 都要改。端到端實測見 `docs/harness-facts.md`「PreToolUse hook 對 MCP 工具注入提醒」。Windows 未驗證。
 
+### 選配：auto-memory 索引整理提醒
+
+`hooks/memory-size-nudge.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PostToolUse` hook：Write／Edit 到檔名是 `MEMORY.md` 的檔之後量大小，達到 20,000 bytes 或 160 行就以 `additionalContext` 注入一句提醒，指向 `<REPO>/docs/design/memory-layers.md`「auto-memory 的整理」，不擋工具。門檻在那一節，改門檻兩邊一起改。主對話與 subagent 都量：誰該整理由那一節的「誰、什麼時候」判，hook 只負責在寫完當下讓 agent 讀到它。
+
+**追加**到既有的 `hooks.PostToolUse` 陣列（片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
+
+```json
+{
+  "matcher": "Write|Edit|MultiEdit",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "bash \"$HOME/.claude/hooks/memory-size-nudge.sh\""
+    }
+  ]
+}
+```
+
+- 裝完驗證（離線、需要 `jq`）：`bash tests/test-memory-size-nudge.sh ~/.claude/hooks/memory-size-nudge.sh`。
+- 環境變數：`CLAUDE_MEMORY_NUDGE_BYTES`、`CLAUDE_MEMORY_NUDGE_LINES` 改門檻。
+- `jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1：工具照跑、不提醒，transcript 看得到 `memory-size-nudge: INACTIVE`／`did not run`。
+- 只認檔名 `MEMORY.md`，不判斷它在不在 auto-memory 目錄：auto-memory 目錄可以被 `autoMemoryDirectory` 指到任何地方。Windows 未驗證。
+
 ### 選配：交付檔的 Status 同步 Orca 看板
 
 `hooks/orca-board-sync.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PostToolUse` hook：Write、Edit、MultiEdit 寫到某個 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），或 Bash 跑完時所在 worktree 有這份檔，就讀它的 `Status`（兩份都在當 `unknown`），和上次處理過的值不同才跑 `orca worktree set --worktree path:<worktree> --workspace-status <欄位>`；對照表見 `<REPO>/global/shared/skills/worktree-session/references/cli.md`「query status／collect」，表外的值不動看板。issue session 不必再自己跑這行指令。處理過的值記在 `${TMPDIR:-/tmp}/orca-board-sync/`（可用 `ORCA_BOARD_SYNC_STATE` 改）；orca 失敗也記下，不會每個工具呼叫都重試，下一次 `Status` 改變才再試。沒裝 `orca` 或 `jq`、不是 Orca 建的 worktree、orca 失敗時都 exit 0 不輸出，session 照常。
