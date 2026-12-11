@@ -1231,7 +1231,7 @@ CLEANUP_RE = re.compile(r"^[清關][\s。.!！]*$|清掉|關掉|刪掉")
 CLEANUP_NEG_RE = re.compile(r"(不要|別|不用|先不|還不要|不)[^，,。]{0,4}(清|關|刪)")
 # Numbered decision replies: "1 好\n2 改成 X", "1. ok 2. ?" on separate lines, "<= 好" arrows, or "1 好 2 改" in one short line.
 DECISION_LINE_RE = re.compile(r"(?:^|\n)\s*(?:q)?(\d{1,2})(?![:：]\d)[ \t:：.、)]+([^\n]*)", re.I)  # not a 10:30 time
-DECISION_ARROW_RE = re.compile(r"<=\s*([^\n]*)")
+DECISION_ARROW_LINE_RE = re.compile(r"([^\n]*?)<=\s*([^\n]*)")
 DECISION_INLINE_RE = re.compile(r"(\d)\s+(\S+)")
 DECISION_INLINE_FULL_RE = re.compile(r"(\d\s+\S+\s*)+")
 DECISION_ACCEPT_RE = re.compile(r"^(ok|好|可以|同意|要|做|開|跑|補|對|是|授權|merge|合併|清|刪|刪掉|關|go|yes|送|照建議|都好|沒問題)"
@@ -1247,6 +1247,24 @@ REVIEW_NOFIX_RE = re.compile(r"不採納|不改|不修|維持|保留現狀|不�
 REVIEW_FIX_RE = re.compile(r"已修|已改|已補|已更新|已移除|已刪|已調整|修正|改成|改為|補上|採納|\bfixed\b|\bdone\b", re.I)
 HUMAN_CLASSES = ("harness", "brief", "relay", "test_prompt", "merge", "merge_conditional", "done", "cleanup", "other")
 DECISION_CLASSES = ("accept", "modified", "question")
+# Decision topics, read off the agent's question: authorization (push, PR, merge, comments, ticket writes, CI settings,
+# deleting what others made, spending money or calling paid services, commands the user runs) and out-of-scope follow-ups
+# (other tickets or problems, starting sessions and their order) are asked by rule (handoff §5 items 2 and 4), so the
+# triage cannot remove them. Authorization words are matched on the question's first sentence only: background lines
+# mention merge, release or 授權 in passing.
+QUESTION_HEAD_RE = re.compile(r"^[^\w\n]{0,8}?(?:\d{1,2}[.、)][ \t]*(?:\*\*)?(?=Q\d))?(Q)?(\d{1,2})(?![:：]\d)(?:\*\*)?"
+                              r"(?=[.、)：:（(*']|[ \t]|$)[.、)：:]?", re.M | re.I)
+QUESTION_BLOCK_CHARS = 500
+TOPIC_AUTH_RE = re.compile(
+    r"push|開.{0,6}PR|PR.{0,4}開|draft|merge|合併|留言|comment|(開|建|起|改|關).{0,8}(票|issue|task)"
+    r"|(ClickUp|票|task|狀態).{0,12}(staging|狀態|status|改成|標成)|授權|workflow|CI 設定|發佈|發布|發版|部署|deploy"
+    r"|刪(除|掉)?.{0,10}(頁|doc|檔案|資料|repo|PR|留言)|關(掉|閉)?\s*\S*#\d+|close|寄(信|出)|發信|推播|上傳"
+    r"|settings\.json|config\.toml|真跑|LLM|花費|費用|付費|美元|US\$|你(自己|手動)(跑|執行)", re.I)
+TOPIC_AUTH_STRONG_RE = re.compile(r"[（(]要?授權|^[ \t`]*! |US\$|美元", re.M)
+TOPIC_SCOPE_RE = re.compile(
+    r"範圍外|不在.{0,12}範圍|不在(這張|本|這個)(票|issue|PR)|另開.{0,4}(票|issue|session|PR)|另一張|另案|新票|順手|後續票"
+    r"|follow-?up|起\s*#\d+|(要不要|可以|現在|先|我就|要)\s*另?(起|開).{0,16}session|起哪|先後順序|先做哪", re.I)
+TOPIC_CLASSES = ("auth", "out_of_scope", "rest")
 
 
 def human_class(msg, session, first=False):
@@ -1272,20 +1290,61 @@ def human_class(msg, session, first=False):
     return "other"
 
 
-def decision_items(text, chars):
-    """Item texts of a numbered decision reply, or [] when the message is not one."""
+def decision_pairs(text, chars):
+    """(ref, item) pairs of a numbered decision reply, or [] when the message is not one. ref is the item number,
+    the quoted question before a `<=` arrow, or None."""
     parts = DECISION_LINE_RE.findall(text)
     if len(parts) >= 2:
-        return [x for x in (p[1].strip() for p in parts) if x]
-    arrows = DECISION_ARROW_RE.findall(text)
+        return [(int(n), x) for n, x in ((p[0], p[1].strip()) for p in parts) if x]
+    arrows = DECISION_ARROW_LINE_RE.findall(text)
     if arrows:
-        return [x for x in (a.strip() for a in arrows) if x]
+        return [(q.strip() or None, x) for q, x in ((a[0], a[1].strip()) for a in arrows) if x]
     t = text.strip()
     if chars <= 40 and DECISION_INLINE_FULL_RE.fullmatch(t):
         inline = DECISION_INLINE_RE.findall(t)
         if len(inline) >= 2:
-            return [o[1] for o in inline]
+            return [(int(o[0]), o[1]) for o in inline]
     return []
+
+
+def decision_items(text, chars):
+    """Item texts of a numbered decision reply, or [] when the message is not one."""
+    return [item for _, item in decision_pairs(text, chars)]
+
+
+def question_blocks(prev_text):
+    """{number: text} of the numbered questions in the agent text a decision reply answers. `Q1` labels win over plain
+    numbered lines; among plain ones the last block per number wins (free-form replies end with the questions)."""
+    heads = list(QUESTION_HEAD_RE.finditer(prev_text or ""))
+    labelled = [h for h in heads if h.group(1)]
+    blocks = {}
+    for i, h in enumerate(heads):
+        if labelled and not h.group(1):
+            continue
+        end = heads[i + 1].start() if i + 1 < len(heads) else len(prev_text)
+        blocks[int(h.group(2))] = prev_text[h.start():end][:QUESTION_BLOCK_CHARS]
+    return blocks
+
+
+def question_head(question):
+    """First sentence of a question block, label stripped: the part that says what is being asked."""
+    body = QUESTION_HEAD_RE.sub("", question, count=1).lstrip("*：: \t")
+    line = next((x.strip() for x in body.splitlines() if x.strip(" \t*")), "")
+    m = re.search(r"[。？?]", line)
+    return line[:m.end()] if m else line[:200]
+
+
+def decision_topic(question, item):
+    """auth / out_of_scope / rest for one decision item. With a question: authorization words in its first sentence
+    (or an explicit （授權） label, a `!` command line, a dollar amount anywhere), else out-of-scope words anywhere in
+    it. Without one: the same words in the item itself. Heuristic keywords."""
+    if question is None:
+        return "auth" if TOPIC_AUTH_RE.search(item) else "out_of_scope" if TOPIC_SCOPE_RE.search(item) else "rest"
+    if TOPIC_AUTH_RE.search(question_head(question)) or TOPIC_AUTH_STRONG_RE.search(question):
+        return "auth"
+    if TOPIC_SCOPE_RE.search(question):
+        return "out_of_scope"
+    return "rest"
 
 
 def decision_class(item):
@@ -1443,25 +1502,38 @@ def cmd_human(ctx, win, args):
                           sum(1 for x in waits if x > 480)]] if waits else [],
                         "agent 最後一筆是主對話上一筆 assistant 記錄（含只有工具呼叫的），不是最後一句文字；跨過 extract --since 的不算。"))
 
-    dec_items, n_replies, all_accept = [], 0, 0
+    dec_items, n_replies, all_accept = [], 0, 0  # (class, item, msg, topic, question)
+    no_question = 0
     for t, _, cls, m in msgs:
         if cls in ("harness", "brief", "relay", "test_prompt"):
             continue
-        items = decision_items(m.get("text") or "", m["chars"])
-        if not items:
+        pairs = decision_pairs(m.get("text") or "", m["chars"])
+        if not pairs:
             continue
         n_replies += 1
-        kinds = [decision_class(i) for i in items]
+        kinds = [decision_class(i) for _, i in pairs]
         all_accept += all(k == "accept" for k in kinds)
-        dec_items.extend((k, i, m) for k, i in zip(kinds, items))
-    dc = collections.Counter(k for k, _, _ in dec_items)
+        blocks = question_blocks(m.get("prev_text"))
+        for k, (ref, item) in zip(kinds, pairs):
+            question = ref if isinstance(ref, str) else blocks.get(ref)
+            no_question += question is None
+            dec_items.append((k, item, m, decision_topic(question, item), question))
+    dc = collections.Counter(k for k, _, _, _, _ in dec_items)
+    tc = collections.Counter(x[3] for x in dec_items)
+    n_merges = weeks["合計"]["merge"] + weeks["合計"]["merge_conditional"] if weeks else 0
     tables.append(table("decisions", "編號決策回覆",
                         ["replies", "all_accept_replies", "items", "accept", "accept_share", "modified", "modified_share",
-                         "question", "question_share"],
+                         "question", "question_share", "auth", "out_of_scope", "rest", "no_question", "items_per_merge",
+                         "rest_per_merge"],
                         [[n_replies, all_accept, len(dec_items), dc["accept"], ratio(dc["accept"], len(dec_items)),
                           dc["modified"], ratio(dc["modified"], len(dec_items)), dc["question"],
-                          ratio(dc["question"], len(dec_items))]] if n_replies else [],
-                        "項目來自每行開頭的編號、`<=` 箭頭或一行內的「1 好 2 改」；accept＝同意類字眼或 4 字以內，question＝含問號，其餘算 modified（有改或補充）。啟發式。"))
+                          ratio(dc["question"], len(dec_items)), tc["auth"], tc["out_of_scope"], tc["rest"], no_question,
+                          ratio(len(dec_items), n_merges), ratio(tc["rest"], n_merges)]] if n_replies else [],
+                        "項目來自每行開頭的編號、`<=` 箭頭或一行內的「1 好 2 改」；accept＝同意類字眼或 4 字以內，question＝含問號，其餘算 modified（有改或補充）。"
+                        "auth／out_of_scope／rest 是題目類別：從使用者上一則訊息之後 agent 說過的文字找同號的題目（`<=` 箭頭取同一行箭頭前的引文），"
+                        "照關鍵字判授權題（題目第一句有 push、PR、merge、留言、開票改票、CI 設定、發佈、刪別人建的頁或檔、真跑 LLM 或花費；或整題有（授權）標籤、! 指令行、美元金額）"
+                        "與範圍外題（另開票、起 session、先後），兩者都中算 auth；no_question＝找不到題目、只看回覆項目本身判的項數。"
+                        "items_per_merge＝items ÷ merge_approvals；rest_per_merge＝rest ÷ merge_approvals（扣掉授權題與範圍外題後的口徑）。全部啟發式。"))
 
     runs = []
     for sid in sorted(ctx.sessions):
@@ -1507,8 +1579,12 @@ def cmd_human(ctx, win, args):
             for t, _, _, m in spread([x for x in msgs if x[2] == cls], args.samples):
                 srows.append([cls, ctx.day(t), m["chars"], one_line(m.get("text"), 160)])
         for cls in DECISION_CLASSES:
-            for k, item, m in spread([x for x in dec_items if x[0] == cls], args.samples):
+            for k, item, m, _, _ in spread([x for x in dec_items if x[0] == cls], args.samples):
                 srows.append([f"decision:{cls}", ctx.day(m["t"]), m["chars"], one_line(item, 160)])
+        for topic in TOPIC_CLASSES:
+            for _, item, m, _, q in spread([x for x in dec_items if x[3] == topic], args.samples):
+                srows.append([f"topic:{topic}", ctx.day(m["t"]), m["chars"],
+                              one_line(f"{item} ⇐ {q if q is not None else '(找不到題目)'}", 240)])
         tables.append(table("samples", f"抽樣原文（每類最多 {args.samples} 則，按時間平均取）", ["class", "day", "chars", "text"],
                             srows, "供人工核對分類；原文可能含專案名稱，分享前先去識別化。"))
     return tables

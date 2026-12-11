@@ -151,6 +151,80 @@ class HumanTests(unittest.TestCase):
         self.assertEqual({k: row[k] for k in ("replies", "all_accept_replies", "items", "accept", "modified", "question")},
                          {"replies": 1, "all_accept_replies": 0, "items": 3, "accept": 1, "modified": 1, "question": 1})
 
+    def test_decisions_without_questions_fall_back_to_the_item_text(self):
+        row = tables(self.rep())["decisions"]["rows"][0]
+        self.assertEqual({k: row[k] for k in ("auth", "out_of_scope", "rest", "no_question")},
+                         {"auth": 0, "out_of_scope": 0, "rest": 3, "no_question": 3})
+        self.assertAlmostEqual(row["items_per_merge"], 3 / 3)
+        self.assertAlmostEqual(row["rest_per_merge"], 3 / 3)
+
+    def test_question_blocks(self):
+        plain = "進度：\n1. 跑了測試\n2. 改了文件\n\n要你決定：\n1. 要不要 push？\n2. 要不要起 #9？\n"
+        self.assertEqual(report.question_blocks(plain), {1: "1. 要不要 push？\n", 2: "2. 要不要起 #9？\n"})
+        labelled = "1. 背景一\n**Q1（要授權）**：push 嗎？\n- Q2（範圍）：另開票嗎？\n❓ **Q13** - 拆法\n1. **Q4 要改規則嗎？**"
+        self.assertEqual(sorted(report.question_blocks(labelled)), [1, 2, 4, 13])
+        self.assertTrue(report.question_blocks(labelled)[1].startswith("**Q1（要授權）**"))
+        self.assertEqual(report.question_blocks("Q1. 要 push 嗎？\n\n已驗證：\n1. 測試全過\n2. lint 過"), {1: "Q1. 要 push 嗎？\n\n已驗證：\n"})
+        self.assertEqual(report.question_blocks("10:30 跑完\n11:00 再跑"), {})
+        self.assertEqual(report.question_blocks(None), {})
+
+    def test_decision_topics(self):
+        cases = {
+            "Q1. 要不要 push 並開 PR？": "auth",
+            "1. 在 ClickUp 改成 staging 嗎？": "auth",
+            "2. 關 acme#239？已被取代。": "auth",
+            "Q2（要授權，你自己跑）：重跑一份報告。": "auth",
+            "Q6. 要不要真跑一次？\n背景：上限 US$0.5": "auth",
+            "Q5. 要驗證嗎？\n選項：A 你執行：\n! pnpm run live-check": "auth",
+            "1. 要不要清這個 worktree？\n背景：#219 merge 之後才能清。": "rest",   # merge only in the background
+            "2. 回填成 release 嗎？\n背景：只發最上面那段。": "rest",
+            "1. 要改那條規則嗎？\n- A：另開一個 commit 放進同一個 PR": "rest",       # 另開 a commit is not a new ticket
+            "2. 要不要起 #173？": "out_of_scope",
+            "3. 發現既有問題。不在 #92 範圍內，建議另開 issue。": "out_of_scope",
+            "2. 要不要現在另開 session？": "out_of_scope",
+            "2. 清這三個 worktree？\n- 只是用來起 session 的": "rest",
+            "1. 頁面要加關閉鈕嗎？會回到寄送狀態。": "rest",
+        }
+        self.assertEqual({q: report.decision_topic(q, "ok") for q in cases}, cases)
+        self.assertEqual(report.decision_topic(None, "好，然後 push"), "auth")
+        self.assertEqual(report.decision_topic(None, "ok"), "rest")
+        self.assertEqual(report.decision_topic("如果你同意，我開一張 [FE] 票", "好"), "auth")
+
+    def test_decision_topics_read_the_question_the_reply_answers(self):
+        T = H.ts
+        sid = "sess-q1"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            H.write_jsonl(root / SLUG / f"{sid}.jsonl", [
+                u(T("07:00:00"), "開工", sid=sid),
+                H.assistant(T("07:01:00"), "q1", "r-q1", H.usage(inp=1, out=1),
+                            [H.text("等你決定：\nQ1. 要不要 push 並開 PR？\nQ2. 要不要起 #7 的 session？")], sid=sid),
+                H.assistant(T("07:01:30"), "q1b", "r-q1b", H.usage(inp=1, out=1),
+                            [H.tool_use("tw", "Write", file_path="/repo/.worktrees/result.json")], sid=sid),
+                u(T("07:01:40"), [H.tool_result("tw", "ok")], sid=sid),
+                u(T("07:02:00"), "<task-notification><task-id>x</task-id><status>completed</status></task-notification>", sid=sid),
+                H.assistant(T("07:02:10"), "q1c", "r-q1c", H.usage(inp=1, out=1),
+                            [H.text("result.json 已寫好。\nQ3. 檔名照 utils/ 慣例嗎？")], sid=sid),
+                u(T("07:03:00"), "q1 ok\nq2 好\nq3 ok\nq4 好", sid=sid),     # q4 has no question: falls back to the item
+                H.assistant(T("07:04:00"), "q2", "r-q2", H.usage(inp=1, out=1),
+                            [H.text("如果你同意，我另開一張票 <= 這句不會被讀到")], sid=sid),
+                u(T("07:05:00"), "如果你同意，我另開一張票 <= 好\n要不要改名 <= 好", sid=sid),
+                u(T("07:06:00"), "merge", sid=sid),
+            ])
+            data = H.run_extract(str(root), "--human-text")
+        humans = [m for m in data["sessions"][sid]["humans"] if m["kind"] == "human"]
+        self.assertIn("Q1. 要不要 push", humans[1]["prev_text"])   # text before the tool call and the notification turn
+        self.assertIn("Q3. 檔名", humans[1]["prev_text"])
+        self.assertNotIn("Q1.", humans[2]["prev_text"])            # reset after the user spoke
+        row = tables(report.make_report(data, "human", tz="UTC"))["decisions"]["rows"][0]
+        self.assertEqual({k: row[k] for k in ("items", "auth", "out_of_scope", "rest", "no_question")},
+                         {"items": 6, "auth": 2, "out_of_scope": 1, "rest": 3, "no_question": 1})
+        self.assertAlmostEqual(row["rest_per_merge"], 3 / 1)
+        self.assertAlmostEqual(row["items_per_merge"], 6 / 1)
+        samples = tables(report.make_report(data, "human", tz="UTC", samples=5))["samples"]["rows"]
+        self.assertIn("topic:out_of_scope", {r["class"] for r in samples})
+        self.assertTrue(any(r["class"] == "topic:rest" and "(找不到題目)" in r["text"] for r in samples))
+
     def test_merge_wait_uses_the_previous_assistant_record(self):
         row = tables(self.rep())["merge_wait"]["rows"][0]
         self.assertEqual(row["approvals_with_prev"], 2)  # the first-message merge in sess-h2 has no reply before it
@@ -169,7 +243,8 @@ class HumanTests(unittest.TestCase):
     def test_every_class_has_samples(self):
         rows = tables(self.rep(samples=1))["samples"]["rows"]
         got = {r["class"] for r in rows}
-        want = set(report.HUMAN_CLASSES) | {f"decision:{c}" for c in report.DECISION_CLASSES}
+        want = (set(report.HUMAN_CLASSES) | {f"decision:{c}" for c in report.DECISION_CLASSES}
+                | {"topic:rest"})  # the fixture's decision items are all answered without a question in front of them
         self.assertEqual(got, want)
         by = {r["class"]: r["text"] for r in rows}
         self.assertEqual(by["merge_conditional"], "CI 綠就 merge")

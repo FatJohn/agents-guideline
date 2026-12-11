@@ -49,7 +49,7 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；判定卡欄位缺漏原因；主對話按 model family 的成本、占比與 session 數；監看叫醒（事件、到期重掛、背景監看結束）的輪數、request、成本、每牆鐘小時與每 PR；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
-| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
+| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問，另按題目分授權／範圍外／其餘，報每個 merge 的總項數與扣掉授權題、範圍外題後的項數；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
 歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
@@ -119,11 +119,13 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
   --prs "$TMPDIR/prs.json" --review-comments "$TMPDIR/rc.json" --author "$(gh api user -q .login)"
 ```
 
-- `--human-text` 讓 extract 多存三樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄（不含 `<synthetic>`）的時間、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
+- `--human-text` 讓 extract 多存四樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄（不含 `<synthetic>`）的時間、上一則人工訊息之後主對話 assistant 的全部文字（末 6,000 字，給題目類別用）、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
 - 編號決策：每行開頭的編號（至少兩項，`10:30` 這類時間不算）、`<=` 箭頭、或 40 字內的「1 好 2 改」；空項目略過。項目含問號算反問；否則開頭是同意類字眼（ok、好、可以、要、做、跑、補、開、清、關、merge 等，不含「改」）且後面不超過 6 字，或整項 4 字以內，算接受；其餘算有改或補充。「改」單獨回覆算接受，「改成 B 方案」算有改。
+- 題目類別（啟發式）：每個項目先找它回答的題目。編號項目到使用者上一則訊息之後 agent 說過的全部文字裡找同號的題（`Q1` 這種標籤優先；只有純編號時取最後出現的那組，因為自由格式的回覆題目常放最後），`<=` 箭頭取同一行箭頭前的引文。找到題目時，題目第一句有 push、開 PR、merge、留言、開票或改票狀態、CI 設定、刪別人建的頁或檔、真跑 LLM 或花費等字眼，或整題有「（授權）」標籤、`!` 開頭的指令行、美元金額，算授權題（`auth`）；否則整題有另開票、範圍外、起 session、先後順序等字眼，算範圍外題（`out_of_scope`）；其餘算 `rest`。授權字眼只看第一句，因為背景說明常順帶提到 merge 或 release。找不到題目時只看項目本身的字，筆數記在 `no_question`。`rest_per_merge`（`rest` ÷ merge 放行）是扣掉 handoff §5 本來就要問的兩類之後的口徑，用來比決策題分流前後；`items_per_merge` 是原本的總項數口徑，兩個並列報。
+- 題目類別的抽樣核對：`--samples N` 另印 `topic:auth`／`topic:out_of_scope`／`topic:rest` 各 N 項，格式是「項目 ⇐ 題目」。每期至少讀 `topic:rest` 與 `topic:auth` 各 10 項，逐項判是不是授權或範圍外，算出跟工具一致的比率寫進報告；`no_question` 占項目數超過一成時，也要讀幾則找不到題目的回覆，看是不是有新的題目格式沒認到。上線時的核對結果見 `references/caveats.md`「G. 人工訊息」。
 - 清理檢查：指令帶 `--user-authorized` 算使用者授權模式，其餘算自動。一次呼叫可能是迴圈、印出多個判定，通過率的分母是判定數；輸出裡找不到判定的呼叫列在 `unparsed_calls`。被擋原因取第一個冒號或括號前的字，路徑、引號內的值與數字正規化，同一判定內同類原因只算一次。
 - review 留言：PR 清單內、非 `--author` 發的頂層行內留言算外部留言；`--author` 的回覆按字眼分修、不修、其他。不受 `--window` 篩選。
-- `--samples N` 每類（含三種決策項目）按時間平均取 N 則原文，供人工核對；原文可能有專案名稱，貼到公開處前先去識別化，只貼數字表時不會帶出原文。
+- `--samples N` 每類（含三種決策項目與三種題目類別）按時間平均取 N 則原文，供人工核對；原文可能有專案名稱，貼到公開處前先去識別化，只貼數字表時不會帶出原文。
 
 **不能回答什麼**：
 
@@ -132,6 +134,7 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
 - 等待時間是 agent 最後一筆記錄到使用者回覆的牆鐘，不分使用者在忙別的還是沒看到。
 - 其他裝置、claude.ai、手機上的訊息不在本機。
 - fork 或 resume 把舊紀錄複製進新 session 檔時，同一則訊息與清理檢查會在兩個 session 各算一次（extract 的 `humans` 本來就不跨檔去重）。
+- 題目在更早的回合：使用者中間插過話（例如盤點轉發）才回答前面的題時，對不到題目，只能看項目本身的字判類別，多半落在 `rest`。
 - 跨過 `extract --since` 的 session：brief 以 extract 窗口內第一則判定，起點前已開的 session 的第一則長訊息會被當成 brief；等待時間的前一筆 assistant 記錄也只看窗口內。
 
 ## 窗口怎麼切
@@ -145,7 +148,7 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
 完整陷阱清單在 `references/caveats.md`，下面幾條會直接改變結論，回報時要寫進去：
 
 1. **口徑**：預設只報 raw（jsonl 記的 output）。jsonl 只記串流開頭的 usage，部分 model 的 output 被少記；`--corrected` 是本機校準的**啟發式**（`pricing.json` 的 `output_correction`），**一定要和 raw 並列**，不能單獨當事實。
-2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`out_est`／`cost_est`、`humans[].kind`、過期重寫與平行度。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
+2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`out_est`／`cost_est`、`humans[].kind`、`human` 的決策題目類別（`auth`／`out_of_scope`／`rest`）、過期重寫與平行度。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
 3. **本機 ≠ 全部**：其他裝置、claude.ai、手機的 session 不在本機；本機總額不是帳單，advisor 的用量不在 request 的 token 欄位裡（總額是下限）。
 4. **cache write 的 TTL**：沒有 1h／5m 細分的 request 整筆當 1h（成本上界），`cw_ttl_unknown_reqs` 不為 0 時總額偏高。
 5. **角色以主對話 `Agent` 呼叫的 `subagent_type` 為準**（agent 定義被刪後 meta 會被改寫，`retyped` 欄位標出）。型別來源都對不上的 subagent 角色是 `unknown`。
