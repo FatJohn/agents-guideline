@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """起一個 Claude issue session：Orca 登記檢查、建立與啟動、brief 送達確認、/rename，印一行結果。
 判斷照 worktree-session references/cli.md「launch」「session 名稱」；不變量：一定帶 --model 與 --effort、
-永不帶 --retry-launch、brief 只在連續兩次讀回都只見空提示時補送且最多一次。"""
+永不帶 --retry-launch、啟動提示與補送都只送 read_prompt() 那一句（不送 brief 內文）、
+brief 只在連續兩次讀回都只見空提示時補送且最多一次。"""
 import argparse
 import json
 import os
@@ -19,7 +20,6 @@ SESSIONS_DIR = Path(os.environ.get("LAUNCH_ISSUE_SESSION_SESSIONS_DIR", str(Path
 POLL_SECONDS = float(os.environ.get("LAUNCH_ISSUE_SESSION_POLL_SECONDS", "10"))
 DELIVERY_READS = 6
 RENAME_READS = 6
-NEEDLE_CHARS = 20
 
 EXIT_OK, EXIT_USAGE, EXIT_NO_ORCA, EXIT_ORCA_FAILED, EXIT_BRIEF_UNKNOWN, EXIT_RENAME_UNCONFIRMED = 0, 2, 3, 4, 5, 6
 
@@ -65,12 +65,8 @@ def norm(s):
     return re.sub(r"[\s#*>`_~]", "", s)
 
 
-def needle_of(text):
-    for line in text.splitlines():
-        n = norm(line)
-        if n:
-            return n[:NEEDLE_CHARS]
-    return ""
+def read_prompt(brief_path):
+    return f"請讀 {brief_path} 並照做"
 
 
 def tail_lines(data):
@@ -80,8 +76,9 @@ def tail_lines(data):
     return [str(x) for x in tail] if isinstance(tail, list) else []
 
 
-def contains(lines, needle):
-    return bool(needle) and any(needle in norm(l) for l in lines)
+def contains(lines, text):
+    # 整段接起來再比：長路徑會被終端機折成兩行
+    return bool(norm(text)) and norm(text) in norm("".join(lines))
 
 
 def is_empty_prompt(lines):
@@ -107,21 +104,20 @@ def read_all(handle):
     return lines, tail_lines(screen)
 
 
-def confirm_delivery(handle, brief_text, brief_path):
-    """回傳 delivered／resent／unknown。照 cli.md：見到 brief 第一行算送達；連續兩次只見空提示才補送一次；
+def confirm_delivery(handle, prompt):
+    """回傳 delivered／resent／unknown。照 cli.md：見到啟動提示那一句算送達；連續兩次只見空提示才補送一次；
     其餘不補送。還在啟動（沒有提示列也沒有 agent 輸出）時每 POLL_SECONDS 再讀，最多 DELIVERY_READS 次。"""
-    needle = needle_of(brief_text)
     empties = 0
     for i in range(DELIVERY_READS):
         if i:
             time.sleep(POLL_SECONDS)
         stream, screen = read_all(handle)
-        if contains(stream, needle) or contains(screen, needle):
+        if contains(stream, prompt) or contains(screen, prompt):
             return "delivered"
         if is_empty_prompt(screen):
             empties += 1
             if empties >= 2:
-                return resend(handle, brief_path)
+                return resend(handle, prompt)
             continue
         empties = 0
         if has_agent_output(screen) or has_agent_output(stream):
@@ -129,12 +125,11 @@ def confirm_delivery(handle, brief_text, brief_path):
     return "unknown"
 
 
-def resend(handle, brief_path):
-    text = f"請讀 {brief_path} 並照做"
+def resend(handle, text):
     _, sent = orca(["terminal", "send", "--terminal", handle, "--text", text, "--enter", "--wait-submit", "10", "--json"])
     stages = dig(sent, "result", "send", "prompt", "stages") or dig(sent, "send", "prompt", "stages") or []
     stream, screen = read_all(handle)
-    if "turn_started" in stages or contains(stream, needle_of(text)) or contains(screen, needle_of(text)):
+    if "turn_started" in stages or contains(stream, text) or contains(screen, text):
         return "resent"
     return "unknown"
 
@@ -201,7 +196,7 @@ def brief_field(text, label):
 
 def fallback_cmd(repo, issue, name, model, effort, brief):
     return (f"cd {shlex.quote(repo)} && claude -w {shlex.quote(issue)} -n {shlex.quote(name)} --model {shlex.quote(model)} "
-            f"--effort {shlex.quote(effort)} --permission-mode auto \"$(cat {shlex.quote(brief)})\"")
+            f"--effort {shlex.quote(effort)} --permission-mode auto {shlex.quote(read_prompt(brief))}")
 
 
 def emit(status, code, **fields):
@@ -222,7 +217,7 @@ def main(argv=None):
         epilog="結束碼：0 全部成功；2 參數或 brief 有誤；3 找不到 orca；4 Orca 登記或建立失敗；"
                "5 brief 送達判不出來；6 brief 已送達但改名未確認。3、4 在同一行附 fallback 指令。")
     ap.add_argument("--repo", required=True, help="repo 主 checkout 的絕對路徑")
-    ap.add_argument("--brief", required=True, help="brief 檔路徑（通常 <repo>/.worktrees/briefs/<issue>.md）")
+    ap.add_argument("--brief", required=True, help="brief 檔路徑（通常 <repo>/.worktrees/briefs/<issue>.md）；啟動提示只送「請讀 <絕對路徑> 並照做」，session 自己讀檔")
     ap.add_argument("--issue", required=True, help="代號：worktree 名稱與 session 名稱用；全數字時當 GitHub issue 編號連結")
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"預設 {DEFAULT_MODEL}；使用者點名別的 model 時才換")
     ap.add_argument("--effort", default=DEFAULT_EFFORT, help=f"預設 {DEFAULT_EFFORT}")
@@ -242,7 +237,7 @@ def main(argv=None):
         brief_text = Path(brief).read_text()
     except OSError as e:
         return emit("usage", EXIT_USAGE, error=f"讀不到 brief：{e}")
-    if not needle_of(brief_text):
+    if not norm(brief_text):
         return emit("usage", EXIT_USAGE, error="brief 是空的")
     base = a.base
     if not base:
@@ -276,7 +271,8 @@ def main(argv=None):
             create += ["--issue", a.issue]
         if a.comment:
             create += ["--comment", a.comment]
-        _, made = orca(create + ["--prompt", brief_text, "--json"])
+        prompt = read_prompt(brief)
+        _, made = orca(create + ["--prompt", prompt, "--json"])
         if not ok(made):
             return emit("orca-failed", EXIT_ORCA_FAILED, stage="create", error=err_code(made), session=name,
                         next="建立失敗；先用 orca worktree list 確認沒有建出半個 worktree，再請使用者貼 fallback 那行", fallback=fb)
@@ -287,7 +283,7 @@ def main(argv=None):
         if not handle:
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="not-sent",
                         next="回傳沒有終端機代號，請使用者到該分頁確認 brief 有沒有收到並手動 /rename；不重跑本腳本")
-        brief_state = confirm_delivery(handle, brief_text, brief)
+        brief_state = confirm_delivery(handle, prompt)
         if brief_state == "unknown":
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="not-sent",
                         next="判不出 brief 有沒有送到，請使用者到該分頁看一眼；不補送、不重跑本腳本")

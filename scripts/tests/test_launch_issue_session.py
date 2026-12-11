@@ -69,7 +69,7 @@ BRIEF = "# Brief：#42 做一件很長很長的事情好讓第一行夠長\n\nRe
 WT = "/r/.orca/workspaces/r/42"
 EMPTY = ["╭─ Claude Code ─╮", "", "────────", "❯", "────────", "  ⏵⏵ auto mode on"]
 BOOTING = ["Last login: today", "$ claude --model claude-opus-5-5 --effort medium"]
-DELIVERED = ["❯ # Brief：#42 做一件很長很長的事情好讓第一行夠長", "", "⏺ 開始讀檔"]
+DELIVERED = ["❯ 請讀 {brief} 並照做", "", "⏺ Read(42.md)"]
 BUSY_NO_BRIEF = ["⏺ Running tests…", "  ⎿  ok", "❯"]
 RESENT = ["❯ 請讀 {brief} 並照做", "⏺ 好"]
 
@@ -131,6 +131,29 @@ class Delivery(Base):
         self.assertTrue(line.startswith("launched: "))
         self.assertEqual(self.sends(calls), ["/rename sub-ag-42"])
 
+    def test_long_brief_prompt_is_only_the_read_sentence(self):
+        body = "\n".join(f"第 {i} 行：brief 內文" for i in range(60))
+        self.brief.write_text(BRIEF + body + "\n")
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": BUSY_NO_BRIEF[:1] + DELIVERED}],
+                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("brief=delivered", p.stdout)
+        c = self.creates(calls)[0]
+        self.assertEqual(c[c.index("--prompt") + 1], f"請讀 {self.brief} 並照做")
+
+    def test_wrapped_prompt_line_counts_as_delivered(self):
+        sent = f"請讀 {self.brief} 並照做"
+        cut = len(sent) // 2
+        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": ["❯ " + sent[:cut], "  " + sent[cut:], "⏺ Read(42.md)"]}],
+                                "after_rename": ["Session renamed to: sub-ag-42"]})
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("brief=delivered", p.stdout)
+
+    def test_other_brief_path_does_not_count(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": [f"❯ 請讀 {self.tmp}/43.md 並照做", "⏺ Read(43.md)"]}]})
+        self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
+        self.assertEqual(self.sends(calls), [])
+
     def test_two_empty_prompts_resend_once(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": EMPTY}, {"screen": RESENT}],
                                     "after_rename": ["Session renamed to: sub-ag-42"]})
@@ -138,6 +161,8 @@ class Delivery(Base):
         self.assertIn("brief=resent", p.stdout)
         resends = [s for s in self.sends(calls) if s.startswith("請讀")]
         self.assertEqual(resends, [f"請讀 {self.brief} 並照做"])
+        c = self.creates(calls)[0]
+        self.assertEqual(resends, [c[c.index("--prompt") + 1]])
 
     def test_one_empty_then_agent_output_does_not_resend(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": BUSY_NO_BRIEF}]})
@@ -227,6 +252,24 @@ class Names(Base):
         self.assertIn("session=sub-ag-42-2", p.stdout)
         self.assertEqual(self.sends(calls), ["/rename sub-ag-42-2"])
 
+    def test_missing_brief_fails_before_any_orca_call(self):
+        self.brief.unlink()
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
+        self.assertEqual(p.returncode, lis.EXIT_USAGE, p.stdout)
+        self.assertIn("讀不到 brief", p.stdout)
+        self.assertEqual(calls, [])
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root 或 Windows 讀得到 0o000 的檔")
+    def test_unreadable_brief_fails_before_any_orca_call(self):
+        self.brief.chmod(0)
+        try:
+            p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
+        finally:
+            self.brief.chmod(0o644)
+        self.assertEqual(p.returncode, lis.EXIT_USAGE, p.stdout)
+        self.assertIn("讀不到 brief", p.stdout)
+        self.assertEqual(calls, [])
+
     def test_missing_report_to_needs_abbr(self):
         self.brief.write_text("# Brief\nBase ref：origin/main\n")
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
@@ -280,7 +323,8 @@ class Launch(Base):
         self.assertEqual(p.returncode, lis.EXIT_NO_ORCA, p.stdout)
         self.assertTrue(p.stdout.startswith("orca-missing: "))
         self.assertIn("--model claude-opus-5-5 --effort medium --permission-mode auto", p.stdout)
-        self.assertIn(f'"$(cat {self.brief})"', p.stdout)
+        self.assertIn(f"'請讀 {self.brief} 並照做'", p.stdout)
+        self.assertNotIn("$(cat", p.stdout)
 
     def test_orca_not_executable_counts_as_missing(self):
         self.fake.chmod(0o644)
