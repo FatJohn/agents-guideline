@@ -43,6 +43,7 @@ BASH_WRITE_RE = re.compile(
 CLEAN_CHECK_RE = re.compile(r"worktree-clean-check\.py\b.*--worktree", re.S)
 HUMAN_TEXT_CHARS = 2000   # --human-text: stored head of each human message
 CLEAN_OUT_CHARS = 4000    # --human-text: stored head of a clean-check output
+PREV_TEXT_CHARS = 6000    # --human-text: stored tail of the main-thread agent text since the previous user turn
 # Where the agent id of a launched agent can be read from an Agent tool_result.
 AGENT_ID_RES = (re.compile(r"agentId:\s*([0-9A-Za-z]+)"), re.compile(r'message from "([0-9A-Za-z]+)"'))
 # Watch wake-ups of the main thread: a task-notification turn from a Monitor, or from a background
@@ -114,7 +115,7 @@ class Extractor:
             self.sess_int[sid] = {
                 "active": False, "first": None, "last": None, "custom_title": None, "ai_title": None,
                 "prs": set(), "seen_tu": set(), "ask_ids": set(), "notifs": {},
-                "prev_t": None, "cc_pending": {}, "watch_tu": set(), "watch_task": set(), "wake": None,
+                "prev_t": None, "prev_text": None, "cc_pending": {}, "watch_tu": set(), "watch_task": set(), "wake": None,
             }
             if self.human_text:
                 self.sessions[sid]["clean_checks"] = []
@@ -277,6 +278,9 @@ class Extractor:
                 ai["last_text"] = text
         elif not d.get("isSidechain") and not (isinstance(model, str) and model.startswith("<")):
             si["prev_t"] = t
+            text = text_of(content)
+            if text.strip():
+                si["prev_text"] = f"{si['prev_text']}\n{text}" if si["prev_text"] else text
 
     def _upsert_req(self, key, d, t, usage, model, vis, sid, agent) -> None:
         cc = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
@@ -359,11 +363,15 @@ class Extractor:
         if not clean:  # nothing but injected system-reminder text: not a human message
             return
         kind = U.classify_human(raw, is_meta=bool(d.get("isMeta")))
+        turn_text = si["prev_text"]
+        if kind == "human":  # the user answers everything said since they last spoke, notification turns included
+            si["prev_text"] = None
         if kind == "notification":
             self._notifications(raw, t, si)
         row = {"t": U.fmt_ts(t), "chars": len(clean), "kind": kind}
         if self.human_text and kind == "human":
-            row.update(text=clean[:HUMAN_TEXT_CHARS], prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None)
+            row.update(text=clean[:HUMAN_TEXT_CHARS], prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None,
+                       prev_text=(turn_text or "")[-PREV_TEXT_CHARS:] or None)
         s["humans"].append(row)
 
     @staticmethod
