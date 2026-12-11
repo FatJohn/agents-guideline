@@ -140,10 +140,10 @@ Summary 幾句話讓 reviewer 知道做了什麼、為什麼；Title 照 2.2。
   Fresh-verification: 無 fresh 驗收 — <原因>
   ```
 
-  - 不手算：在 PR branch 跑本 skill 的 `scripts/fresh_stamp.py`（安裝在 `~/.claude/skills/create-pr/` 或 `~/.agents/skills/create-pr/`）：`python3 <skill 目錄>/scripts/fresh_stamp.py [-C <repo>] -e <角色> <判定> <受驗狀態> [<結案方式>] [-e …]`，印出的整行照貼；沒做 fresh 驗收改給 `--none '<原因>'`。
+  - 不手算：在 PR branch 跑本 skill 的 `scripts/fresh_stamp.py`（安裝在 `~/.claude/skills/create-pr/` 或 `~/.agents/skills/create-pr/`）：`python3 <skill 目錄>/scripts/fresh_stamp.py [-C <repo>] --base "origin/$BASE" -e <角色> <判定> <受驗狀態> [<結案方式>] [-e …]`，印出的整行照貼；沒做 fresh 驗收改給 `--none '<原因>'`。
   - 一個 `-e`＝一次派出的 fresh-context 驗收，依派出順序給，delta 輪另給一個；主對話自己跑的檢查不算，寫在上面的指令列。`<角色>`：`verifier`、`code-review`（執行 code-review 的 fresh subagent）、Codex 的 `reviewer`／`sol_verifier`。
   - `<判定>`：verifier 類寫判定卡第一行的狀態；code-review 類寫 `findings=<件數>`。`<受驗狀態>`：verifier 類照抄判定卡的「受驗狀態」（帶 `+指紋` 時保留）；code-review 類寫派出當下的 `git rev-parse HEAD`。
-  - `<結案方式>`：受驗後的 commit 照判定卡分流由 controller 修正、以確定性檢查結案的給 `機械結案`；其後又派了 delta 的給 `delta`；都不是就不給。腳本算受驗後的 commit 數 `+<n>`（帶指紋時從內容等於指紋的 commit 之後算，找不到從 `+` 前的 SHA 算），`+0` 一律印 `無後續`，有 commit 而沒給結案方式印 `未驗收`。
+  - `<結案方式>`：受驗後的 commit 照判定卡分流由 controller 修正、以確定性檢查結案的給 `機械結案`；其後又派了 delta 的給 `delta`；都不是就不給。腳本算受驗後、還不在 base 上的 commit 數 `+<n>`（rebase 到較新 base 帶進來的不算；帶指紋時從內容等於指紋的 commit 之後算，找不到從 `+` 前的 SHA 算），`+0` 一律印 `無後續`，有 commit 而沒給結案方式印 `未驗收`。
   - 整行自成一行、以 `Fresh-verification: ` 開頭，不加反引號、粗體或清單符號，下面的查詢才對得到行首。
   - 查詢：`gh pr list -R <owner/repo> --state all -L 200 --search '"Fresh-verification" in:body' --json number,body --jq '.[] | .number as $n | .body | split("\n")[] | "#\($n) \(.)"' | rg '^#\d+ Fresh-verification: '`；單一 PR 用 `gh pr view <n> -R <owner/repo> --json body -q .body | rg '^Fresh-verification: '`；只看沒驗或驗後有改動的，再接 `| rg '無 fresh 驗收|未驗收'`。
 - alert 語法只用在 reviewer 絕不能錯過的事。
