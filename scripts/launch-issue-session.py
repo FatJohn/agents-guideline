@@ -31,8 +31,10 @@ class OrcaMissing(Exception):
 def orca(args):
     try:
         p = subprocess.run([ORCA, *args], capture_output=True, text=True, timeout=180)
-    except FileNotFoundError:
+    except OSError:
         raise OrcaMissing()
+    except subprocess.TimeoutExpired:
+        return None, None
     try:
         data = json.loads(p.stdout)
     except ValueError:

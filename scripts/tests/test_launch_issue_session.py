@@ -2,7 +2,9 @@
 
 orca 換成假的可執行檔（LAUNCH_ISSUE_SESSION_ORCA 指過去），依情境 JSON 回應並把每次呼叫記進 log；
 不啟動真的 session。回應形狀照 docs/reviews/orca-cli-probes.md「launch」的實跑紀錄。"""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -11,6 +13,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "launch-issue-session.py"
 spec = importlib.util.spec_from_file_location("launch_issue_session", SCRIPT)
@@ -278,6 +281,32 @@ class Launch(Base):
         self.assertTrue(p.stdout.startswith("orca-missing: "))
         self.assertIn("--model claude-opus-5-5 --effort medium --permission-mode auto", p.stdout)
         self.assertIn(f'"$(cat {self.brief})"', p.stdout)
+
+    def test_orca_not_executable_counts_as_missing(self):
+        self.fake.chmod(0o644)
+        p, _ = self.run_launch({"create": create_ok(), "reads": [{}]})
+        self.assertEqual(p.returncode, lis.EXIT_NO_ORCA, p.stdout + p.stderr)
+        self.assertIn("|| fallback: ", p.stdout)
+
+    def test_read_timeout_after_create_reports_worktree(self):
+        real = subprocess.run
+
+        def fake_run(cmd, **kw):
+            if cmd[1:3] == ["terminal", "read"]:
+                raise subprocess.TimeoutExpired(cmd, 180)
+            return real(cmd, **kw)
+
+        sc = self.tmp / "scenario.json"
+        sc.write_text(json.dumps({"create": create_ok(), "reads": [{}]}))
+        env = {"FAKE_ORCA_SCENARIO": str(sc), "FAKE_ORCA_STATE": str(self.tmp / "state.json"), "FAKE_ORCA_LOG": str(self.tmp / "log")}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(lis, "ORCA", str(self.fake)), \
+                mock.patch.object(lis, "SESSIONS_DIR", self.sessions), mock.patch.object(lis, "POLL_SECONDS", 0), \
+                mock.patch.object(lis.subprocess, "run", fake_run), contextlib.redirect_stdout(out):
+            code = lis.main(["--repo", "/r", "--brief", str(self.brief), "--issue", "42"])
+        self.assertEqual(code, lis.EXIT_BRIEF_UNKNOWN, out.getvalue())
+        self.assertIn(f"worktree={WT}", out.getvalue())
+        self.assertIn("terminal=term_x", out.getvalue())
 
     def test_exit_codes_distinct(self):
         codes = {lis.EXIT_OK, lis.EXIT_USAGE, lis.EXIT_NO_ORCA, lis.EXIT_ORCA_FAILED, lis.EXIT_BRIEF_UNKNOWN, lis.EXIT_RENAME_UNCONFIRMED}
