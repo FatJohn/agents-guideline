@@ -10,6 +10,7 @@
 
 ## 2026-12-11
 
+- **`launch-issue-session.py` 的啟動提示改成只送一句「請讀 <brief 絕對路徑> 並照做」，由 session 自己讀 brief 檔**（#170）：送達改找這一句，brief 40 行以上也判得出送達並完成改名，不再回 exit 5；補送與 fallback 指令也用同一句。brief 檔讀不到時照舊在建立 worktree 前以 exit 2 結束；`rename=skipped-menu` 的下一步改說 session 可能停在讀檔的權限確認、還沒讀到 brief。symlink 安裝 pull 後即生效。
 - **PR rebase 之後，驗收戳記的 `+<n>` 不再把內容沒變的 commit 算成受驗後的改動**（#168）：受驗 SHA 被 rebase 改寫時，`create-pr` 的 `scripts/fresh_stamp.py` 把受驗 SHA 為止屬於 PR 的 commit 依序和 PR branch 開頭的 commit 配對，每一對都 patch-id 相同、而且是無衝突重放的結果，才從對到的最後一個之後算；rebase 時解過衝突、或任何一對判不出相同，照舊全部算進去。受驗 SHA 已在 base 上時改從分岔點找指紋。需要 git 2.40 以上（`git merge-tree --merge-base`），更舊的 git 在 rebase 過的情境會報錯、不印戳記。指令與格式不變；已開的 PR 不回頭重算。symlink 安裝 pull 後即生效。
 - **`git-commit` 加上什麼情況要拆 commit 的判準**（#167）：四條要拆（subject 一句寫不完、改名或格式化混著行為改動、單獨取出會壞、驗收後的修正另開 commit）、一條不拆（拆開會壞或少了另一份講不清楚，衝突時它優先），附正反例。merge 一律 squash 的 repo 與專案另有切法規定的 repo 不適用。commit 訊息格式不變。symlink 安裝 pull 後即生效。
 - **PR 的驗收戳記改用一支腳本印出，`+<n>` 不再計入 rebase 到較新 base 帶進來的 commit**（#165）：`create-pr` 新增 `scripts/fresh_stamp.py`，開 PR 時給每筆 fresh 驗收的角色、判定、受驗狀態與結案方式（`-e`，依派出順序重複給）加上 `--base "origin/$BASE"`，印出整行 `Fresh-verification: …`；沒做 fresh 驗收給 `--none '<原因>'`。§2.6 的手算步驟換成這個指令。格式不變，現有查詢照用。規則變更：受驗之後已在 PR base 上的 commit 不算進 `+<n>`。symlink 安裝 pull 後即生效。
