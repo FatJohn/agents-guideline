@@ -81,13 +81,14 @@
 | ClickUp 文件頁讀寫省 context（不重讀、不整頁讀回、只新增時用 append 不重送整頁） | hook | `global/claude/hooks/clickup-doc-nudge.sh` 的 `case "$tool"` | PreToolUse 注入提醒，不阻擋；規則本文只在腳本裡，沒有對應的文字規則 |
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |
 | worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
-| worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策 |
+| worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策；經 `scripts/launch-issue-session.py` 起的 session，hook 看不到腳本裡的 `orca` 呼叫，旗標由腳本固定帶 |
 
 ## 腳本閘門與測試
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
 | worktree-session §2「條件式 merge」的條件 | 腳本 | `scripts/merge-gate.py` 的 `judge` `check_brief` `check_verification` | fail-closed；issue session merge 前跑，exit 0 才 merge；高風險側由 session 判、以 `--risk` 宣告，腳本只讀宣告；merge 指令帶 `--match-head-commit` 由 GitHub 擋 head 已變 |
+| worktree-session `references/cli.md`「launch」：起 issue session 的登記檢查、建立、brief 送達判定（連續兩次只見空提示才補送一次）與命名 | 腳本 | `scripts/launch-issue-session.py` 的 `confirm_delivery` `sub_name` `DEFAULT_EFFORT` | 盤點 session 起 issue session 時跑，結束碼區分成功、Orca 不在、建立失敗、送達判不出來、改名未確認；腳本裡的 `orca` 呼叫 hook 看不到，`--model`／`--effort` 由腳本固定帶。不跑腳本改手打，或不照結束碼處理，沒有東西會失敗（手打缺旗標仍由 `require-issue-session-model.sh` 擋） |
 | worktree-session §3「直接清」的條件 | 腳本 | `scripts/worktree-clean-check.py` 的 `check_delivery` `check_tree` `idle_problems` | fail-closed；盤點 session 清 worktree 前跑；交付檔（`result.json`，過渡期 `result.md`）的可推導欄位（`DERIVED`）不讀；使用者說做完或授權清時帶 `--user-authorized`，不看自報欄位與 `Keep ignored` |
 | worktree-session `references/queue.md`「格式」與「與 tracker 比對」 | 腳本 | `scripts/queue-diff.py` 的 `parse_queue` `load_tracker` `diff` | 盤點 session 改完佇列檔或比對時跑；格式錯、tracker 回應張數與 `count` 不符或缺頁（含沒給第 0 頁）時不印清單。開場讀檔不重掃 tracker、只有盤點 session 寫、哪些事件要更新是按需文字，跳過沒有東西會失敗 |
 | writing-principles 可機械判定的原則 | 腳本 | `global/shared/skills/writing-principles/scripts/check_docs.py` 的 `check_header` `check_links` `check_heading_refs` | 寫文件與 verifier 驗文件時跑 |
