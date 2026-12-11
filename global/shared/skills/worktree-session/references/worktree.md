@@ -15,7 +15,7 @@ worktree 之間**不要用複製檔案**搬改動——另一邊的 base 可能�
 ## 清理的證據條件（全部 AND，缺一不清）
 
 1. 該 worktree `git status --short` 為空，且沒有仍在使用它的 session（`cli.md`「stop」的 process 檢查回空）。逾時或無回應的 session 不等於已停止；確認不了就不清、也不重用該 worktree。
-2. 交付內容已在目標 base 上：核對**完整交付 diff**（含新增、刪除與更名）都出現在 base；`git merge-base --is-ancestor <head> <target-base>`（一般 merge）或 PR `MERGED` 狀態（squash／rebase）只證明「曾合併」，是來源證據，不能取代內容核對。被 revert 或缺失的交付保持未完成並保留 worktree，除非使用者明確撤銷交付。
+2. 交付內容已在目標 base 上：核對**完整交付 diff**（含新增、刪除與更名）都出現在 base；`git merge-base --is-ancestor <head> <target-base>`（一般 merge）或 PR `MERGED` 狀態（squash／rebase）只證明「曾合併」，是來源證據，不能取代內容核對。base 在 PR merge 之後又改過同一批檔時，改核對 PR 的 merge commit 裡這些檔就是 HEAD 的版本（比 git 物件）、base 沒有把它改回或刪掉（`worktree-clean-check.py` 的 `changed_after_merge`）。被 revert 或缺失的交付保持未完成並保留 worktree，除非使用者明確撤銷交付。
 
 條件以 `&&`／`test` 串起來強制，只印出結果不能阻擋下一步：
 
@@ -29,7 +29,7 @@ squash／rebase merge 的 branch 不是 base 的祖先，第二個 `test` 改成
 
 ## 直接清的閘門
 
-SKILL §3「直接清」不用 markdown 裡的 shell 管線判定，而是跑 `<REPO>/scripts/worktree-clean-check.py`：管線在工具失敗或清單為空時會放行，也沒有測試（2026-11-06 fresh 驗收實跑出來：一般 merge commit 的路徑上，`merge-base` 等於 HEAD，內容核對的清單是空的，整個 revert 後閘門仍過）。這支腳本 fail-closed，交付清單是 PR 的 files 併上起點到 HEAD 的 diff，起點取 HEAD 與該 branch 每個 head 在 HEAD 歷史上的 MERGED PR 的 `baseRefOid` 共同的 merge-base，head 不在 HEAD 歷史上的 MERGED PR 改把它的 files 併進清單，不讀交付檔的 `Base SHA`；這個 merge-base 等於 HEAD 就擋，理由同上面那個陷阱，比對對象是 fetch 過的 `refs/remotes/origin/<baseRefName>`；沒有 head 等於 HEAD 的 MERGED PR 時，改看 HEAD 是不是 fetch 過的 origin 預設 branch 的祖先，worktree 的 HEAD reflog 切換過、本機還在的其他 branch 也逐條這樣推導（issue #104）；base 在 merge 之後又改了同一批檔時會擋下，這是有意保留的，不放寬。
+SKILL §3「直接清」不用 markdown 裡的 shell 管線判定，而是跑 `<REPO>/scripts/worktree-clean-check.py`：管線在工具失敗或清單為空時會放行，也沒有測試（2026-11-06 fresh 驗收實跑出來：一般 merge commit 的路徑上，`merge-base` 等於 HEAD，內容核對的清單是空的，整個 revert 後閘門仍過）。這支腳本 fail-closed，交付清單是 PR 的 files 併上起點到 HEAD 的 diff，起點取 HEAD 與該 branch 每個 head 在 HEAD 歷史上的 MERGED PR 的 `baseRefOid` 共同的 merge-base，head 不在 HEAD 歷史上的 MERGED PR 改把它的 files 併進清單，不讀交付檔的 `Base SHA`；這個 merge-base 等於 HEAD 就擋，理由同上面那個陷阱，比對對象是 fetch 過的 `refs/remotes/origin/<baseRefName>`；沒有 head 等於 HEAD 的 MERGED PR 時，改看 HEAD 是不是 fetch 過的 origin 預設 branch 的祖先，worktree 的 HEAD reflog 切換過、本機還在的其他 branch 也逐條這樣推導（issue #104）；base 在 merge 之後又改過同一批檔時，PR 的 merge commit 裡這些檔就是 HEAD 的版本、base 沒有把它改回或刪掉就放行（issue #141，`changed_after_merge`），否則擋下。
 
 ## Harness 事實
 

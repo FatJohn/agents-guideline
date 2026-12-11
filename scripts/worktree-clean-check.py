@@ -19,6 +19,8 @@ result.md 裡能從 git 與 PR 算出來的欄位（DERIVED：Branch、Base SHA�
 session 自報的收尾只有 `Status: done`（舊寫法 `merged` 照認），PR 有沒有 merge 由腳本推導，不要求 session 在 merge 後回頭改
 result.md（issue #104）：每條 branch（現在這條，加上這個 worktree 的 HEAD reflog 切換過、還在的本機 branch）都要沒有 OPEN 的
 PR，且有 head 等於 tip 的 MERGED PR、完整交付 diff 都在 PR 的 base 上，或沒有這種 PR、tip 是 origin 預設 branch 的祖先。
+交付 diff 與 base 不同的檔，PR 的 merge commit 裡的版本就是 HEAD 的版本、之後 base 又改過同一個檔的照放行（issue #141，見 changed_after_merge）；
+只放寬有 head 等於 tip 的 MERGED PR 這條路徑，沒有這種 PR 的（head_in_default_base）照舊要求內容相同。
 
 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）：使用者當次對這個 worktree 說做完或授權清時才帶。
 result.json 與 result.md 同時存在、或交付檔不是一般檔時這個模式照擋。
@@ -62,6 +64,13 @@ result.json 與 result.md 同時存在、或交付檔不是一般檔時這個模
   - 非判定欄同一行用單一空白接 `Blocker:`／`Pending authorization:`（`Verification: x Blocker: …`）：只認行首與 INLINE 的
     兩個空白分隔，不判讀這種寫法；
   - session 在等使用者回答時，stall-check 的狀態也是 idle；
+  - 開發工具 daemon（見 tool_daemon）：名稱取自 ps 的 comm、參數取自 args，`exec -a adb` 改名並帶上 server 參數的工作也會
+    放行（和 HELPER_NAMES 一樣只認名稱，不驗執行檔）；args 以空白切開，參數值本身含空白（例如 `-L` 的值）時切出來的片段會被當成參數，看起來像 server／hostagent 的呼叫法；
+    worktree 內 bind 的 unix socket 檔名本身取成 `->0x<hex>` 時，和未綁定 socket 分不出來；刪掉 worktree 後
+    daemon 照常運作，但 colima VM 裡掛載 worktree 的 container 會失去檔案（cwd 判不到掛載，這條擋法本來就只在 colima 從
+    worktree 內啟動時才碰巧生效）；
+  - merge 後 base 又改過的交付檔（見 changed_after_merge）：只認整檔改回 branch 之前內容或刪掉的 revert；部分 revert、
+    revert 後又改過的照放行；base 刪掉 branch 新增的檔（例如換成新版圖檔）也當成撤回照擋；`git replace` 換掉的物件照單全收；
   - stacked PR：內容核對的對象是該 PR 的 base branch，不一定是 main；
   - `--user-authorized`：`Pending authorization` 真的列了還沒做的事也不擋；`Keep ignored` 宣告要保留的 ignored 檔
     會跟著刪（2026-11-23 使用者決定接受：交付已合併就夠）。
@@ -90,6 +99,19 @@ HELPER_NAME_RE = re.compile(r"python3\.\d+|.*(?:-lsp|language-?server|langserver
 # `npx -y <pkg>` 起的 MCP server：npm 把 process title 改成 `npm exec <pkg>`，comm 讀到的就是這串（2026-11-30 實測
 # `npm exec @mobilenext/mobile-mcp@latest` → `node …/mcp-server-mobile`）。它底下的子程序照樣逐一比對名單。
 NPM_EXEC_RE = re.compile(r"npm exec \S+")
+# 開發工具的常駐 daemon（issue #141，2026-12-08～10 擋下紀錄：adb server、Android 模擬器、Xcode 的 DTServiceHub、colima 的
+# limactl）：第一次從 worktree 內啟動時繼承了 cwd，之後轉給 launchd（ppid 1）常駐，不屬於任何 session，刪掉 worktree 後照常運作
+# （2026-12-08 colima 的 limactl 在 cwd 那個 worktree 刪掉後仍在跑）。根（ppid 1 那個）的執行檔名要在 DAEMON_ROOTS，它底下的
+# 子孫要在 DAEMON_ROOTS 或 DAEMON_CHILDREN（limactl 起的 ssh、模擬器的 crashpad_handler／netsimd）；比對 comm 的 basename、
+# 分大小寫。鏈上任何一個開著 worktree 內 cwd 以外的檔（含執行檔本身）就不算。名單外的 daemon 照擋。
+DAEMON_ROOTS = {"adb", "DTServiceHub", "limactl", "qemu-system-aarch64"}
+DAEMON_CHILDREN = {"ssh", "crashpad_handler", "netsimd"}
+# 同名但不是 daemon 的用法照擋：adb 只認 server（`adb -L tcp:5037 fork-server server --reply-fd 4`，fork-server 前只能是 `-a`
+# 與 `-L <值>`，adb client 起 server 時只帶這兩種），nohup 的 `adb shell am instrument …`、`adb -e shell …` 不算；limactl 只認 `limactl hostagent …`／`limactl usernet …`。
+# 以空白切 args：執行檔路徑含空白時切不準，照擋。
+ADB_SERVER = ("fork-server", "server")
+ADB_PRE_RE = re.compile(r"(?:(?:-a|-L \S+)(?: |$))*")
+LIMA_DAEMONS = {"hostagent", "usernet"}
 COMM_RE = re.compile(r"\s*(\d+) (.*)$")
 # 舊白名單：工具專屬、重建得回來的 ignored 目錄，整包放行、不逐檔看。build、bin、out 這類泛用名不列：常是一般目錄，
 # 裡面可能放密鑰或本地 commit，所以走下面 CREDENTIAL_PATTERNS 的逐檔比對。比對 status 回報為目錄（尾 `/`）的最後一段，
@@ -565,13 +587,64 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
         return problems + ["讀不到交付清單"]
     # 併入 PR 的 files 與 head 不在 HEAD 歷史上的 MERGED PR 的 files；git diff 補上更名前的舊路徑。
     paths = sorted(set(files) | other_files | {p for p in out.split("\0") if p})
-    rc, out = run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(wt), "diff", "--name-only",
-                   "--no-renames", target, head, "--", *paths])
+    rc, out = git_paths(wt, "diff", "--name-only", "--no-renames", "-z", target, head, "--", *paths)
     if rc != 0:
         problems.append(f"無法比對 origin/{base_ref} 與 HEAD")
-    elif out.strip():
-        problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(out.split())[:200]}")
+        return problems
+    differ = [p for p in out.split("\0") if p]
+    if not differ:
+        return problems
+    left, reverted = changed_after_merge(wt, base, merge_oid, head, target, differ, other_files)
+    if left:
+        problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(left)[:200]}（PR 的 merge commit 裡這些檔和 HEAD "
+                        f"不同（merge 前 base 已改過同一個檔），或不是這個 branch 改的檔：先查有沒有還沒交付的改動）")
+    if reverted:
+        problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(reverted)[:200]}（base 已把這些檔改回這個 branch 之前的"
+                        f"內容，像是被 revert：問使用者這次交付是不是刻意撤回）")
     return problems
+
+
+def git_paths(path, *args):
+    """git 指令的路徑參數照字面比對（不當成 glob 或 pathspec magic）。"""
+    return run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(path), *args])
+
+
+def tree_entries(wt, rev, paths):
+    """rev 裡 paths 各自的 (mode, oid)；不在 rev 裡的路徑沒有 key。讀不到回 None。"""
+    rc, out = git_paths(wt, "ls-tree", "-z", "--full-tree", rev, "--", *paths)
+    if rc != 0:
+        return None
+    entries = {}
+    for line in out.split("\0"):
+        meta, tab, path = line.partition("\t")
+        fields = meta.split()
+        if line and (not tab or len(fields) != 3):
+            return None
+        if line:
+            entries[path] = (fields[0], fields[2])
+    return entries
+
+
+def changed_after_merge(wt, base, merge_oid, head, target, paths, other_files=()):
+    """paths 是 HEAD 與 origin/<base> 內容不同的交付路徑。回 (仍擋的, 像被 revert 的)；其餘是 PR 的 merge commit 裡的版本
+    就是 HEAD 的版本、之後 base 又改過的，交付內容已在 base 的歷史上（issue #141：兩個 PR 先後改同一個檔，先 merge 的那個）。
+    只比 git 物件（ls-tree 的 mode 與 oid），不模擬 merge、不跑 diff：merge-tree 與 diff 會讀 repo 的 config 與 attributes
+    （merge driver、merge.default、merge.renormalize、textconv、external diff），能讓結果失真的設定沒有清單可以窮舉
+    （對抗性探測第 2～5 輪）。放行要全部成立：
+    - 這條路徑是 HEAD 從 base（交付清單的起點）以來改過的，也不是 head 不在 HEAD 歷史上的同 branch 舊 PR 的檔（other_files：
+      它的改動不在這個 merge commit 裡，證明不了它還在）；
+    - merge commit 裡這條路徑的 mode 與 oid 等於 HEAD 的（HEAD 刪掉的，merge commit 裡也沒有）。merge 前 base 已改過同一個檔
+      （squash 或沒先 rebase 就 merge）時兩者不同，照擋；
+    - origin/<base> 上它的 mode 與 oid 不等於 base 的，HEAD 有這個檔時 origin 上也還在：否則就是改回這個 branch 之前的樣子
+      或刪掉，當成撤回照擋。"""
+    entries = [tree_entries(wt, rev, paths) for rev in (base, merge_oid, head, target)]
+    if any(e is None for e in entries):
+        return paths, []
+    at_base, at_merge, at_head, at_target = entries
+    left = [p for p in paths if at_base.get(p) == at_head.get(p) or p in other_files or at_merge.get(p) != at_head.get(p)]
+    reverted = [p for p in paths if p not in left
+                and (at_target.get(p) == at_base.get(p) or (p in at_head and p not in at_target))]
+    return left, reverted
 
 
 def check_delivery(repo, wt, fields, branch, head, fetch=True, authorized=False, result_mtime=None, others=(), name="result.md"):
@@ -860,8 +933,68 @@ def session_helper(pid, idle, sessions, parent, pgid, tpgid, comms):
         and all(pgid.get(c) == group and c in comms and helper_name(comms[c]) for c in chain)
 
 
-def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out=""):
-    """第 3 條。純函式：所有輸入都已取得（ps_out 的欄位是 PS_FORMAT，comm_out 是 `ps -axo pid=,comm=`）。self_pid 必須出現在 lsof 輸出，證明 lsof 真的列得到 process。"""
+UNBOUND_SOCKET_RE = re.compile(r"->0x[0-9a-f]+")
+
+
+def open_files_under(files_out, wt):
+    """`lsof -p <pids> -Fpftn` 的輸出 -> (列得到的 pid, 開著 wt 內 cwd 以外的檔的 pid)。絕對路徑直接判；unix socket 的名稱是
+    bind 時給的路徑，可以是相對的（`x.sock`）：相對於 bind 當下的 cwd，之後 chdir 就接不回來，一律當成在 worktree 內。
+    其他不是路徑的名稱（pipe、`->0x<hex>` 的未綁定 socket、TCP 位址）不判：交給 realpath 會被當成相對檢查者 cwd 的路徑。
+    unix socket 只有整個名稱是 `->0x<hex>` 才當成未綁定：`->x.sock` 這種檔名照擋。"""
+    listed, hits, pid, fd, kind = set(), set(), None, None, None
+    for line in files_out.splitlines():
+        tag, val = line[:1], line[1:]
+        if tag == "p":
+            pid = int(val)
+            listed.add(pid)
+        elif tag == "f":
+            fd, kind = val, None
+        elif tag == "t":
+            kind = val
+        elif tag != "n" or fd == "cwd":
+            continue
+        elif val.startswith("/"):
+            if under(os.path.realpath(val), wt):
+                hits.add(pid)
+        elif kind == "unix" and not UNBOUND_SOCKET_RE.fullmatch(val):
+            hits.add(pid)
+    return listed, hits
+
+
+def daemon_args_ok(name, tokens):
+    """ADB_SERVER／LIMA_DAEMONS 那段註解：adb、limactl 要是 daemon 的那種呼叫法，其他名單上的名稱不看參數。"""
+    if name == "adb":
+        i = tokens.index(ADB_SERVER[0]) if ADB_SERVER[0] in tokens else 0
+        pre = " ".join(tokens[1:i])
+        return i > 0 and tuple(tokens[i:i + 2]) == ADB_SERVER and ADB_PRE_RE.fullmatch(pre) is not None
+    if name == "limactl":
+        return len(tokens) > 1 and tokens[1] in LIMA_DAEMONS
+    return True
+
+
+def tool_daemon(pid, parent, comms, listed, hits, args=None):
+    """DAEMON_ROOTS 那段註解說的開發工具 daemon 或它的子孫：往上找到 ppid 1 的根，根的執行檔名在 DAEMON_ROOTS、沿途其他的在
+    DAEMON_ROOTS 或 DAEMON_CHILDREN，且鏈上每一個都在 files_out 裡列得到、沒開 worktree 內的檔（claude session 的 comm 是版本號，
+    不會在名單裡）。
+    nohup 或 Bash 背景執行的指令在 shell 結束後也會變成 ppid 1，所以名稱不在名單就照擋。"""
+    chain, q = [], pid
+    while True:
+        if q in chain or q not in comms or q <= 1:
+            return False
+        chain.append(q)
+        if parent.get(q) == 1:
+            break
+        q = parent.get(q, 0)
+    names = [os.path.basename(comms[c]) for c in chain]
+    args = args or {}
+    return names[-1] in DAEMON_ROOTS and all(n in DAEMON_ROOTS | DAEMON_CHILDREN for n in names[:-1]) \
+        and all(daemon_args_ok(n, args.get(c, "").split()) for n, c in zip(names, chain)) \
+        and all(c in listed and c not in hits for c in chain)
+
+
+def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out=""):
+    """第 3 條。純函式：所有輸入都已取得（ps_out 的欄位是 PS_FORMAT，comm_out 是 `ps -axo pid=,comm=`，files_out 是 cwd 在
+    worktree 內的 process 與它們的祖先的 `lsof -p … -Fpftn`）。self_pid 必須出現在 lsof 輸出，證明 lsof 真的列得到 process。"""
     problems, idle = [], set()
     sessions = {int(r["pid"]) for r in rows if str(r.get("pid", "")).isdigit()}  # 別處 session 的列缺 pid 不影響這裡
     for r in rows:
@@ -893,6 +1026,7 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out=""):
     if self_pid not in args:
         return problems + ["ps 沒有列出自己，process 清單不可信"]
     comms = {int(m[1]): m[2] for m in map(COMM_RE.match, comm_out.splitlines()) if m}
+    listed, hits = open_files_under(files_out, wt)
     for pid, comm in sorted(procs.items()):
         if pid in idle:
             continue
@@ -908,8 +1042,28 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out=""):
             continue
         if session_helper(pid, idle, sessions, parent, pgid, tpgid, comms):
             continue
-        problems.append(f"worktree 內有還在跑的 process：{pid} {comm}")
+        if tool_daemon(pid, parent, comms, listed, hits, args):
+            continue
+        hint = "（ppid 1，已脫離 session 的背景程序：先查是誰起的，要停先問使用者）" if parent.get(pid) == 1 else ""
+        problems.append(f"worktree 內有還在跑的 process：{pid} {comm}{hint}")
     return problems
+
+
+def daemon_candidates(wt, lsof_out, ps_out):
+    """cwd 在 worktree 內的 pid 與它們到 launchd 為止的祖先：tool_daemon 要看整條鏈開著的檔。"""
+    parent, pids, pid = {}, set(), None
+    for m in map(PS_RE.match, ps_out.splitlines()):
+        if m:
+            parent[int(m[1])] = int(m[2])
+    for line in lsof_out.splitlines():
+        if line[:1] == "p":
+            pid = int(line[1:])
+        elif line[:1] == "n" and under(os.path.realpath(line[1:]), wt):
+            q = pid
+            while q is not None and q > 1 and q not in pids:
+                pids.add(q)
+                q = parent.get(q)
+    return pids
 
 
 def check_idle(wt):
@@ -925,7 +1079,11 @@ def check_idle(wt):
     _, ps_out = run(["ps", "-axo", PS_FORMAT])
     _, comm_out = run(["ps", "-axo", "pid=,comm="])  # comm 可能含空白，只能放最後一欄，所以另跑一次；讀不到就沒有 helper
     try:
-        return idle_problems(wt, rows, lsof_out, ps_out, os.getpid(), comm_out)
+        files_out = ""
+        pids = daemon_candidates(wt, lsof_out, ps_out)
+        if pids:  # 讀不到就沒有 daemon 放行（tool_daemon 要求鏈上每個 pid 都列得到）
+            _, files_out = run(["lsof", "-n", "-P", "-p", ",".join(map(str, sorted(pids))), "-Fpftn"])
+        return idle_problems(wt, rows, lsof_out, ps_out, os.getpid(), comm_out, files_out)
     except (ValueError, KeyError, TypeError) as e:
         return [f"process 清單讀不懂：{e}"]
 
