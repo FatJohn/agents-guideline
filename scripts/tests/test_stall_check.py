@@ -109,6 +109,10 @@ class ScanTests(unittest.TestCase):
             # 改名通知之後直接來一筆會開新一輪的 isMeta：輪到模型
             "idle rename then other meta": ([prompt(10), assistant(8), rename_cmd, rename_out, prompt(5, notice_text, isMeta=True),
                                              prompt(4, "Another Claude session sent a message", isMeta=True)], "user"),
+            # /rename 之後接的不是改名通知：使用者真的打字、或別的 isMeta，都是新的一輪
+            "rename cmd then real prompt": ([assistant(10), rename_cmd, rename_out, prompt(4)], "user"),
+            "rename cmd then other meta": ([assistant(10), rename_cmd, rename_out,
+                                            prompt(4, "Another Claude session sent a message", isMeta=True)], "user"),
             # 早先閒置時的 /rename 不涵蓋之後一輪中、還沒等到 turn_duration 的另一筆通知
             "earlier idle rename, later notice mid-turn": ([assistant(10), rename_cmd, rename_out, prompt(5, notice_text, isMeta=True),
                                                             prompt(4), prompt(3, notice_text, isMeta=True)], "user"),
