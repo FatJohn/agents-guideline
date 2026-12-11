@@ -10,6 +10,7 @@
 
 ## 2026-12-11
 
+- **票佇列檔：盤點 session 讀本機的佇列檔回答「接下來可以做什麼」，不重掃 tracker**（#156）：`worktree-session` 新增 `references/queue.md` 與 §2「票佇列檔」段。一個專案一個檔（位置在本機事實「記憶同步載體」的 `queue/<專案>.md`），每張票一行寫 `ready`／`doing`／`blocked`／`waiting-me` 與擋在哪或等誰；只有盤點 session 寫，做完的票刪行；專案有佇列檔時，盤點 session 的交接卡不再寫票的狀態（`handoff` §4）。新增 `scripts/queue-diff.py`：檢查格式，並拿 tracker 回應存成的 JSON 檔印出「檔裡缺的票」與「檔裡多的票」，只在使用者要求或距上次比對滿 7 天時跑。沒有佇列檔的專案行為不變；要用的專案由它的盤點 session 照 `queue.md` 建檔。symlink 安裝 pull 後即生效。
 - **清理檢查補三個漏放行：submodule 升版、非 UTF-8 檔名、非 UTF-8 locale 下的中文路徑**（#155）：`worktree-clean-check.py` 比對交付內容時一律帶 `--ignore-submodules=none`，repo 設了 `diff.ignoreSubmodules=all` 時沒進 base 的 gitlink 升版也照擋；交付清單有 UTF-8 解不開的路徑（解碼後含 U+FFFD）時照擋並列出；閒置判定的 lsof 固定跑在 `LC_ALL=C`，路徑先把 `\xNN`／`\\` 逸出解回原字再比對，呼叫端是 `LC_ALL=C`、沒設 locale 或 ISO8859 這類 locale 時，中文路徑 worktree 裡的 process 都照擋。另外兩種會新擋下的情形：檔名本身就含 U+FFFD 字元的交付（判不出是不是解碼換掉的，一律擋），以及路徑含反斜線的 worktree 裡的 process（lsof 把反斜線印成 `\\`，舊版因此看不到）。symlink 安裝 pull 後即生效；正在跑的 `issue-status.py --watch` 要重掛才會用到新的閒置判定。
 - **usage-review `human` 的決策項目按題目分授權／範圍外／其餘，另報扣掉前兩類的每 merge 項數**（#154）：`extract.py --human-text` 的人工訊息多存 `prev_text`（上一則人工訊息之後主對話 agent 的全部文字，末 6,000 字）；`decisions` 表多 `auth`、`out_of_scope`、`rest`、`no_question`、`items_per_merge`、`rest_per_merge` 六欄，題目從 `prev_text` 找同號的題、照關鍵字判，原本的欄位不變；`--samples` 多印 `topic:*` 三類「項目 ⇐ 題目」供抽樣核對。週量測比決策題分流前後改用 `rest_per_merge`、`items_per_merge` 並列。舊的 extract 輸出沒有 `prev_text`，所有項目都會落在 `no_question`；下次量測重跑 extract 即可，不必另外動手。
 
