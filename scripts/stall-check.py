@@ -41,8 +41,9 @@ def running_claude_processes():
     預設排除自己的祖先 process（man pgrep 的 -a），從 claude session 裡跑會漏掉那個 session 自己。
     cwd 在 macOS 用 lsof、Linux 用 /proc。"""
     try:
-        comm_out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-        args_out = subprocess.run(["ps", "-axo", "pid=,lstart=,args="], capture_output=True, text=True).stdout
+        # 8-bit locale 下 ps 會混印原始位元組與逸出，不是合法 UTF-8（issue #157）；只靠 ASCII 的 claude 字樣比對，替代字元無妨
+        comm_out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, errors="replace").stdout
+        args_out = subprocess.run(["ps", "-axo", "pid=,lstart=,args="], capture_output=True, text=True, errors="replace").stdout
     except FileNotFoundError:
         return []
     comm_by_pid = {}
@@ -79,7 +80,8 @@ def process_cwd(pid):
             return os.readlink(proc_cwd)
         except OSError:
             return None
-    res = subprocess.run(["lsof", "-a", "-d", "cwd", "-p", str(pid), "-Fn"], capture_output=True, text=True).stdout
+    res = subprocess.run(["lsof", "-a", "-d", "cwd", "-p", str(pid), "-Fn"], capture_output=True, text=True,
+                         errors="replace").stdout
     for line in res.splitlines():
         if line.startswith("n"):
             return line[1:]
