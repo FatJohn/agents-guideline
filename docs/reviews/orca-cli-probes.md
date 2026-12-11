@@ -27,6 +27,11 @@ cli.md 第 8 行：
 - 同一次實跑是在 issue session 自己的主對話（auto mode）以 Bash 跑 `python3 …/launch-issue-session.py …`，沒有被分類器擋。
 - turn 進行中送 `/rename`：這個 issue session（盤點 session 手動起、brief 很長）的 `~/.claude/sessions/<pid>.json` 記 `startedAt` 1796996372008、`nameSince` 1796996386809（約 15 秒後）、`status` 為 `busy`，`formerNames` 留著改名前的名稱；也就是第一輪還在跑時名稱就換了，沒有等這一輪跑完（和 2026-11-26 看到的「該 turn 跑完才改名」不同，未查原因）。
 
+2026-12-11 23:42，Orca 1.4.305、Claude Code 2.1.345，#169 改成讀檔啟動後實跑（本 repo、`--issue probe-169`、50 行的 brief，內容是回 `OK probe-169` 並抄出檔案最後一行的暗號）：
+
+- 約 27 秒印 `launched: … session=sub-ag-probe-169 brief=delivered rename=confirmed`、exit 0。被起的 `claude` process argv 結尾是 `-- 請讀 /Users/…/agents-guideline/.worktrees/briefs/probe-169.md 並照做`，沒有 brief 內文。
+- `--screen` 讀回：`❯ 請讀 … 並照做`（終端機寬約 130 欄，整句沒有折行）、`Read 1 file`、`⏺ OK probe-169` 與暗號，接著 `❯ /rename sub-ag-probe-169`、`⎿  Session renamed to: sub-ag-probe-169`，prompt box 上框右側與 statusline 的 `Session:` 都是新名稱。brief 在主 checkout 的 `.worktrees/briefs/`、不在被起 session 的 worktree 裡，讀檔沒有停在權限確認；當時 session 是 `auto mode on`（啟動指令沒帶 `--permission-mode`，跟著本機設定），其他權限模式未實跑。
+
 ## session 名稱
 
 cli.md 第 13 行：
