@@ -24,6 +24,8 @@ cli.md 第 8 行：
 - 盤點 session 當天手動起兩個 issue session（依其 brief 轉述）：兩次 `orca worktree create` 回傳的 `result.agentTerminalHandle` 都是 `null`，handle 在 `result.launch.outcome.handle`；`orca terminal read --json` 的 `result.terminal.tail` 是字串陣列（一行一個元素）。brief 很長時第一行已被擠出預設的 tail，當天靠「session 已在跑工具」與 statusline 的 `Session:` 欄判斷送達；改名後 `--screen` 沒找到 `Session renamed to:` 那一行，statusline 出現 `Session: <名稱>`。
 - issue session 讀自己的 terminal（`$ORCA_TERMINAL_HANDLE`）：不帶 `--screen` 的 `orca terminal read --json --limit 15` 回 `source: "screen"`、`limited: true`；畫面上的 brief 已渲染成 markdown，`# Brief：…`、`## 共用觸點…` 的 `#` 不見。
 - `scripts/launch-issue-session.py` 第一次實跑（本 repo、`--issue probe-160`、只要求回 OK 的短 brief）：約 27 秒印 `launched: … session=sub-ag-probe-160 brief=delivered rename=confirmed`、exit 0。`--screen` 讀回看到標頭「Opus 5.5 with medium effort」、`❯ Brief：probe-160 …`（`#` 已渲染掉）、`⏺ OK`、`❯ /rename sub-ag-probe-160` 與 `⎿  Session renamed to: sub-ag-probe-160`，prompt box 上框右側與 statusline 的 `Session:` 都是新名稱，`~/.claude/sessions/*.json` 裡 `cwd` 是該 worktree 的那筆 `name` 為 `sub-ag-probe-160`。
+- 同一次實跑是在 issue session 自己的主對話（auto mode）以 Bash 跑 `python3 …/launch-issue-session.py …`，沒有被分類器擋。
+- turn 進行中送 `/rename`：這個 issue session（盤點 session 手動起、brief 很長）的 `~/.claude/sessions/<pid>.json` 記 `startedAt` 1796996372008、`nameSince` 1796996386809（約 15 秒後）、`status` 為 `busy`，`formerNames` 留著改名前的名稱；也就是第一輪還在跑時名稱就換了，沒有等這一輪跑完（和 2026-11-26 看到的「該 turn 跑完才改名」不同，未查原因）。
 
 ## session 名稱
 
