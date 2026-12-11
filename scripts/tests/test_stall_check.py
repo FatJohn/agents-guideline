@@ -67,6 +67,52 @@ class ScanTests(unittest.TestCase):
         self.assertEqual([(i, n) for i, n, _ in outstanding], [("t2", "Edit")])
         self.assertEqual(outstanding[0][2], NOW - timedelta(minutes=7))
 
+    def test_rename_notice_after_turn_end_is_assistant_end_but_real_model_turns_stay_user(self):
+        def prompt(m, text="do it", **extra):
+            return {"type": "user", "timestamp": ts(m), "message": {"role": "user", "content": text}, **extra}
+
+        def system(subtype, m=None, **extra):
+            rec = {"type": "system", "subtype": subtype, **extra}
+            if m is not None:
+                rec["timestamp"] = ts(m)
+            return rec
+
+        notice_text = '<system-reminder>\nThe user named this session "sub-x". This may indicate the session\'s focus or intent.\n</system-reminder>'
+        rename = prompt(9, notice_text, isMeta=True)  # 時間戳記早於前一筆 assistant，照實例
+        rename_cmd = system("local_command", 5, content="<command-name>/rename</command-name>\n<command-message>rename</command-message>\n<command-args>sub-x</command-args>")
+        rename_out = system("local_command", 5, content="<local-command-stdout>Session renamed to: sub-x</local-command-stdout>")
+        cases = {
+            # 一輪中送 /rename：通知夾在 stop_hook_summary 與 turn_duration 之間
+            "mid-turn rename": ([prompt(10), assistant(8), system("stop_hook_summary", 8), rename, system("turn_duration", 8),
+                                 {"type": "custom-title", "customTitle": "sub-x"}], "assistant-end"),
+            # 閒置時送 /rename：local_command 之後直接接通知
+            "idle rename": ([prompt(10), assistant(8), rename_cmd, rename_out, prompt(5, notice_text, isMeta=True)], "assistant-end"),
+            "real prompt last": ([prompt(10), assistant(8), prompt(1)], "user"),
+            "tool_result last": ([prompt(10), assistant(8, [("t1", "Bash")]), result(7, "t1")], "user"),
+            "rename then real prompt": ([prompt(10), assistant(8), system("stop_hook_summary", 8), rename, system("turn_duration", 8),
+                                         prompt(1)], "user"),
+            "rename then tool_result": ([prompt(10), assistant(8, [("t1", "Bash")]), rename, system("turn_duration", 8),
+                                         result(7, "t1")], "user"),
+            # 使用者手打同樣字樣：不是 isMeta，即使後面有 turn_duration 也照樣輪到模型
+            "hand-typed notice text": ([prompt(10), assistant(8), prompt(1, notice_text), system("turn_duration", 1)], "user"),
+            # 其他只有 system-reminder 的 isMeta 訊息、沒有 turn_duration 收尾：會開新的一輪
+            "other meta reminder": ([prompt(10), assistant(8), prompt(1, "<system-reminder>\nother background work\n</system-reminder>", isMeta=True)], "user"),
+            # turn_duration 在 isMeta 訊息之前（例如收尾後才來的 agent-message）：新的一輪
+            "meta after turn_duration": ([prompt(10), assistant(8), system("turn_duration", 8),
+                                          prompt(1, "Another Claude session sent a message", isMeta=True)], "user"),
+            # 非 /rename 的 local command 之後的 isMeta 訊息：判不出，維持輪到模型
+            "meta after other local command": ([prompt(10), assistant(8), system("local_command", 5, content="<command-name>/model</command-name>"),
+                                                prompt(5, notice_text, isMeta=True)], "user"),
+            # /rename 與通知之間隔了別的 system 紀錄：鏈斷了，維持輪到模型
+            "rename cmd then other system": ([prompt(10), assistant(8), rename_cmd, system("informational", 5),
+                                              prompt(5, notice_text, isMeta=True)], "user"),
+        }
+        for name, (records, want) in cases.items():
+            with self.subTest(name):
+                p = self.dir / "s.jsonl"
+                write_jsonl(p, records)
+                self.assertEqual(sc.scan(p)[2], want)
+
 
 class MainTests(unittest.TestCase):
     def setUp(self):
@@ -204,6 +250,20 @@ class MainTests(unittest.TestCase):
         write_jsonl(self.projects / "-Users-x-notify" / "a.jsonl", [assistant(40), {"type": "user", "timestamp": ts(30), "message": {"content": "<task-notification>\n<task-id>x</task-id>"}}])
         rows = json.loads(self.run_main([(9, "/Users/x/notify")], ["--json"]))
         self.assertEqual((rows[0]["state"], rows[0]["outstanding"]), ("quiet", "(model)"))
+
+    def test_one_turn_session_renamed_mid_turn_is_idle(self):
+        # issue #171 實例的形狀：一輪做完後只多一筆 isMeta 改名通知與 turn_duration
+        write_jsonl(self.pdir / "s1.jsonl", [
+            {"type": "user", "timestamp": ts(3), "message": {"role": "user", "content": "請讀 brief 並照做"}},
+            assistant(2, [("t1", "Bash")]), result(2, "t1"), assistant(2),
+            {"type": "system", "subtype": "stop_hook_summary", "timestamp": ts(2)},
+            {"type": "user", "timestamp": ts(2.1), "isMeta": True, "promptId": "p1",
+             "message": {"role": "user", "content": '<system-reminder>\nThe user named this session "sub-x". This may indicate the session\'s focus or intent.\n</system-reminder>'}},
+            {"type": "system", "subtype": "turn_duration", "timestamp": ts(2), "durationMs": 18000},
+            {"type": "custom-title", "customTitle": "sub-x"}, {"type": "agent-name", "agentName": "sub-x"},
+        ])
+        rows = json.loads(self.run_main([(1, self.cwd)], ["--json"]))
+        self.assertEqual((rows[0]["state"], rows[0]["outstanding"]), ("idle", None))
 
     def test_interrupted_subagent_is_not_listed_as_running(self):
         main_log = self.pdir / "s1.jsonl"
