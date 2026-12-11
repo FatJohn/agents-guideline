@@ -1,0 +1,48 @@
+#71 Fresh-verification: verifier OPEN @91dcd7c76a61 +1 機械結案
+#72 Fresh-verification: verifier OPEN @270cb41752636e +1 機械結案
+#73 Fresh-verification: verifier CONVERGED @1bd514addeb7 +1 機械結案
+#74 Fresh-verification: code-review findings=7 @5891b8413524 +2 delta; verifier OPEN @5891b8413524+bfc3934a59ab +2 delta; verifier OPEN @5891b8413524+69b3af143255 +2 delta; verifier OPEN @5891b8413524+f8b7892b4a88 +2 delta; verifier PROSE-ONLY @5bc534b37341+b6632dc67a0b +1 機械結案
+#75 Fresh-verification: verifier PROSE-ONLY @08b11ea2d295+134be1bd76ac +1 機械結案
+#76 Fresh-verification: verifier OPEN @7082ad150b42+207ec5522d57 +1 機械結案; code-review findings=6 @7082ad150b42 +1 機械結案
+#81 Fresh-verification: verifier CONVERGED @83db21617f04 +1 機械結案
+#82 Fresh-verification: verifier OPEN @01bad9d92e8a +1 機械結案
+#83 Fresh-verification: verifier CONVERGED @46bffdeecf5e +1 機械結案
+#84 Fresh-verification: verifier OPEN @76286cee7549+b4a7d3eb7e78 +4 delta; verifier OPEN @76286cee7549+3b963811fa89 +4 機械結案
+#85 Fresh-verification: verifier PROSE-ONLY @c3cc7a3fd433 +2 機械結案; code-review findings=5 @c3cc7a3fd433 +2 機械結案
+#86 Fresh-verification: verifier OPEN @ee3961cc5ecd +2 機械結案
+#87 Fresh-verification: code-review findings=3 @5312e533fa48 +2 機械結案; verifier PROSE-ONLY @5312e533fa48 +2 機械結案
+#88 Fresh-verification: verifier CONVERGED @be9740e6e3bd +0 無後續
+#89 Fresh-verification: verifier OPEN @73089cb77127 +4 delta; code-review findings=6 @73089cb77127 +4 delta; verifier PROSE-ONLY @073be0f63792 +1 機械結案
+#95 Fresh-verification: verifier OPEN @ebbeadde32c6 +2 機械結案; code-review findings=10 @ebbeadde32c6 +2 機械結案; verifier CONVERGED @9ba763406fa4 +0 無後續
+#96 Fresh-verification: verifier INCONCLUSIVE @d1fbac6c53d3 +5 delta; code-review findings=8 @d1fbac6c53d3 +5 delta; verifier INCONCLUSIVE @f27c368e6af3 +3 delta; verifier INCONCLUSIVE @f4a307556012 +2 機械結案
+#98 Fresh-verification: verifier OPEN @d96890a99d4d +2 機械結案
+#101 Fresh-verification: verifier PROSE-ONLY @caef809b7f9e +1 機械結案
+#102 Fresh-verification: verifier PROSE-ONLY @e8cb81ad56a8 +1 機械結案
+#103 Fresh-verification: verifier OPEN @303c4f4469e1+b30a9b38daa4 +2 delta; verifier OPEN @303c4f4469e1+fa5dcf6f4e83 +2 機械結案
+#105 Fresh-verification: verifier INCONCLUSIVE @00c33b0 +3 delta; code-review findings=7 @00c33b0 +3 delta; verifier CONVERGED @a2bf7c7a7386 +2 delta; verifier OPEN @908d6ac68205 +1 機械結案
+#106 Fresh-verification: verifier CONVERGED @20426c77597e +1 機械結案
+#107 Fresh-verification: verifier CONVERGED @91369a215ca2 +0 無後續
+#108 Fresh-verification: verifier CONVERGED @820d7d8c44a7 +1 機械結案
+#110 Fresh-verification: verifier PROSE-ONLY @f3cb60bca295 +3 delta; verifier CONVERGED @f8a7def273ed +0 無後續
+#111 Fresh-verification: verifier CONVERGED @1428fd6839f6+cbf8ae6546a7 +1 delta; verifier CONVERGED @42595a78540b +0 無後續
+#116 Fresh-verification: verifier OPEN @0b6b71f1d359 +2 未驗收; code-review findings=0 @0b6b71f1d359 +2 未驗收
+#117 Fresh-verification: code-review findings=5 @6af4afc0d9c4 +2 機械結案; verifier OPEN @6af4afc0d9c4 +2 機械結案; verifier CONVERGED @3ea01c63b2bd +0 無後續
+#119 Fresh-verification: verifier CONVERGED @6fa9db81e7d2 +2 機械結案
+#122 Fresh-verification: verifier INCONCLUSIVE @20342fd2520b +3 delta; verifier PROSE-ONLY @58a09d31b511 +1 機械結案
+#125 Fresh-verification: verifier CONVERGED @7c3ce3c5d5a1 +1 機械結案
+#126 Fresh-verification: verifier INCONCLUSIVE @4bf38cc25d21 +3 delta; code-review findings=5 @4bf38cc25d21 +3 delta; verifier OPEN @5a0410a1cb5a +1 未驗收
+#129 Fresh-verification: verifier PROSE-ONLY @a1bb195f68e2 +2 未驗收; code-review findings=0 @a1bb195f68e2 +2 未驗收
+#131 Fresh-verification: verifier OPEN @135a6955ba76 +2 機械結案; code-review findings=7 @135a6955ba76 +2 機械結案
+#132 Fresh-verification: verifier INCONCLUSIVE @d4c0e28df2f0 +3 機械結案
+#134 Fresh-verification: code-review findings=2 @80f858a23e5a +1 機械結案; verifier CONVERGED @0afa9e903c4c +0 無後續
+#138 Fresh-verification: verifier CONVERGED @589f1c7c9888 +1 delta; verifier CONVERGED @94e39f966fcb +0 無後續
+#139 Fresh-verification: code-review findings=2 @41dc4cd79aa8 +1 機械結案; verifier OPEN @41dc4cd79aa8 +1 機械結案
+#140 Fresh-verification: verifier OPEN @dae086eebe64+de2f6eb3aca3 +2 機械結案
+#143 Fresh-verification: verifier PROSE-ONLY @ea885e24a72f+191a2f894e59 +2 機械結案; code-review findings=2 @ea885e24a72f +2 機械結案
+#145 Fresh-verification: verifier OPEN @a5b1e8b80d49 +2 delta; verifier CONVERGED @f085206c7a80 +1 機械結案
+#149 Fresh-verification: verifier OPEN @68e9156 +6 delta; code-review findings=3 @68e9156 +6 delta; verifier CONVERGED @68e9156 +6 delta; verifier CONVERGED @68e91565046d+fe5a7b072eba +6 delta; verifier CONVERGED @68e91565046d+3d9440505a52 +6 delta; verifier CONVERGED @68e91565046d+e845821a677b +6 機械結案
+#154 Fresh-verification: verifier PROSE-ONLY @b77d1650b071 +1 機械結案; code-review findings=4 @b77d1650b071 +1 機械結案
+#155 Fresh-verification: verifier OPEN @7063d518ef6d +1 delta; code-review findings=6 @7063d518ef6d +1 delta; verifier OPEN @bd57d1417364 +1 機械結案
+#156 Fresh-verification: verifier OPEN @a570bbf62d32+084d13677e20 +2 delta; code-review findings=1 @a570bbf62d32 +2 delta; verifier CONVERGED @a570bbf62d32+898da3487279 +2 未驗收
+#158 Fresh-verification: verifier CONVERGED @a4bda504ce3e +2 機械結案; code-review findings=6 @a4bda504ce3e +2 機械結案
+#159 Fresh-verification: verifier OPEN @e3e9dfc5b061+292e43c7b61b +1 delta; verifier OPEN @e3e9dfc5b061+56f778e3b4af +2 機械結案
