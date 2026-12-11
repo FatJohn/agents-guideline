@@ -1216,7 +1216,7 @@ def cmd_escapes(ctx, win, args):
 # Exclusions: not typed by the user for this session. Order: harness, automated, brief, relay.
 TEST_FIRST_RE = re.compile(r"reply with|reply only|不要用任何工具|幫我把這個 branch 開成 PR。內容我都看過了|先給我草稿就好", re.I)  # first message only
 TEST_SLUG_RE = re.compile(r"-private-tmp-|-var-folders-")                          # claude -p runs from a temp dir
-HARNESS_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted")  # `!` shell echo, Esc
+HARNESS_PREFIXES = ul.HARNESS_PREFIXES
 RELAY_RE = re.compile(r"^(盤點( session)?[：:查通]|使用者原話|使用者說|issue-status 判|主 session[：:]|\[盤點)")
 BRIEF_MIN_CHARS = 400
 # Gate classes, first match wins: merge, done, cleanup.
@@ -1253,7 +1253,7 @@ DECISION_CLASSES = ("accept", "modified", "question")
 # triage cannot remove them. Authorization words are matched on the question's first sentence only: background lines
 # mention merge, release or 授權 in passing.
 QUESTION_HEAD_RE = re.compile(r"^[^\w\n]{0,8}?(?:\d{1,2}[.、)][ \t]*(?:\*\*)?(?=Q\d))?(Q)?(\d{1,2})(?![:：]\d)(?:\*\*)?"
-                              r"(?=[.、)：:（(*']|[ \t]|$)[.、)：:]?", re.M | re.I)
+                              r"(?=[.、)：:（(*']|[ \t]|$)([.、)：:]?)", re.M | re.I)
 QUESTION_BLOCK_CHARS = 500
 TOPIC_AUTH_RE = re.compile(
     r"push|開.{0,6}PR|PR.{0,4}開|draft|merge|合併|留言|comment|(開|建|起|改|關).{0,8}(票|issue|task)"
@@ -1315,7 +1315,8 @@ def decision_items(text, chars):
 def question_blocks(prev_text):
     """{number: text} of the numbered questions in the agent text a decision reply answers. `Q1` labels win over plain
     numbered lines; among plain ones the last block per number wins (free-form replies end with the questions)."""
-    heads = list(QUESTION_HEAD_RE.finditer(prev_text or ""))
+    # A plain number needs punctuation after it: "1 個測試失敗已修" after the questions is a status line, not question 1.
+    heads = [h for h in QUESTION_HEAD_RE.finditer(prev_text or "") if h.group(1) or h.group(3)]
     labelled = [h for h in heads if h.group(1)]
     blocks = {}
     for i, h in enumerate(heads):

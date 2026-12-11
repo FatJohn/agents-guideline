@@ -165,6 +165,8 @@ class HumanTests(unittest.TestCase):
         self.assertEqual(sorted(report.question_blocks(labelled)), [1, 2, 4, 13])
         self.assertTrue(report.question_blocks(labelled)[1].startswith("**Q1（要授權）**"))
         self.assertEqual(report.question_blocks("Q1. 要 push 嗎？\n\n已驗證：\n1. 測試全過\n2. lint 過"), {1: "Q1. 要 push 嗎？\n\n已驗證：\n"})
+        self.assertEqual(report.question_blocks("要你決定：\n1. 要不要 push？\n2. 要不要起 #9？\n\n剛才跑的：\n1 個測試失敗已修"),
+                         {1: "1. 要不要 push？\n", 2: "2. 要不要起 #9？\n\n剛才跑的：\n1 個測試失敗已修"})
         self.assertEqual(report.question_blocks("10:30 跑完\n11:00 再跑"), {})
         self.assertEqual(report.question_blocks(None), {})
 
@@ -224,6 +226,32 @@ class HumanTests(unittest.TestCase):
         samples = tables(report.make_report(data, "human", tz="UTC", samples=5))["samples"]["rows"]
         self.assertIn("topic:out_of_scope", {r["class"] for r in samples})
         self.assertTrue(any(r["class"] == "topic:rest" and "(找不到題目)" in r["text"] for r in samples))
+
+    def test_shell_echoes_and_interrupts_keep_the_questions(self):
+        T = H.ts
+        sid = "sess-q2"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            H.write_jsonl(root / SLUG / f"{sid}.jsonl", [
+                u(T("08:00:00"), "開工", sid=sid),
+                H.assistant(T("08:01:00"), "e1", "r-e1", H.usage(inp=1, out=1),
+                            [H.text("Q1. 要不要 push 並開 PR？\nQ2. 要不要起 #7 的 session？")], sid=sid),
+                u(T("08:02:00"), "<bash-input>git log -1</bash-input>", sid=sid),
+                u(T("08:02:01"), "<bash-stdout>abc</bash-stdout><bash-stderr></bash-stderr>", sid=sid),
+                u(T("08:02:30"), "[Request interrupted by user]", sid=sid),
+                u(T("08:03:00"), "q1 ok\nq2 好", sid=sid),
+                H.assistant(T("08:04:00"), "e2", "r-e2", H.usage(inp=1, out=1),
+                            [H.text("前情" * 4000 + "\nQ1. 要不要留言？")], sid=sid),
+                u(T("08:05:00"), "q1 ok\nq2 ok", sid=sid),
+            ])
+            data = H.run_extract(str(root), "--human-text")
+        humans = [m for m in data["sessions"][sid]["humans"] if m["kind"] == "human"]
+        self.assertIn("Q2. 要不要起 #7", humans[4]["prev_text"])
+        self.assertEqual(len(humans[5]["prev_text"]), 6000)               # only the tail of a long turn is kept
+        self.assertTrue(humans[5]["prev_text"].endswith("Q1. 要不要留言？"))
+        row = tables(report.make_report(data, "human", tz="UTC"))["decisions"]["rows"][0]
+        self.assertEqual({k: row[k] for k in ("items", "auth", "out_of_scope", "rest", "no_question")},
+                         {"items": 4, "auth": 2, "out_of_scope": 1, "rest": 1, "no_question": 1})
 
     def test_merge_wait_uses_the_previous_assistant_record(self):
         row = tables(self.rep())["merge_wait"]["rows"][0]
