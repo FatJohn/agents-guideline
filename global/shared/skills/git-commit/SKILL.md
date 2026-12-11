@@ -37,7 +37,7 @@ commit 前對整批改動逐條判，任一條成立就拆：
 1. **不只一件事**：subject 一句話寫不完，要接 `and` 或第二件事才講得清楚；或這批改動同時符合兩個 type（Conventional Commits FAQ："Go back and make multiple commits whenever possible"）。拆成每個 subject 只講一件事。
 2. **搬移、改名、格式化混著行為改動**：把行為改動拿掉後，剩下的 diff 只換了位置、名稱或空白，那一份拆成自己的 commit。
 3. **單獨取出會壞**：拆好後任一個 commit checkout 出來，測試不過或指向不存在的檔，就重切或調順序。測試和它驗的程式碼放同一個 commit；被引用的檔、腳本、標題先 commit，引用它的後 commit。
-4. **驗收後的修正**：fresh 驗收後的修正另開 commit，不 amend、不改寫已受驗的 commit。受驗時改動還沒 commit 的，先照 1–3 commit 受驗內容再修；拆成幾個都不影響 `create-pr` §2.6 驗收戳記的 `+n`，指紋只對到累積到最後一個的那個 commit。
+4. **驗收後的修正**：fresh 驗收後的修正另開 commit，不 amend、不改寫已受驗的 commit。要 commit 時受驗內容還沒 commit 的，受驗內容先照 1–3 commit，修正排在後面另成 commit。
 
 **不拆**：拆開後其中一份單獨存在會壞掉（測試不過、連結斷掉）或沒有意義，放同一個 commit；與第 1、2 條衝突時以這條為準。反例：改 markdown 標題並同步改所有引用它的地方；分開的話，中間那個 commit 的引用全部斷掉。
 
