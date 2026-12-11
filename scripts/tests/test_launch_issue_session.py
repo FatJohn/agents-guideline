@@ -154,6 +154,11 @@ class Delivery(Base):
         self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
         self.assertEqual(self.sends(calls), [])
 
+    def test_underscore_variant_path_does_not_count(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": [f"❯ 請讀 {self.tmp}/4_2.md 並照做", "⏺ Read(4_2.md)"]}]})
+        self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
+        self.assertEqual(self.sends(calls), [])
+
     def test_two_empty_prompts_resend_once(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": EMPTY}, {"screen": RESENT}],
                                     "after_rename": ["Session renamed to: sub-ag-42"]})
@@ -234,6 +239,7 @@ class Rename(Base):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": menu}]})
         self.assertEqual(p.returncode, lis.EXIT_RENAME_UNCONFIRMED, p.stdout)
         self.assertIn("rename=skipped-menu", p.stdout)
+        self.assertIn("權限確認", p.stdout)
         self.assertEqual(self.sends(calls), [])
 
 
