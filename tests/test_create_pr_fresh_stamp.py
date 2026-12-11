@@ -273,24 +273,32 @@ class RebasedVerifiedState(GitRepoCase):
         self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
                          f"Fresh-verification: verifier CONVERGED @{verified[:12]} +1 未驗收")
 
-    def test_commit_hidden_behind_a_merge_with_skewed_dates_counts(self):
-        # Date order would list X after the commits paired with p1 and verified, leaving X uncompared.
+    def test_commit_hidden_behind_merges_with_skewed_dates_counts(self):
+        # By date, Y (same patch as p1) sorts first and c (same patch as the verified commit) second, so the anchor
+        # would be c, whose history holds p: p1's change plus unverified extra.txt. Topo order pairs p instead.
         self.commit("p1.txt", "p1\n")
-        verified = self.commit("pv.txt", "v\n")
-        self.advance_base("b1.txt", "b1\n")
-        self.git("reset", "-q", "--hard", "base")
-        past = {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00", "GIT_AUTHOR_DATE": "2020-01-01T00:00:00"}
-        future = {"GIT_COMMITTER_DATE": "2030-01-01T00:00:00", "GIT_AUTHOR_DATE": "2030-01-01T00:00:00"}
-        self.commit_at("p1.txt", "p1\n", past)
-        x = self.commit_at("px.txt", "EXTRA\n", future)
-        self.commit_at("pv.txt", "v\n", past)
-        self.git("checkout", "-q", "-b", "side", x)
-        self.commit_at("ps.txt", "s\n", future)
+        verified = self.commit("p2.txt", "p2\n")
+        self.advance_base("u.txt", "u\n")
+        base = self.git("rev-parse", "base")
+        self.git("checkout", "-q", "-B", "main", base)
+        self.write("extra.txt", "UNVERIFIED\n")
+        self.git("add", "extra.txt")
+        p = self.commit_at("p1.txt", "p1\n", self.dated("2026-01-05"))
+        self.commit_at("p2.txt", "p2\n", self.dated("2026-01-03"))
+        self.git("checkout", "-q", "-b", "z", p)
+        self.commit_at("z.txt", "z\n", self.dated("2026-01-06"))
+        self.git("checkout", "-q", "-b", "y", base)
+        self.commit_at("p1.txt", "p1\n", self.dated("2026-01-01"))
         self.git("checkout", "-q", "main")
-        subprocess.run(["git", "-C", self.repo, "merge", "-q", "--no-ff", "-m", "M", "side"], env={**ENV, **past},
-                       check=True, capture_output=True)
+        for branch, day in (("z", "2026-01-07"), ("y", "2026-01-08")):
+            subprocess.run(["git", "-C", self.repo, "merge", "-q", "--no-ff", "-m", f"merge {branch}", branch],
+                           env={**ENV, **self.dated(day)}, check=True, capture_output=True)
         self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
-                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +5 未驗收")
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +6 未驗收")
+
+    @staticmethod
+    def dated(day):
+        return {"GIT_COMMITTER_DATE": f"{day}T00:00:00", "GIT_AUTHOR_DATE": f"{day}T00:00:00"}
 
     def test_paired_commits_on_parallel_branches_count_like_before(self):
         # Both pairs match, but the rewritten verified commit no longer has the rewritten p1 under it.
