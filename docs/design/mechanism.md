@@ -28,7 +28,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | 派 subagent | `~/.claude/agents/verifier.md` 合約進該 subagent 的 context；`general-purpose`／自訂 agent 繼承全域 `CLAUDE.md` 與 `rules/`，不繼承路由卡；`Explore`／`Plan` 兩者都不繼承 | repo 檔 | 可用 agent 清單裡沒有 `verifier`，Agent 工具報 unknown agent type |
 | skill 觸發 | `~/.claude/skills/<name>/SKILL.md`，description 與任務比對到才載入 | repo 檔 | skill 清單沒有該名字；或清單有、但 controller 沒載就照自己的印象做（issue session 旗標事故就是這個形狀，見下節） |
 
-## hooks：六支，各補一條靠自律會漏的規則
+## hooks：各補一條靠自律會漏的規則
 
 | hook | 事件／matcher | 做什麼 | 補的是哪條規則 | 離線測試 |
 |---|---|---|---|---|
@@ -38,10 +38,11 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，或 `claude -w`（含 `--command "claude -w …"`），卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
 | `context-size-nudge.sh` | `PostToolUse`（無 matcher） | 主對話（stdin 沒有 `agent_id`）context 到 300K 時以 `additionalContext` 注入一句交接提醒，每跨一個 100K 級距一次 | `docs/dispatch.md` §6「主對話 context 管理」：≥300K 且還有未做的 phase 就寫交接卡、開新 session | `tests/test-context-size-nudge.sh` |
 | `clickup-doc-nudge.sh` | `PreToolUse`，`mcp__claude_ai_ClickUp__clickup_(get_document_pages\|update_document_page)` | 主對話（stdin 沒有 `agent_id`）讀頁、寫頁時以 `additionalContext` 注入一句省 context 的做法 | 沒有對應的文字規則，提醒內容只在腳本裡（2026-11-27 量測：主對話 ClickUp 單頁 3 萬多字元、寫後整頁讀回造成 context 大跳躍） | `tests/test-clickup-doc-nudge.sh` |
+| `memory-size-nudge.sh` | `PostToolUse`，`Write\|Edit\|MultiEdit` | Write／Edit 到 `MEMORY.md` 後，達 20,000 bytes 或 160 行時以 `additionalContext` 注入一句整理提醒 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻就整理；寫記憶的 session 在其他專案沒有別的入口讀到這一節 | `tests/test-memory-size-nudge.sh` |
 
 各支的性質：
 
-- `context-size-nudge.sh`、`clickup-doc-nudge.sh` 只注入提醒、不擋工具；`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不提醒。
+- `context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh` 只注入提醒、不擋工具；`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不提醒。
 
 - 兩支擋板（`block-ci-edit.sh`、`require-issue-session-model.sh`）只擋，不改寫指令；exit 2 的 stderr 訊息會回到模型，裡面寫著規則出處與正確寫法。
 - 四支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
@@ -61,7 +62,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | `env.RIPGREP_CONFIG_PATH` | `~/.claude/ripgreprc` 的絕對路徑 | Bash 的 `rg` 不帶 `--hidden`，judgment §3 殘留掃描漏 `.claude/`、`.github/` |
 | `hooks.SessionStart[]` | `controller-context.sh` 元素 | 主對話沒有路由卡 |
 | `hooks.PreToolUse[]` | `block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`clickup-doc-nudge.sh` 四個元素 | 對應擋板失效、ClickUp 讀寫沒有提醒，見上表 |
-| `hooks.PostToolUse[]` | `context-size-nudge.sh` 元素 | 主對話 context 跨 300K 時沒有提醒 |
+| `hooks.PostToolUse[]` | `context-size-nudge.sh`、`memory-size-nudge.sh` 元素 | 主對話 context 跨 300K 時沒有提醒；auto-memory 索引到整理門檻時沒有提醒 |
 | `permissions` | 本 repo 不管理；原則是 allow 只放可判定唯讀的子命令（`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」） | 對外或不可逆動作可能不再逐次確認 |
 | `model`／`effortLevel` | 本 repo 不管理；是主對話與**任何沒帶 `--model` 的 `claude` 程序**的預設。v4 起 controller 自己實作，預設 opus／medium；簡單任務用 `/model sonnet` 當次切 | 沒帶旗標起的 session 跟著它變；issue session 由 `require-issue-session-model.sh` 保證帶旗標，不受影響 |
 
@@ -109,4 +110,4 @@ Codex CLI 有 hook 機制。codex-cli 0.169.0 的 `codex features list` 把 `hoo
 
 本機以 `codex exec` 實跑一次，`~/.codex/hooks.json` 裡 Orca 登記的 `PreToolUse`、`PostToolUse`、`Stop` 都有觸發，輸出裡有 `hook: PreToolUse` 這類行。`SessionStart` 注入與 `PreToolUse` 擋下本機未實測。
 
-本系統沒用這套機制：`global/codex/` 只有 `AGENTS.md`、`rules/`、`agents/`，同步腳本不碰 `~/.codex/hooks.json`（`docs/rule-enforcement.md`「Codex 端：載入方式」）。所以 `global/codex/rules/` 不分流，subagent 與主對話讀同一份；六支 hook 補的規則在 Codex 端最多是文字版（dispatch 規則與 `cli.md`），沒有機械擋板；`clickup-doc-nudge.sh` 沒有對應的文字規則，Codex 端連文字都沒有。這是本系統還沒採用，不是 Codex 做不到；要不要補另案決定。
+本系統沒用這套機制：`global/codex/` 只有 `AGENTS.md`、`rules/`、`agents/`，同步腳本不碰 `~/.codex/hooks.json`（`docs/rule-enforcement.md`「Codex 端：載入方式」）。所以 `global/codex/rules/` 不分流，subagent 與主對話讀同一份；這些 hook 補的規則在 Codex 端最多是文字版（dispatch 規則與 `cli.md`），沒有機械擋板；`clickup-doc-nudge.sh` 沒有對應的文字規則，Codex 端連文字都沒有。這是本系統還沒採用，不是 Codex 做不到；要不要補另案決定。

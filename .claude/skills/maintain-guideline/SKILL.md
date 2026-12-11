@@ -78,12 +78,7 @@ description: 修改本工作系統本身時使用——`global/**`（入口、ju
 
 ## 4. 記憶寫入規則
 
-每個 session 結束前自查一次：
-- **使用者糾正過你** → 寫進持久記憶層（Claude：`~/.claude/projects/<專案slug>/memory/`；Codex：`~/.codex/memories/`），type: feedback，含「為什麼」與「怎麼套用」；能進 repo 的制度優先進本 repo。
-- **發現使用者的偏好或背景** → type: user。
-- **跨 session 的進行中工作** → type: project，日期寫絕對日期；兩平台另用 `handoff` skill 的 session 交接卡。
-- **不要存**：repo 已記錄的事、只對當次對話有意義的細節。
-- 環境級（跨專案）的事實不進記憶，進 `<REPO>/global/shared/hosts/<key>.md`（環境 gotcha）或 `<REPO>/docs/`。
+每個 session 結束前自查一次：這個 session 有沒有該留下的資訊（使用者的偏好或糾正、跨 session 的工作狀態、工作結束後還要用到的基線、環境 gotcha、新規則）。寫到哪、什麼不寫、auto-memory 怎麼整理，照 `<REPO>/docs/design/memory-layers.md`；能進 repo 的制度照該檔「第 1 列和第 7 列怎麼分」提案進本 repo。
 
 ## 5. 瘦身協議
 
