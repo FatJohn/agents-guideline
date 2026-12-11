@@ -32,14 +32,16 @@ ENTRY = re.compile(r"^(?P<role>\S+) (?P<verdict>\S+) @(?P<state>[0-9a-f]+(?:\+[0
 
 def parse(line: str):
     """Field-level reading of a stamp line, by the grammar in create-pr 2.6."""
-    assert QUERY_LINE.match(line), line
+    if not QUERY_LINE.match(line):
+        raise AssertionError(line)
     body = line[len("Fresh-verification: "):]
     if body.startswith("無 fresh 驗收 — "):
         return ("none", body[len("無 fresh 驗收 — "):])
     entries = []
     for part in body.split("; "):
         m = ENTRY.match(part)
-        assert m, part
+        if not m:
+            raise AssertionError(part)
         entries.append((m["role"], m["verdict"], m["state"], int(m["n"]), m["close"]))
     return ("entries", entries)
 
@@ -141,6 +143,16 @@ class Closing(GitRepoCase):
     def test_none_form(self):
         self.assertEqual(self.stamp("--none", "只改 README 錯字"), "Fresh-verification: 無 fresh 驗收 — 只改 README 錯字")
 
+    def test_sha_outside_head_history_counts_by_the_formula(self):
+        # Verified on a branch that was later rebased: create-pr counts `git rev-list --count <SHA>..HEAD` as is.
+        self.git("checkout", "-q", "-b", "side")
+        side = self.commit("s.txt", "s\n")
+        self.git("checkout", "-q", "main")
+        self.commit("b.txt", "b\n")
+        self.commit("c.txt", "c\n")
+        self.assertEqual(self.stamp("-e", "verifier", "OPEN", side, "機械結案"),
+                         f"Fresh-verification: verifier OPEN @{side[:12]} +2 機械結案")
+
     def test_codex_roles(self):
         self.assertIn("sol_verifier PROSE-ONLY", self.stamp("-e", "sol_verifier", "PROSE-ONLY", self.a))
         self.assertIn("reviewer findings=0", self.stamp("-e", "reviewer", "findings=0", self.a))
@@ -170,12 +182,15 @@ class Rejections(GitRepoCase):
     def test_bad_state_shape(self):
         self.assert_rejected("-e", "verifier", "OPEN", f"{self.a}+xyz", says="受驗狀態")
 
-    def test_sha_not_in_head_history(self):
-        self.git("checkout", "-q", "-b", "side")
-        side = self.commit("s.txt", "s\n")
-        self.git("checkout", "-q", "main")
+    def test_no_followup_with_later_commits(self):
         self.commit("b.txt", "b\n")
-        self.assert_rejected("-e", "verifier", "OPEN", side, says="不在 HEAD 的歷史裡")
+        self.assert_rejected("-e", "verifier", "OPEN", self.a, "無後續", says="不能給無後續")
+
+    def test_multiline_reason(self):
+        self.assert_rejected("--none", "a\nb", says="換行")
+
+    def test_not_git_state(self):
+        self.assert_rejected("-e", "verifier", "OPEN", "非 git", says="沒有 commit 可以算")
 
     def test_one_bad_entry_prints_nothing(self):
         self.assert_rejected("-e", "verifier", "OPEN", self.a, "-e", "verifier", "NOPE", self.a, says="判定")

@@ -16,7 +16,7 @@ PREFIX = "Fresh-verification: "
 VERDICT_ROLES = ("verifier", "sol_verifier")
 FINDINGS_ROLES = ("code-review", "reviewer")
 STATUSES = ("CONVERGED", "OPEN", "PROSE-ONLY", "INCONCLUSIVE")
-CLOSES = ("機械結案", "delta", "未驗收")
+CLOSES = ("機械結案", "delta", "未驗收", "無後續")
 STATE_RE = re.compile(r"^(?P<sha>[0-9a-f]{7,40})(?:\+(?P<fp>[0-9a-f]{12}))?$")
 FINDINGS_RE = re.compile(r"^findings=\d+$")
 
@@ -30,9 +30,9 @@ def git(repo: str, *args: str, input_bytes: bytes | None = None) -> subprocess.C
 
 
 def resolve_commit(repo: str, rev: str) -> str:
-    r = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+    r = git(repo, "rev-parse", "--verify", f"{rev}^{{commit}}")
     if r.returncode != 0:
-        raise StampError(f"{rev} 不是這個 repo 裡的 commit（{repo}）")
+        raise StampError(f"{rev} 不是這個 repo 裡的 commit（{repo}）：{r.stderr.decode().strip()}")
     return r.stdout.decode().strip()
 
 
@@ -40,14 +40,20 @@ def fingerprint(repo: str, base: str, commit: str) -> str:
     diff = git(repo, "diff", base, commit, "--binary", "--no-ext-diff", "--no-textconv")
     if diff.returncode != 0:
         raise StampError(f"git diff {base} {commit} 失敗：{diff.stderr.decode().strip()}")
-    return git(repo, "hash-object", "--stdin", input_bytes=diff.stdout).stdout.decode().strip()[:12]
+    h = git(repo, "hash-object", "--stdin", input_bytes=diff.stdout)
+    if h.returncode != 0:
+        raise StampError(f"git hash-object 失敗：{h.stderr.decode().strip()}")
+    return h.stdout.decode().strip()[:12]
 
 
 def start_point(repo: str, base: str, fp: str | None, head: str) -> str:
     """The commit counting starts after: the first commit whose diff from base equals the fingerprint, else base."""
     if fp is None:
         return base
-    revs = git(repo, "rev-list", "--reverse", f"{base}..{head}").stdout.decode().split()
+    r = git(repo, "rev-list", "--reverse", f"{base}..{head}")
+    if r.returncode != 0:
+        raise StampError(f"git rev-list {base}..{head} 失敗：{r.stderr.decode().strip()}")
+    revs = r.stdout.decode().split()
     for commit in revs:
         if fingerprint(repo, base, commit) == fp:
             return commit
@@ -55,7 +61,10 @@ def start_point(repo: str, base: str, fp: str | None, head: str) -> str:
 
 
 def count_after(repo: str, start: str, head: str) -> int:
-    return int(git(repo, "rev-list", "--count", f"{start}..{head}").stdout.decode().strip())
+    r = git(repo, "rev-list", "--count", f"{start}..{head}")
+    if r.returncode != 0:
+        raise StampError(f"git rev-list --count {start}..{head} 失敗：{r.stderr.decode().strip()}")
+    return int(r.stdout.decode().strip())
 
 
 def check_verdict(role: str, verdict: str) -> None:
@@ -85,13 +94,15 @@ def build_entry(repo: str, head: str, fields: list[str]) -> str:
     check_verdict(role, verdict)
     if close is not None and close not in CLOSES:
         raise StampError(f"結案方式要是 {'／'.join(CLOSES)} 之一或不給，收到 {close!r}")
+    if state == "非 git":
+        raise StampError("受驗狀態是「非 git」，沒有 commit 可以算 +<n>")
     m = STATE_RE.match(state)
     if not m:
         raise StampError(f"受驗狀態要是 SHA（7–40 碼小寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
     base = resolve_commit(repo, m["sha"])
-    if git(repo, "merge-base", "--is-ancestor", base, head).returncode != 0:
-        raise StampError(f"{m['sha']} 不在 HEAD 的歷史裡（rebase 過時改給 rebase 後對應的 SHA）")
     n = count_after(repo, start_point(repo, base, m["fp"], head), head)
+    if n > 0 and close == "無後續":
+        raise StampError(f"{state} 之後有 {n} 個 commit，結案方式不能給無後續")
     shown = base[:12] + (f"+{m['fp']}" if m["fp"] else "")
     return format_entry(role, verdict, shown, n, close)
 
@@ -109,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.none is not None:
             if not a.none.strip():
                 raise StampError("--none 的原因不可空白")
+            if "\n" in a.none or "\r" in a.none:
+                raise StampError("--none 的原因要在同一行，不能含換行")
             print(f"{PREFIX}無 fresh 驗收 — {a.none.strip()}")
             return 0
         head = resolve_commit(a.repo, a.head)
