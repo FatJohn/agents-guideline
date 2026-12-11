@@ -395,6 +395,83 @@ class Delivery(Base):
                 self.assertEqual(git(self.wt, "status", "--porcelain"), "")
                 self.assert_blocked(m, "merge commit 裡")
 
+    def submodule_bump(self, delivered):
+        """issue #147：base 有 gitlink `sub` 與 `o.txt`，branch 把 `sub` 升版、`o.txt` 加一行，PR 的 merge commit 只帶進
+        `o.txt`（delivered 時兩個都帶進）。回 merge commit SHA。"""
+        old, new = self.base, self.head
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{old},sub")
+        (self.repo / "sub").mkdir()
+        self.restart_from({"o.txt": "o\n"})
+        git(self.wt, "update-index", "--cacheinfo", f"160000,{new},sub")
+        (self.wt / "o.txt").write_text("o\nwt\n")
+        self.commit_wt()
+        git(self.repo, "merge", "-q", "--no-ff", "--no-commit", "feat/x")
+        if not delivered:
+            git(self.repo, "update-index", "--cacheinfo", f"160000,{old},sub")
+        git(self.repo, "commit", "-qm", "m")
+        git(self.repo, "push", "-q", "origin", "main")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_undelivered_submodule_bump_is_blocked(self):
+        """repo 設了 diff.ignoreSubmodules=all 也照擋，訊息列出 `sub`。"""
+        for ignore in (None, "all"):
+            with self.subTest(ignore=ignore):
+                self.setUp()
+                if ignore:
+                    git(self.repo, "config", "diff.ignoreSubmodules", ignore)
+                m = self.submodule_bump(delivered=False)
+                self.assertEqual(git(self.wt, "status", "--porcelain", "--ignore-submodules=none"), "")
+                self.assert_blocked(m, "sub")
+
+    def test_delivered_submodule_bump_passes(self):
+        for ignore in (None, "all"):
+            with self.subTest(ignore=ignore):
+                self.setUp()
+                if ignore:
+                    git(self.repo, "config", "diff.ignoreSubmodules", ignore)
+                m = self.submodule_bump(delivered=True)
+                self.write(m)
+                for auth in (False, True):
+                    self.assertEqual(self.check(m, authorized=auth), [], auth)
+
+    def test_undecodable_filename_is_blocked(self):
+        """issue #150：檔名含非 UTF-8 位元組（APFS 存不了，只放進 git 物件，所以直接判交付、不經工作區檢查），squash 只帶進
+        `a.txt`。run() 解碼成 U+FFFD 後傳回 git 對不到那一筆：照擋。換成一般檔名的同一個形狀也擋。"""
+        for name in (b"\xff.txt", b"x.txt"):
+            with self.subTest(name=name):
+                self.setUp()
+                blob = lambda body: subprocess.run(["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"], input=body,
+                                                   capture_output=True, check=True).stdout.decode().strip()
+                subprocess.run([b"git", b"-C", bytes(self.repo), b"update-index", b"--add", b"--cacheinfo",
+                                b"100644," + blob(b"f\n").encode() + b"," + name], check=True)
+                git(self.repo, "commit", "-qm", "setup")  # 不用 commit_repo：add -A 會把磁碟上沒有的這個檔移出 index
+                git(self.repo, "push", "-q", "origin", "main")
+                self.base = git(self.repo, "rev-parse", "HEAD")
+                git(self.wt, "reset", "-q", self.base)
+                (self.wt / "a.txt").write_text("a2\n")
+                git(self.wt, "add", "a.txt")
+                subprocess.run([b"git", b"-C", bytes(self.wt), b"update-index", b"--cacheinfo",
+                                b"100644," + blob(b"f2\n").encode() + b"," + name], check=True)
+                git(self.wt, "commit", "-qm", "work")
+                self.head = git(self.wt, "rev-parse", "HEAD")
+                (self.repo / "a.txt").write_text("a2\n")
+                git(self.repo, "commit", "-qm", "squash", "a.txt")
+                git(self.repo, "push", "-q", "origin", "main")
+                m = git(self.repo, "rev-parse", "HEAD")
+                pr = {"number": 1, "state": "MERGED", "headRefOid": self.head, "baseRefName": "main", "baseRefOid": self.base,
+                      "mergeCommit": {"oid": m}, "url": "u", "changedFiles": 2,
+                      "files": [{"path": "a.txt"}, {"path": name.decode("utf-8", "replace")}]}
+                with mock.patch.object(wcc, "query_prs", return_value=[pr]):
+                    problems = wcc.branch_delivery(str(self.repo), str(self.wt), "feat/x", self.head)
+                self.assertTrue(any("交付" in p for p in problems), problems)
+
+    def test_undecodable_filename_without_matching_pr_is_blocked(self):
+        """issue #150：沒有 head 等於 HEAD 的 MERGED PR 時，以前 MERGED 的 PR 的檔名解不開也照擋。"""
+        pr = {"number": 2, "state": "MERGED", "headRefOid": "0" * 40, "baseRefName": "main", "changedFiles": 2,
+              "files": [{"path": "a.txt"}, {"path": "\ufffd.txt"}]}
+        problems = wcc.head_in_default_base(str(self.repo), str(self.wt), self.base, [pr], True)
+        self.assertTrue(any("解不開" in p for p in problems), problems)
+
     def test_previous_pr_of_same_branch_reverted_is_blocked(self):
         """同 branch 的舊 PR（squash 後 branch 重設到 merge commit）改過的檔被 base revert，新 PR 也改過同一個檔：舊 PR 的改動
         不在新 PR 的 merge commit 裡，證明不了它還在（對抗性探測 P10）。"""
@@ -2588,6 +2665,15 @@ class IdleShapes(unittest.TestCase):
     def test_prefix_path_ignored(self):
         self.assertEqual(self.run_it([], [(7, "sleep", self.WT + "-x")], [(7, 1, "sleep 1")]), [])
 
+    def test_escaped_non_ascii_cwd_is_blocked(self):
+        """issue #148：非 UTF-8 locale 下 lsof 把非 ASCII 位元組印成 `\\xNN`、反斜線印成 `\\\\`，解回原字再比對。"""
+        for wt, shown in (("/w/測試", r"/w/\xe6\xb8\xac\xe8\xa9\xa6"), ("/w/b\\xe6q", r"/w/b\\xe6q")):
+            with self.subTest(wt=wt), mock.patch.object(self, "WT", wt):
+                problems = self.run_it([], [(21, "sleep", shown + "/sub")], [(21, 1, "sleep 900")])
+                self.assertTrue(any("21 sleep" in p for p in problems), problems)
+                rows = [{"pid": 6, "state": "idle", "cwd": shown}]  # stall-check 回的 cwd 也是逸出的
+                self.assertEqual(self.run_it(rows, [(6, "2.1.319", shown)], [(6, 1, "claude")]), [])
+
     def test_lsof_without_self_blocked(self):
         with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
             self.assertTrue(wcc.idle_problems(self.WT, [], "p5\nczsh\nn/x\n", self.ps(), self.SELF))
@@ -2633,6 +2719,19 @@ class IdleDaemons(unittest.TestCase):
             self.assertTrue(any(f"20 {comm}" in p for p in problems), (args, problems))
         problems = self.daemon([(20, 1, "limactl"), (21, 20, "adb", "adb shell am instrument")])
         self.assertEqual(problems, ["worktree 內有還在跑的 process：21 adb"])
+
+    def test_daemon_open_file_in_escaped_worktree_blocked(self):
+        """issue #148：lsof 把非 ASCII worktree 內開著的檔印成 `\\xNN` 時，解回原字照擋。"""
+        with mock.patch.object(self, "WT", "/w/測試"):
+            shown = r"/w/\xe6\xb8\xac\xe8\xa9\xa6"
+            files = f"p20\nfcwd\nn{shown}\nftxt\nn/opt/bin/x\nf5\nn{shown}/db.lock\n"
+            lsof = f"p{self.SELF}\ncpython\nn/elsewhere\np20\ncDTServiceHub\nn{shown}\n"
+            ps, comm = self.ps((20, 1, 20, 0, "DTServiceHub", "DTServiceHub")), self.comm((20, 1, 20, 0, "DTServiceHub", "DTServiceHub"))
+            with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
+                problems = wcc.idle_problems(self.WT, [], lsof, ps, self.SELF, comm, files)
+                self.assertTrue(any("20 DTServiceHub" in p for p in problems), problems)
+                ok = files.replace(f"{shown}/db.lock", "/tmp/db.lock")
+                self.assertEqual(wcc.idle_problems(self.WT, [], lsof, ps, self.SELF, comm, ok), [])
 
     def test_daemon_relative_unix_socket_blocked(self):
         """bind 相對路徑的 unix socket（名稱 `x.sock`）：相對於 bind 當下的 cwd，之後 chdir 就接不回來，一律擋（探測
@@ -2718,11 +2817,11 @@ class IdleDaemons(unittest.TestCase):
 class IdleTools(unittest.TestCase):
     def fake_run(self, overrides):
         real = wcc.run
-        def _run(cmd, cwd=None):
+        def _run(cmd, cwd=None, env=None):
             key = cmd[0] if cmd[0] != wcc.sys.executable else "stall"
             if key in overrides:
                 return overrides[key]
-            return real(cmd, cwd)
+            return real(cmd, cwd, env)
         return mock.patch.object(wcc, "run", side_effect=_run)
 
     def test_lsof_missing_blocked(self):
@@ -2736,6 +2835,20 @@ class IdleTools(unittest.TestCase):
     def test_ps_failure_blocked(self):
         with self.fake_run({"ps": (1, ""), "stall": (0, "[]")}):
             self.assertTrue(any("ps" in p for p in wcc.check_idle("/nope")))
+
+    def test_lsof_calls_run_in_c_locale(self):
+        """issue #148：兩次 lsof（cwd 清單、daemon 候選開著的檔）都固定 LC_ALL=C，8-bit locale 混印的輸出才不會解不回來。"""
+        real, calls = wcc.run, []
+        def _run(cmd, cwd=None, env=None):
+            if cmd[0] == wcc.sys.executable:
+                return 0, "[]"
+            if cmd[0] == "lsof":
+                calls.append(env or {})
+                return 0, f"p{os.getpid()}\ncpython\nn/x\np21\ncsleep\nn/nope\n" if "-d" in cmd else ""
+            return real(cmd, cwd, env)
+        with mock.patch.object(wcc, "run", side_effect=_run):
+            wcc.check_idle("/nope")
+        self.assertEqual([e.get("LC_ALL") for e in calls], ["C", "C"])
 
     def test_stall_check_failure_blocked(self):
         with self.fake_run({"stall": (1, "")}):
@@ -2757,6 +2870,32 @@ class IdleTools(unittest.TestCase):
             finally:
                 p.kill()
                 p.wait()
+
+    @unittest.skipUnless(os.path.exists("/usr/sbin/lsof"), "需要 lsof")
+    def test_real_tools_non_ascii_worktree_any_locale(self):
+        """issue #148：中文路徑 worktree 裡的 process，在 LC_ALL=C、locale 全清空、UTF-8 locale 下都擋。"""
+        locale_keys = [k for k in os.environ if k == "LANG" or k.startswith("LC_")]
+        for label, env in (("C", {"LC_ALL": "C"}), ("none", {}), ("utf8", {"LC_ALL": "en_US.UTF-8"}),
+                           ("latin1", {"LC_ALL": "en_US.ISO8859-1"})):  # 8-bit locale 會混印原始位元組與逸出
+            with self.subTest(label), tempfile.TemporaryDirectory() as d:
+                d = os.path.join(os.path.realpath(d), "測試x")
+                os.mkdir(d)
+                p = subprocess.Popen(["sleep", "30"], cwd=d)
+                try:
+                    time.sleep(0.3)
+                    with mock.patch.dict(os.environ, env):
+                        for k in locale_keys:
+                            if k not in env:
+                                os.environ.pop(k)
+                        if label == "C":
+                            shown = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", str(p.pid)],
+                                                   capture_output=True, text=True).stdout
+                            self.assertIn("\\xe6", shown)  # 確認真的走到逸出輸出
+                        problems = wcc.check_idle(d)
+                    self.assertTrue(any(str(p.pid) in x for x in problems), (label, problems))
+                finally:
+                    p.kill()
+                    p.wait()
 
     @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/sbin/lsof") and shutil.which("perl"),
                          "需要 macOS 的 lsof 與 perl")
