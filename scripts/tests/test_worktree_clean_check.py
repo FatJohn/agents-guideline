@@ -141,13 +141,284 @@ class Delivery(Base):
         self.write(self.head)
         self.assertTrue(any("交付內容" in p for p in self.check(self.head)))
 
-    def test_base_advanced_over_same_file_is_blocked(self):
+    def test_base_advanced_over_same_file_passes(self):
+        """issue #141：兩個 PR 先後改同一個檔，先 merge 的那個的交付已在 base 的歷史上。"""
         m = self.rebase_merge()
         (self.repo / "new.txt").write_text("changed\n")
         git(self.repo, "commit", "-qam", "later")
         git(self.repo, "push", "-q", "origin", "main")
         self.write(m)
-        self.assertTrue(any("交付內容" in p for p in self.check(m)))
+        self.assertEqual(self.check(m), [])
+
+    def test_base_reverts_modified_file_is_blocked(self):
+        """base 把這個 branch 改過的檔改回 branch 之前的內容：當成撤回，照擋並說出下一步。"""
+        (self.wt / "a.txt").write_text("a2\n")
+        git(self.wt, "commit", "-qam", "edit a")
+        self.head = git(self.wt, "rev-parse", "HEAD")
+        m = self.merge_commit()
+        (self.repo / "a.txt").write_text("a\n")
+        git(self.repo, "commit", "-qam", "revert a")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write(m)
+        problems = self.check(m)
+        self.assertTrue(any("交付內容" in p and "a.txt" in p and "撤回" in p for p in problems), problems)
+        self.assertFalse(any("new.txt" in p for p in problems), problems)
+
+    def test_squash_over_concurrent_base_change_is_blocked(self):
+        """squash merge 時 base 已改過同一個檔（merge commit 的內容不等於 HEAD），之後 base 又改：只比物件證明不了 HEAD 的
+        改動都在 merge commit 裡，照擋（2026-12-11 使用者決定不模擬 merge）。"""
+        (self.wt / "old.txt").write_text("old\nwt\n")
+        git(self.wt, "commit", "-qam", "wt edit")
+        self.head = git(self.wt, "rev-parse", "HEAD")
+        (self.repo / "old.txt").write_text("base\nold\n")
+        git(self.repo, "commit", "-qam", "concurrent")
+        (self.repo / "old.txt").write_text("base\nold\nwt\n")
+        (self.repo / "new.txt").write_text("new\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "squash")
+        m = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "new.txt").write_text("later\n")
+        git(self.repo, "commit", "-qam", "later")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assert_blocked(m, "merge commit 裡")
+
+    def test_merge_commit_missing_head_change_is_blocked(self):
+        """gh 回的 merge commit 不含 HEAD 的改動、merge 起來也沒衝突（只信 read-back 會放行）：照擋。"""
+        (self.wt / "a.txt").write_text("a2\n")
+        git(self.wt, "commit", "-qam", "edit a")
+        self.head = git(self.wt, "rev-parse", "HEAD")
+        (self.repo / "other.txt").write_text("o\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "unrelated")
+        m = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "a.txt").write_text("a3\n")
+        (self.repo / "new.txt").write_text("new\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "later")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write(m)
+        problems = self.check(m)
+        self.assertTrue(any("交付內容" in p and "a.txt" in p and "merge commit 裡" in p for p in problems), problems)
+
+    def test_merge_commit_conflicting_with_head_is_blocked(self):
+        """merge commit 與 HEAD 對同一個檔有衝突：證明不了 HEAD 的改動都在裡面，照擋。"""
+        (self.repo / "new.txt").write_text("other\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "unrelated new.txt")
+        git(self.repo, "push", "-q", "origin", "main")
+        m = git(self.repo, "rev-parse", "HEAD")
+        self.write(m)
+        problems = self.check(m)
+        self.assertTrue(any("交付內容" in p and "merge commit 裡" in p for p in problems), problems)
+
+    def commit_wt(self, msg="wt"):
+        git(self.wt, "add", "-A")
+        git(self.wt, "commit", "-qm", msg)
+        self.head = git(self.wt, "rev-parse", "HEAD")
+
+    def commit_repo(self, msg, push=False):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", msg)
+        if push:
+            git(self.repo, "push", "-q", "origin", "main")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def restart_from(self, files):
+        """base 先放上 files，worktree 重設到它：之後的交付只有測試自己改的檔。"""
+        for name, body in files.items():
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_bytes(body) if isinstance(body, bytes) else (self.repo / name).write_text(body)
+        self.base = self.commit_repo("setup", push=True)
+        git(self.wt, "reset", "-q", "--hard", self.base)
+
+    def assert_blocked(self, m, needle="交付內容", **pr_over):
+        self.write(m)
+        for auth in (False, True):
+            problems = self.check(m, authorized=auth, **pr_over)
+            self.assertTrue(any(needle in p for p in problems), (auth, problems))
+
+    def test_changelog_adjacent_line_after_merge_passes(self):
+        """先 merge 的 PR 在清單頂端加一行，之後的 PR 緊貼著再加一行：直接 merge 進 origin 會衝突，這裡照放行。"""
+        self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
+        (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
+        self.commit_wt()
+        m = self.merge_commit()
+        (self.repo / "C.md").write_text("# C\n\n- Y\n- X\n- a\n- b\n")
+        self.commit_repo("later", push=True)
+        self.write(m)
+        self.assertEqual(self.check(m), [])
+        self.assertEqual(self.check(m, authorized=True), [])
+
+    def test_mode_change_missing_from_merge_commit_is_blocked(self):
+        """HEAD 把檔設成可執行，merge commit 內容相同但沒帶 mode，之後 base 又改：只比 oid 會放行，要連 mode 一起比。"""
+        self.restart_from({})
+        os.chmod(self.wt / "a.txt", 0o755)
+        self.commit_wt()
+        m = self.commit_repo("merge without mode")
+        (self.repo / "a.txt").write_text("a\nlater\n")
+        self.commit_repo("later", push=True)
+        self.assert_blocked(m, "merge commit 裡")
+
+    def test_mode_change_delivered_passes(self):
+        """HEAD 只把檔設成可執行，merge commit 帶了 mode，之後 base 又改內容：照放行（mode 也算這個 branch 的改動）。"""
+        self.restart_from({})
+        os.chmod(self.wt / "a.txt", 0o755)
+        self.commit_wt()
+        m = self.merge_commit()
+        (self.repo / "a.txt").write_text("a\nlater\n")
+        self.commit_repo("later", push=True)
+        self.write(m)
+        self.assertEqual(self.check(m), [])
+
+    def test_ls_tree_unreadable_is_blocked(self):
+        """ls-tree 失敗或輸出讀不懂：整批擋。只壞在 base（交付清單的起點）那次最危險：當成空的就看不出 base 把檔改回去了。"""
+        self.restart_from({})
+        (self.wt / "a.txt").write_text("a2\n")
+        self.commit_wt()
+        m = self.merge_commit()
+        (self.repo / "a.txt").write_text("a\n")
+        self.commit_repo("revert a", push=True)
+        self.assert_blocked(m, "撤回")
+        real = wcc.git_paths
+        for label, fake in (("rc", (128, "")), ("garbage", (0, "garbage\0"))):
+            with self.subTest(label), mock.patch.object(
+                    wcc, "git_paths", side_effect=lambda path, *a, fake=fake: fake if a[:1] == ("ls-tree",) and self.base in a
+                    else real(path, *a)):
+                self.assert_blocked(m, "merge commit 裡")
+
+    def test_merge_conflict_without_markers_is_blocked(self):
+        """merge commit 不含 HEAD 的改動：binary、`-merge` 屬性、modify/delete（對抗性探測 P3／P4／P6）。"""
+        cases = {
+            "binary": ({"b.bin": b"\x00v1\x00\n"}, lambda: (self.wt / "b.bin").write_bytes(b"\x00WT\x00\n"),
+                       lambda: (self.repo / "b.bin").write_bytes(b"\x00OTHER\x00\n")),
+            "-merge": ({".gitattributes": "*.lock -merge\n", "x.lock": "v1\n"}, lambda: (self.wt / "x.lock").write_text("WT\n"),
+                       lambda: (self.repo / "x.lock").write_text("other\n")),
+            "delete/modify": ({}, lambda: git(self.wt, "rm", "-q", "a.txt"),
+                              lambda: (self.repo / "a.txt").write_text("a\nkept and modified\n")),
+        }
+        for name, (files, wt_edit, merge_edit) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.restart_from(files)
+                wt_edit()
+                self.commit_wt()
+                merge_edit()
+                m = self.commit_repo("gh says this is the merge")
+                (self.repo / "z.txt").write_text("z\n")
+                self.commit_repo("later", push=True)
+                self.assert_blocked(m, "merge commit 裡")
+
+    def test_rename_in_merge_commit_is_blocked(self):
+        """merge commit 把 HEAD 改過的檔（或它的目錄）更名、內容不含 HEAD 的改動（對抗性探測 P2／P2b）。"""
+        body = "".join(f"line {i}\n" for i in range(30))
+        for src, dst, mv in (("big.txt", "moved.txt", ("big.txt", "moved.txt")), ("d/k.txt", "e/k.txt", ("d", "e"))):
+            with self.subTest(src):
+                self.setUp()
+                self.restart_from({src: body, "d/k2.txt": body + "2\n"})
+                (self.wt / src).write_text(body + "WT WORK\n")
+                self.commit_wt()
+                git(self.repo, "mv", *mv)
+                m = self.commit_repo("gh says merge; renamed, no WT WORK", push=True)
+                self.assertNotIn("WT WORK", git(self.repo, "show", f"origin/main:{dst}"))
+                self.assert_blocked(m, "merge commit 裡")
+
+    def test_pr_file_not_changed_by_head_is_blocked(self):
+        """gh 的 files 列了 HEAD 沒改過的檔，base 之後又改了它：不是這個 branch 的交付，判不出是誰的改動，照擋。"""
+        m = self.merge_commit()
+        (self.repo / "old.txt").write_text("changed\n")
+        self.commit_repo("later", push=True)
+        self.write(m)
+        files = [{"path": "new.txt"}, {"path": "old.txt"}]
+        for auth in (False, True):
+            problems = self.check(m, authorized=auth, files=files, changedFiles=2)
+            self.assertTrue(any("交付內容" in p and "old.txt" in p and "不是這個 branch 改的檔" in p for p in problems), (auth, problems))
+
+    def test_change_before_merge_is_blocked(self):
+        """merge 前 base 已在同一個檔別處加行（merge commit 與 squash 兩種）：merge commit 裡的版本不是 HEAD 的版本，照擋
+        （2026-12-11 使用者決定不模擬 merge）。"""
+        for squash in (True, False):
+            with self.subTest(squash=squash):
+                self.setUp()
+                self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
+                (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
+                self.commit_wt()
+                (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+                b1 = self.commit_repo("concurrent")
+                if squash:
+                    (self.repo / "C.md").write_text("# C\n\n- X\n- a\n- b\n- tail\n")
+                    m = self.commit_repo("squash", push=True)
+                else:
+                    m = self.merge_commit()
+                self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
+
+    def test_base_deletes_modified_file_is_blocked(self):
+        """branch 改過的檔在 merge 後被 base 刪掉：交付已不在 base，當成撤回照擋（code-review 第 2 輪）。"""
+        (self.wt / "a.txt").write_text("a2\n")
+        self.commit_wt()
+        m = self.merge_commit()
+        git(self.repo, "rm", "-q", "a.txt")
+        self.commit_repo("drop a", push=True)
+        self.assert_blocked(m, "撤回")
+
+    def test_git_config_cannot_hide_undelivered_change(self):
+        """merge commit 不含 HEAD 的改動、之後 base 又改同一個檔：repo 設了會改寫 merge 或 diff 結果的設定也照擋（對抗性探測
+        第 2～5 輪：ours driver、merge.default、merge.renormalize 加 clean filter、textconv、external diff）。HEAD 的 blob
+        繞過 filter 寫入，屬性在 commit 之後才加，模擬 commit 當時還沒有這些設定。"""
+        info = lambda line: (self.repo / ".git" / "info" / "attributes").write_text(line)
+        cfg = lambda *kv: git(self.repo, "config", *kv)
+        cases = {
+            "ours driver": lambda: (cfg("merge.ours.driver", "true"), info("*.txt merge=ours\n")),
+            "merge.default": lambda: (cfg("merge.keep.driver", "true"), cfg("merge.default", "keep")),
+            "renormalize filter": lambda: (cfg("merge.renormalize", "true"), cfg("filter.strip.clean", "sed /^WORK/d"),
+                                           cfg("filter.strip.smudge", "cat"), info("*.txt filter=strip\n")),
+            "textconv": lambda: (cfg("diff.x.textconv", "sed /^WORK/d"), info("*.txt diff=x\n")),
+            "external diff": lambda: (cfg("diff.external", "true"), cfg("diff.trustExitCode", "true")),
+        }
+        for label, setup in cases.items():
+            with self.subTest(label):
+                self.setUp()
+                self.restart_from({"t.txt": "a\nb\nc\n"})
+                oid = subprocess.run(["git", "-C", str(self.wt), "hash-object", "-w", "--no-filters", "--stdin"],
+                                     input=b"a\nb\nWORK undelivered\nc\n", capture_output=True, check=True).stdout.decode().strip()
+                git(self.wt, "update-index", "--cacheinfo", f"100644,{oid},t.txt")
+                git(self.wt, "commit", "-qm", "work")
+                git(self.wt, "checkout", "-q", "--", "t.txt")
+                self.head = git(self.wt, "rev-parse", "HEAD")
+                (self.repo / "t.txt").write_text("A\nb\nc\n")
+                m = self.commit_repo("merge without head's change")
+                (self.repo / "t.txt").write_text("A\nb\nc\nlater\n")
+                self.commit_repo("later", push=True)
+                t = os.path.getmtime(self.wt / "t.txt") - 100
+                os.utime(self.wt / "t.txt", (t, t))
+                subprocess.run(["git", "-C", str(self.wt), "update-index", "-q", "--refresh"], capture_output=True)
+                setup()
+                self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+                self.assert_blocked(m, "merge commit 裡")
+
+    def test_previous_pr_of_same_branch_reverted_is_blocked(self):
+        """同 branch 的舊 PR（squash 後 branch 重設到 merge commit）改過的檔被 base revert，新 PR 也改過同一個檔：舊 PR 的改動
+        不在新 PR 的 merge commit 裡，證明不了它還在（對抗性探測 P10）。"""
+        git(self.wt, "rm", "-q", "new.txt")
+        (self.wt / "a.txt").write_text("pr1 line\na\n")
+        self.commit_wt()
+        h1 = self.head
+        (self.repo / "a.txt").write_text("pr1 line\na\n")
+        s1 = self.commit_repo("S1", push=True)
+        git(self.wt, "reset", "-q", "--hard", s1)
+        (self.wt / "a.txt").write_text("pr1 line\na\npr2 line\n")
+        self.commit_wt()
+        (self.repo / "a.txt").write_text("pr1 line\na\npr2 line\n")
+        s2 = self.commit_repo("S2")
+        git(self.repo, "revert", "--no-edit", s1)
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertEqual(git(self.repo, "show", "origin/main:a.txt"), "a\npr2 line")
+        pr = lambda n, h, b, m: {"number": n, "state": "MERGED", "headRefOid": h, "baseRefName": "main", "baseRefOid": b,
+                                 "mergeCommit": {"oid": m}, "url": "u", "files": [{"path": "a.txt"}], "changedFiles": 1}
+        self.write(s2)
+        with mock.patch.object(wcc, "query_prs", return_value=[pr(1, h1, self.base, s1), pr(2, self.head, s1, s2)]):
+            for auth in (False, True):
+                problems = wcc.evaluate(str(self.repo), str(self.wt), authorized=auth)[0]
+                self.assertTrue(any("交付內容" in p and "a.txt" in p for p in problems), (auth, problems))
 
     def test_base_advanced_elsewhere_passes(self):
         m = self.rebase_merge()
@@ -1815,11 +2086,17 @@ class Authorized(Base):
         with mock.patch.object(wcc, "query_prs", return_value=None):
             self.assertTrue(any("PR 查不到" in p for p in wcc.evaluate(str(self.repo), str(self.wt), authorized=True)[0]))
 
-    def test_base_advanced_over_same_file_still_blocks(self):
+    def test_base_advanced_over_same_file_passes(self):
         (self.repo / "new.txt").write_text("changed\n")
         git(self.repo, "commit", "-qam", "later")
         git(self.repo, "push", "-q", "origin", "main")
-        self.blocked("交付內容")
+        self.assertEqual(self.check(self.m, authorized=True), [])
+
+    def test_base_deletes_delivered_file_still_blocks(self):
+        git(self.repo, "rm", "-q", "new.txt")
+        git(self.repo, "commit", "-qm", "del")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.blocked("撤回")
 
     def test_rename_with_old_path_still_on_base_still_blocks(self):
         """交付清單的起點由 merge-base 算：gh 的 files 只列更名後的新路徑，舊路徑要靠這段 diff 補上。"""
@@ -2126,10 +2403,10 @@ class IdleShapes(unittest.TestCase):
             out += f"{row[0]} {row[5] if len(row) == 6 else (args.split() or [''])[0]}\n"
         return out
 
-    def run_it(self, rows, lsof_rows, ps_rows):
+    def run_it(self, rows, lsof_rows, ps_rows, files_out=""):
         with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
             return wcc.idle_problems(self.WT, rows, self.lsof(*lsof_rows), self.ps(*ps_rows), self.SELF,
-                                     self.comm(*ps_rows))
+                                     self.comm(*ps_rows), files_out)
 
     def test_nothing_running(self):
         self.assertEqual(self.run_it([], [], []), [])
@@ -2320,6 +2597,124 @@ class IdleShapes(unittest.TestCase):
             self.assertTrue(wcc.idle_problems(self.WT, [], self.lsof(), "5 1 5 0 zsh\n", self.SELF))
 
 
+class IdleDaemons(unittest.TestCase):
+    """issue #141：轉給 launchd（ppid 1）常駐的開發工具 daemon（DAEMON_ROOTS）與它的子孫放行，相鄰形狀照擋。"""
+    WT, SELF = IdleShapes.WT, IdleShapes.SELF
+    lsof, ps, comm, run_it = IdleShapes.lsof, IdleShapes.ps, IdleShapes.comm, IdleShapes.run_it
+
+    def files(self, *pids, extra=()):
+        """`lsof -p … -Fpftn`（這裡省略 type 行）：每個 pid 只有 cwd 在 worktree、執行檔在別處；extra 是 (pid, fd, 路徑)。"""
+        out = ""
+        for pid in pids:
+            out += f"p{pid}\nfcwd\nn{self.WT}\nftxt\nn/opt/bin/x\nf0\nn/dev/null\nf3\nnlocalhost:5037\n"
+            out += "".join(f"f{fd}\nn{path}\n" for p, fd, path in extra if p == pid)
+        return out
+
+    ARGS = {"adb": "adb -L tcp:5037 fork-server server --reply-fd 4", "limactl": "limactl hostagent --pidfile ha.pid colima"}
+
+    def daemon(self, chain, files=None):
+        """chain：[(pid, ppid, comm)] 或 [(pid, ppid, comm, args)]，全部 cwd 在 worktree；沒給 args 時 adb、limactl 用 ARGS 的
+        daemon 呼叫法，其他名稱用 comm。"""
+        chain = [c if len(c) == 4 else (*c, self.ARGS.get(os.path.basename(c[2]), c[2])) for c in chain]
+        lsof = [(pid, os.path.basename(comm), self.WT) for pid, _, comm, _ in chain]
+        ps = [(pid, ppid, pid, 0, args, comm) for pid, ppid, comm, args in chain]
+        return self.run_it([], lsof, ps, self.files(*(c[0] for c in chain)) if files is None else files)
+
+    def test_daemon_args_other_uses_blocked(self):
+        """adb、limactl 同名但不是 daemon 的呼叫法（nohup 的 instrument、limactl shell）：照擋。"""
+        self.assertEqual(self.daemon([(20, 1, "adb", "adb -a -L tcp:5037 fork-server server --reply-fd 4")]), [])
+        self.assertEqual(self.daemon([(20, 1, "limactl", "limactl usernet -p x")]), [])
+        for comm, args in (("adb", "adb shell am instrument -w x/y"), ("adb", "adb -s X shell fork-server server"),
+                           ("adb", "adb fork-server"), ("adb", "adb 900"), ("adb", "adb"),
+                           ("adb", "adb -d shell fork-server server"), ("adb", "adb -e shell fork-server server"),
+                           ("adb", "adb -P 5037 fork-server server"), ("adb", "adb -L tcp:5037 -s X fork-server server"),
+                           ("limactl", "limactl shell colima"), ("limactl", "limactl 900"), ("limactl", "limactl")):
+            problems = self.daemon([(20, 1, comm, args)])
+            self.assertTrue(any(f"20 {comm}" in p for p in problems), (args, problems))
+        problems = self.daemon([(20, 1, "limactl"), (21, 20, "adb", "adb shell am instrument")])
+        self.assertEqual(problems, ["worktree 內有還在跑的 process：21 adb"])
+
+    def test_daemon_relative_unix_socket_blocked(self):
+        """bind 相對路徑的 unix socket（名稱 `x.sock`）：相對於 bind 當下的 cwd，之後 chdir 就接不回來，一律擋（探測
+        probe/p2.py；根 bind 後 chdir('/')、子程序 cwd 留在 worktree 的形狀）。未綁定的 `->0x<hex>` 與 pipe 不算（真的 adb server
+        開著 `->0x…`）；`->` 開頭但不是整個 `->0x<hex>` 的檔名照擋（對抗性探測第 3 輪 F-B）。"""
+        sock = lambda pid, cwd: f"p{pid}\nfcwd\ntDIR\nn{cwd}\nf3\ntunix\nnx.sock\nf4\ntunix\nn->0x1\nf5\ntPIPE\nnpipe\n"
+        plain = lambda pid: f"p{pid}\nfcwd\ntDIR\nn{self.WT}\nf4\ntunix\nn->0x9fac7ca5a3367d76\nf5\ntPIPE\nnpipe\n"
+        self.assertTrue(self.daemon([(20, 1, "limactl")], files=sock(20, self.WT)))
+        self.assertEqual(self.daemon([(20, 1, "limactl")], files=plain(20)), [])
+        self.assertEqual(self.daemon([(20, 1, "limactl"), (21, 20, "ssh")], files=sock(20, "/") + plain(21)),
+                         ["worktree 內有還在跑的 process：20 limactl（ppid 1，已脫離 session 的背景程序：先查是誰起的，要停先問使用者）",
+                          "worktree 內有還在跑的 process：21 ssh"])
+        with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
+            self.assertEqual(wcc.open_files_under("p20\nf3\ntunix\nnx.sock\n", self.WT), ({20}, {20}))
+            for name in ("->x.sock", "->0x1/s.sock", "->0xZZ", "->0x", "->"):
+                self.assertEqual(wcc.open_files_under(f"p20\nf3\ntunix\nn{name}\n", self.WT), ({20}, {20}), name)
+
+    def test_daemon_roots_pass(self):
+        for name in sorted(wcc.DAEMON_ROOTS):
+            self.assertEqual(self.daemon([(20, 1, name)]), [], name)
+        self.assertEqual(self.daemon([(20, 1, "/Applications/Xcode.app/Contents/x/DTServiceHub")]), [])
+
+    def test_daemon_children_pass(self):
+        self.assertEqual(self.daemon([(20, 1, "limactl"), (21, 20, "ssh")]), [])
+        self.assertEqual(self.daemon([(20, 1, "qemu-system-aarch64"), (21, 20, "crashpad_handler"),
+                                      (22, 20, "netsimd")]), [])
+
+    def test_child_names_alone_blocked(self):
+        for name in sorted(wcc.DAEMON_CHILDREN):
+            problems = self.daemon([(20, 1, name)])
+            self.assertTrue(any(f"20 {name}（ppid 1" in p for p in problems), (name, problems))
+
+    def test_unknown_child_of_daemon_blocked(self):
+        problems = self.daemon([(20, 1, "limactl"), (21, 20, "sleep")])
+        self.assertEqual(problems, ["worktree 內有還在跑的 process：21 sleep"])
+
+    def test_detached_unknown_name_blocked(self):
+        for name in ("sleep", "node", "ADB", "adb2", "limactl.sh"):
+            problems = self.daemon([(20, 1, name, self.ARGS["adb"].replace("adb", name, 1))])
+            self.assertTrue(any("20 " in p and "ppid 1" in p for p in problems), (name, problems))
+
+    def test_daemon_not_detached_blocked(self):
+        """adb 掛在 shell 底下（還不是 launchd 的子程序）：照擋。"""
+        problems = self.daemon([(19, 1, "bash"), (20, 19, "adb")])
+        self.assertTrue(any("20 adb" in p for p in problems), problems)
+
+    def test_daemon_under_claude_session_blocked(self):
+        rows = [{"pid": 19, "state": "idle", "cwd": "/elsewhere"}]
+        lsof = [(20, "adb", self.WT)]
+        ps = [(19, 1, 19, 0, "claude", "2.1.341"), (20, 19, 20, 0, "adb", "adb")]
+        problems = self.run_it(rows, lsof, ps, self.files(19, 20))
+        self.assertTrue(any("20 adb" in p for p in problems), problems)
+
+    def test_daemon_open_file_in_worktree_blocked(self):
+        for fd in ("txt", "1w", "5r"):
+            files = self.files(20, extra=[(20, fd, self.WT + "/sub/log.txt")])
+            problems = self.daemon([(20, 1, "limactl")], files)
+            self.assertTrue(any("20 limactl" in p for p in problems), (fd, problems))
+
+    def test_daemon_child_open_file_blocked(self):
+        files = self.files(20, 21, extra=[(21, "4u", self.WT + "/x.sock")])
+        problems = self.daemon([(20, 1, "limactl"), (21, 20, "ssh")], files)
+        self.assertEqual(problems, ["worktree 內有還在跑的 process：21 ssh"])
+
+    def test_daemon_missing_from_files_out_blocked(self):
+        """lsof -p 讀不到（失敗或 process 已換掉）就判不出開了哪些檔：照擋。"""
+        self.assertTrue(self.daemon([(20, 1, "adb")], files=""))
+        self.assertTrue(self.daemon([(20, 1, "limactl"), (21, 20, "ssh")], files=self.files(21)))
+
+    def test_relative_names_in_files_out_are_not_paths(self):
+        """pipe、socket 的名稱不是路徑：交給 realpath 會接上檢查者的 cwd，檢查者站在 worktree 內時會誤判。"""
+        files = self.files(20, extra=[(20, "6u", "pipe"), (20, "7u", "->0x1234")])
+        with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p if p.startswith("/") else f"{self.WT}/{p}"):
+            self.assertEqual(wcc.open_files_under(files, self.WT), ({20}, set()))
+
+    def test_daemon_candidates_include_ancestors(self):
+        lsof = f"p{self.SELF}\nn/elsewhere\np21\nn{self.WT}\n"
+        ps = "20 1 20 0 limactl\n21 20 20 0 ssh\n30 1 30 0 other\n"
+        with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
+            self.assertEqual(wcc.daemon_candidates(self.WT, lsof, ps), {20, 21})
+
+
 class IdleTools(unittest.TestCase):
     def fake_run(self, overrides):
         real = wcc.run
@@ -2362,6 +2757,34 @@ class IdleTools(unittest.TestCase):
             finally:
                 p.kill()
                 p.wait()
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/sbin/lsof") and shutil.which("perl"),
+                         "需要 macOS 的 lsof 與 perl")
+    def test_real_tools_detached_daemon(self):
+        """真的 ppid 1 process：argv[0] 是 DAEMON_ROOTS 的名稱就放行，換成 sleep 照擋；同名但開著 bind 相對路徑的 unix socket
+        （lsof 只列 `x.sock`）照擋（issue #141）。"""
+        sock = ("import os, socket; s = socket.socket(socket.AF_UNIX); s.bind('x.sock'); os.set_inheritable(s.fileno(), True); "
+                "os.execv('/bin/sleep', ['DTServiceHub', '30'])")
+        for name, clean, cmd in (("DTServiceHub", True, None), ("sleep", False, None), ("DTServiceHub", False, sock)):
+            with tempfile.TemporaryDirectory() as d:
+                d = os.path.realpath(d)
+                start = f"perl -e 'exec {{\"/bin/sleep\"}} \"{name}\", 30'" if cmd is None else f"'{sys.executable}' -c \"{cmd}\""
+                out = subprocess.run(["bash", "-c", f"{start} >/dev/null 2>&1 & echo $!"],
+                                     cwd=d, capture_output=True, text=True, check=True).stdout
+                pid = int(out)
+                try:
+                    want = "DTServiceHub" if cmd else name
+                    for _ in range(100):  # 等 ppid 變 1、exec 換成假名（python 版還要等 bind）
+                        ps = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+                        if ps[:1] == ["1"] and os.path.basename(ps[-1]) == want:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        self.fail(f"{pid} 沒有變成 ppid 1 的 {want}：{ps}")
+                    problems = wcc.check_idle(d)
+                    self.assertEqual(problems == [], clean, (name, cmd, problems))
+                finally:
+                    os.kill(pid, signal.SIGKILL)
 
 
 if __name__ == "__main__":
