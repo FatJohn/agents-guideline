@@ -76,23 +76,45 @@ def anchor(repo: str, base: str, head: str, upstream: str) -> str | None:
     """The commit in head's history that holds the same PR content as base, or None when that can't be shown.
 
     A rebase rewrites every PR commit, so base itself may be gone from head: the PR commits up to base must then
-    pair one by one, in order, with head's first PR commits by patch-id. Checking only base's own commit would
-    miss an earlier commit whose content a conflict resolution changed."""
-    old = rev_list(repo, "--reverse", f"{upstream}..{base}")
+    pair one by one, in order, with head's first PR commits, each pair with the same patch-id and the new commit
+    being exactly the old one applied cleanly onto its new parent. Checking only base's own commit would miss an
+    earlier commit whose content a conflict resolution changed; patch-id alone ignores where a hunk landed."""
+    old = rev_list(repo, "--reverse", "--topo-order", f"{upstream}..{base}")
     if not old:
         r = git(repo, "merge-base", head, upstream)
+        if r.returncode == 1 and not r.stdout.strip():
+            return None
         if r.returncode != 0:
             raise StampError(f"git merge-base {head} {upstream} 失敗：{r.stderr.decode().strip()}")
         return r.stdout.decode().strip()
     if is_ancestor(repo, base, head):
         return base
-    new = rev_list(repo, "--reverse", f"{upstream}..{head}")[:len(old)]
-    if len(new) < len(old):
+    new = rev_list(repo, "--reverse", "--topo-order", f"{upstream}..{head}")[:len(old)]
+    if len(new) < len(old) or len(rev_list(repo, f"{upstream}..{new[-1]}")) != len(old):
         return None
     ids = patch_ids(repo, old + new)
-    if all(o in ids and ids.get(o) == ids.get(n) for o, n in zip(old, new)):
-        return new[-1]
-    return None
+    if not all(o in ids and ids.get(o) == ids.get(n) for o, n in zip(old, new)):
+        return None
+    if not all(clean_replay(repo, o, n) for o, n in zip(old, new)):
+        return None
+    return new[-1]
+
+
+def clean_replay(repo: str, old: str, new: str) -> bool:
+    """Whether new's tree is what merging old's change onto new's parent gives with no conflict."""
+    r = git(repo, "merge-tree", "--write-tree", f"--merge-base={old}^", f"{new}^", old)
+    if r.returncode == 1:
+        return False
+    if r.returncode != 0:
+        raise StampError(f"git merge-tree {old} {new} 失敗：{r.stderr.decode().strip()}")
+    return r.stdout.decode().split("\n", 1)[0].strip() == resolve_tree(repo, new)
+
+
+def resolve_tree(repo: str, commit: str) -> str:
+    r = git(repo, "rev-parse", f"{commit}^{{tree}}")
+    if r.returncode != 0:
+        raise StampError(f"git rev-parse {commit}^{{tree}} 失敗：{r.stderr.decode().strip()}")
+    return r.stdout.decode().strip()
 
 
 def start_point(repo: str, base: str, fp: str | None, head: str, upstream: str) -> str:
