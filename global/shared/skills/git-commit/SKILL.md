@@ -39,7 +39,7 @@ commit 前對整批改動逐條判，任一條成立就拆：
 3. **單獨取出會壞**：拆好後任一個 commit checkout 出來，測試不過或指向不存在的檔，就重切或調順序。測試和它驗的程式碼放同一個 commit；被引用的檔、腳本、標題先 commit，引用它的後 commit。
 4. **驗收後的修正**：fresh 驗收後的修正另開 commit，不 amend、不改寫已受驗的 commit。要 commit 時受驗內容還沒 commit 的，受驗內容先照 1–3 commit，修正排在後面另成 commit。
 
-**不拆**：拆開後其中一份單獨存在會壞掉（測試不過、連結斷掉）或沒有意義，放同一個 commit；與第 1、2 條衝突時以這條為準。反例：改 markdown 標題並同步改所有引用它的地方；分開的話，中間那個 commit 的引用全部斷掉。
+**不拆**：拆開後其中一份單獨存在會壞掉（測試不過、連結斷掉）或沒有意義（它的 subject 不提另一份就講不清楚，例如只新增一個還沒有任何地方呼叫的函式），放同一個 commit；與第 1、2 條衝突時以這條為準。反例：改 markdown 標題並同步改所有引用它的地方；分開的話，中間那個 commit 的引用全部斷掉。
 
 **正例**：PR #156 的 `07a7cc2` 把票佇列檔整批放一個 commit，照上面切成兩個：
 - `feat(worktree-session): add the ticket queue file spec with a format checker`：`references/queue.md`、`scripts/queue-diff.py` 與它的測試、`docs/repo-layout.md` 的腳本與測試清單兩列、`docs/rule-enforcement.md`。規格與腳本按第 1 條是兩件事，但 `queue.md` 叫人跑腳本、腳本註明格式以 `queue.md` 為準，先 commit 哪一個都會指向不存在的檔，照「不拆」放一起。
