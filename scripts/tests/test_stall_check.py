@@ -246,6 +246,24 @@ class ProcessListTests(unittest.TestCase):
         self.assertEqual([(p, c) for p, c, _ in procs], [(9048, "/Users/x")])
         self.assertEqual(procs[0][2].strftime("%Y-%m-%d %H:%M:%S"), "2026-10-14 21:00:00")
 
+    def test_non_utf8_ps_and_lsof_output_does_not_raise(self):
+        """issue #157：8-bit locale 下 ps 混印原始位元組與逸出（`\\xe4M-8M--`），不是合法 UTF-8。用 PATH 上的假 ps／lsof 餵位元組。"""
+        script = ("import sys\n"
+                  "a = ' '.join(sys.argv[1:])\n"
+                  "out = (b' 9048 claude\\n  500 python3\\n' if 'comm=' in a else\n"
+                  "       b' 9048 Wed Oct 14 21:00:00 2026 claude \\xe4M-8M--\\n  500 Wed Oct 14 19:00:00 2026 python3 \\xe6M^V\\n')\n"
+                  "if 'lsof' in sys.argv[0]: out = b'p9048\\nn/Users/\\xe4M-8x\\n'\n"
+                  "sys.stdout.buffer.write(out)\n")
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("ps", "lsof"):
+                f = Path(d) / name
+                f.write_text(f"#!{sys.executable}\n{script}")
+                f.chmod(0o755)
+            with mock.patch.dict(sc.os.environ, {"PATH": d}):
+                procs = sc.running_claude_processes()
+        self.assertEqual([p for p, _, _ in procs], [9048])
+        self.assertTrue(procs[0][1].startswith("/Users/"))
+
 
 if __name__ == "__main__":
     unittest.main()
