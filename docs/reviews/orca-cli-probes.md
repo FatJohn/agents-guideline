@@ -19,6 +19,12 @@ cli.md 第 8 行：
 - 登記後：同一條 create（`--name` 換新的、不帶 `--retry-launch`）exit 0，回 `"ok": true`。`result` 的頂層 key 是 `crossStoreLineage`、`launch`、`lineage`、`workspaceLineage`、`worktree`，沒有頂層 `createdWithAgent`、`agentTerminalHandle`、`startupTerminal`。`result.worktree.createdWithAgent` 與 `result.worktree.cliProvenance.startupAgent` 都是 `"claude"`，`result.worktree.branch` 為 `refs/heads/JohnShu/<name>`，`result.worktree.baseRef` 為 `main`，`result.worktree.parentWorktreeId` 是 `<repo id>::<夾具路徑>`。handle 在 `result.launch.outcome.handle`（`kind: "terminal"`），`result.launch.prompt` 為 `{"delivery":"submit","outcome":"handed-to-terminal"}`。`orca terminal read` 的 tail 有標頭「Opus 5.5 with medium effort」、brief 第一行與回覆 `⏺ OK`。
 - 收尾：`orca terminal close --worktree … --all`、`orca worktree rm --worktree … --force --delete-branch` 都回 `ok: true`，夾具目錄已刪。`orca repo` 沒有移除指令，`753019d5-5afa-4f09-a725-aa9bc22ea920` 這筆專案紀錄留在 Orca（`orca repo list` 仍列得出、目錄已不存在）。
 
+2026-12-11，Orca 1.4.305、Claude Code 2.1.345：
+
+- 盤點 session 當天手動起兩個 issue session（依其 brief 轉述）：兩次 `orca worktree create` 回傳的 `result.agentTerminalHandle` 都是 `null`，handle 在 `result.launch.outcome.handle`；`orca terminal read --json` 的 `result.terminal.tail` 是字串陣列（一行一個元素）。brief 很長時第一行已被擠出預設的 tail，當天靠「session 已在跑工具」與 statusline 的 `Session:` 欄判斷送達；改名後 `--screen` 沒找到 `Session renamed to:` 那一行，statusline 出現 `Session: <名稱>`。
+- issue session 讀自己的 terminal（`$ORCA_TERMINAL_HANDLE`）：不帶 `--screen` 的 `orca terminal read --json --limit 15` 回 `source: "screen"`、`limited: true`；畫面上的 brief 已渲染成 markdown，`# Brief：…`、`## 共用觸點…` 的 `#` 不見。
+- `scripts/launch-issue-session.py` 第一次實跑（本 repo、`--issue probe-160`、只要求回 OK 的短 brief）：約 27 秒印 `launched: … session=sub-ag-probe-160 brief=delivered rename=confirmed`、exit 0。`--screen` 讀回看到標頭「Opus 5.5 with medium effort」、`❯ Brief：probe-160 …`（`#` 已渲染掉）、`⏺ OK`、`❯ /rename sub-ag-probe-160` 與 `⎿  Session renamed to: sub-ag-probe-160`，prompt box 上框右側與 statusline 的 `Session:` 都是新名稱，`~/.claude/sessions/*.json` 裡 `cwd` 是該 worktree 的那筆 `name` 為 `sub-ag-probe-160`。
+
 ## session 名稱
 
 cli.md 第 13 行：
