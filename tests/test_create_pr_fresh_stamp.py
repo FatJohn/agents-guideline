@@ -1,0 +1,204 @@
+"""Assertions for global/shared/skills/create-pr/scripts/fresh_stamp.py.
+
+The four starting-point cases run against throwaway git repos; the corpus case replays real stamp lines from
+this repo's PRs (tests/fixtures/fresh-stamp/corpus.txt) through the formatter and the create-pr query.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = REPO_ROOT / "global" / "shared" / "skills" / "create-pr" / "scripts" / "fresh_stamp.py"
+CORPUS = REPO_ROOT / "tests" / "fixtures" / "fresh-stamp" / "corpus.txt"
+
+_spec = importlib.util.spec_from_file_location("fresh_stamp", SCRIPT)
+fs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fs)
+
+# create-pr 2.6「查詢」: the line filter, then the "only unverified" filter.
+QUERY_LINE = re.compile(r"^Fresh-verification: ")
+QUERY_UNVERIFIED = re.compile(r"無 fresh 驗收|未驗收")
+ENTRY = re.compile(r"^(?P<role>\S+) (?P<verdict>\S+) @(?P<state>[0-9a-f]+(?:\+[0-9a-f]{12})?) "
+                   r"\+(?P<n>\d+) (?P<close>無後續|機械結案|delta|未驗收)$")
+
+
+def parse(line: str):
+    """Field-level reading of a stamp line, by the grammar in create-pr 2.6."""
+    assert QUERY_LINE.match(line), line
+    body = line[len("Fresh-verification: "):]
+    if body.startswith("無 fresh 驗收 — "):
+        return ("none", body[len("無 fresh 驗收 — "):])
+    entries = []
+    for part in body.split("; "):
+        m = ENTRY.match(part)
+        assert m, part
+        entries.append((m["role"], m["verdict"], m["state"], int(m["n"]), m["close"]))
+    return ("entries", entries)
+
+
+def query(line: str):
+    return (bool(QUERY_LINE.match(line)), bool(QUERY_UNVERIFIED.search(line)))
+
+
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test", "GIT_COMMITTER_NAME": "t",
+       "GIT_COMMITTER_EMAIL": "t@example.test", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+class GitRepoCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = self.tmp.name
+        self.git("init", "-q", "-b", "main")
+        self.a = self.commit("a.txt", "one\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args, input_bytes=None) -> str:
+        r = subprocess.run(["git", "-C", self.repo, *args], env=ENV, capture_output=True, input=input_bytes, check=True)
+        return r.stdout.decode().strip()
+
+    def write(self, name, text):
+        Path(self.repo, name).write_text(text)
+
+    def commit(self, name, text) -> str:
+        self.write(name, text)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+        return self.git("rev-parse", "HEAD")
+
+    def worktree_fingerprint(self) -> str:
+        """The verifier's 受驗狀態 fingerprint for the current uncommitted tracked changes."""
+        diff = subprocess.run(["git", "-C", self.repo, "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"],
+                              env=ENV, capture_output=True, check=True).stdout
+        return self.git("hash-object", "--stdin", input_bytes=diff)[:12]
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), "-C", self.repo, *args], env=ENV, capture_output=True,
+                              text=True)
+
+    def stamp(self, *args) -> str:
+        r = self.run_cli(*args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("\n"), 1)
+        return r.stdout.rstrip("\n")
+
+
+class StartingPoints(GitRepoCase):
+    def test_clean_sha_counts_every_later_commit(self):
+        self.commit("b.txt", "b\n")
+        self.commit("c.txt", "c\n")
+        out = self.stamp("-e", "verifier", "OPEN", self.a, "機械結案")
+        self.assertEqual(out, f"Fresh-verification: verifier OPEN @{self.a[:12]} +2 機械結案")
+
+    def test_fingerprint_found_skips_the_commit_that_holds_the_verified_change(self):
+        self.write("a.txt", "one\ntwo\n")
+        fp = self.worktree_fingerprint()
+        self.git("commit", "-q", "-am", "verified change")
+        self.commit("c.txt", "c\n")
+        out = self.stamp("-e", "verifier", "CONVERGED", f"{self.a}+{fp}", "機械結案")
+        self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{self.a[:12]}+{fp} +1 機械結案")
+
+    def test_fingerprint_not_found_falls_back_to_the_sha(self):
+        # PR #156: the verified state left new files untracked, so no commit's diff hashes to the fingerprint.
+        self.write("a.txt", "one\ntwo\n")
+        fp = self.worktree_fingerprint()
+        self.write("new.txt", "untracked at verification time\n")
+        self.git("add", "new.txt")
+        self.git("commit", "-q", "-am", "verified change plus new file")
+        self.commit("c.txt", "c\n")
+        out = self.stamp("-e", "verifier", "CONVERGED", f"{self.a}+{fp}")
+        self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{self.a[:12]}+{fp} +2 未驗收")
+
+    def test_no_later_commit_is_always_no_followup(self):
+        head = self.commit("b.txt", "b\n")
+        for close in ([], ["delta"], ["機械結案"], ["未驗收"]):
+            with self.subTest(close=close):
+                out = self.stamp("-e", "verifier", "CONVERGED", head, *close)
+                self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{head[:12]} +0 無後續")
+
+
+class Closing(GitRepoCase):
+    def test_later_commits_without_close_print_unverified(self):
+        self.commit("b.txt", "b\n")
+        self.assertEqual(self.stamp("-e", "code-review", "findings=3", self.a),
+                         f"Fresh-verification: code-review findings=3 @{self.a[:12]} +1 未驗收")
+
+    def test_two_entries_open_then_delta_converged(self):
+        b = self.commit("a.txt", "fix\n")
+        out = self.stamp("-e", "verifier", "OPEN", self.a, "delta", "-e", "verifier", "CONVERGED", b)
+        self.assertEqual(out, f"Fresh-verification: verifier OPEN @{self.a[:12]} +1 delta; "
+                              f"verifier CONVERGED @{b[:12]} +0 無後續")
+
+    def test_none_form(self):
+        self.assertEqual(self.stamp("--none", "只改 README 錯字"), "Fresh-verification: 無 fresh 驗收 — 只改 README 錯字")
+
+    def test_codex_roles(self):
+        self.assertIn("sol_verifier PROSE-ONLY", self.stamp("-e", "sol_verifier", "PROSE-ONLY", self.a))
+        self.assertIn("reviewer findings=0", self.stamp("-e", "reviewer", "findings=0", self.a))
+
+
+class Rejections(GitRepoCase):
+    def assert_rejected(self, *args, says: str):
+        r = self.run_cli(*args)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+        self.assertIn(says, r.stderr)
+
+    def test_bad_verdict(self):
+        self.assert_rejected("-e", "verifier", "PASS", self.a, says="判定")
+        self.assert_rejected("-e", "code-review", "OPEN", self.a, says="findings=")
+
+    def test_unknown_role(self):
+        self.assert_rejected("-e", "reviewer-bot", "OPEN", self.a, says="角色")
+
+    def test_sha_not_in_repo(self):
+        self.assert_rejected("-e", "verifier", "OPEN", "0123456789ab", says="不是這個 repo 裡的 commit")
+
+    def test_bad_close(self):
+        self.commit("b.txt", "b\n")
+        self.assert_rejected("-e", "verifier", "OPEN", self.a, "done", says="結案方式")
+
+    def test_bad_state_shape(self):
+        self.assert_rejected("-e", "verifier", "OPEN", f"{self.a}+xyz", says="受驗狀態")
+
+    def test_sha_not_in_head_history(self):
+        self.git("checkout", "-q", "-b", "side")
+        side = self.commit("s.txt", "s\n")
+        self.git("checkout", "-q", "main")
+        self.commit("b.txt", "b\n")
+        self.assert_rejected("-e", "verifier", "OPEN", side, says="不在 HEAD 的歷史裡")
+
+    def test_one_bad_entry_prints_nothing(self):
+        self.assert_rejected("-e", "verifier", "OPEN", self.a, "-e", "verifier", "NOPE", self.a, says="判定")
+
+    def test_blank_reason(self):
+        self.assert_rejected("--none", "  ", says="原因")
+
+
+class Corpus(unittest.TestCase):
+    def test_replayed_corpus_lines_read_the_same(self):
+        lines = [l.split(" ", 1)[1] for l in CORPUS.read_text().splitlines() if l.strip()]
+        self.assertGreaterEqual(len(lines), 10)
+        for original in lines:
+            with self.subTest(line=original):
+                kind, entries = parse(original)
+                self.assertEqual(kind, "entries")
+                rebuilt = "Fresh-verification: " + "; ".join(
+                    fs.format_entry(role, verdict, state, n, None if close == "未驗收" else close)
+                    for role, verdict, state, n, close in entries)
+                self.assertEqual(parse(rebuilt), parse(original))
+                self.assertEqual(query(rebuilt), query(original))
+                self.assertEqual(rebuilt, original)
+
+
+if __name__ == "__main__":
+    unittest.main()
