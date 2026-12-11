@@ -258,6 +258,70 @@ class RebasedVerifiedState(GitRepoCase):
         self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
                          f"Fresh-verification: verifier CONVERGED @{verified[:12]} +2 未驗收")
 
+    def test_change_moved_to_an_identical_block_counts(self):
+        # patch-id ignores line numbers: the rewritten commit puts the same hunk into the second identical block.
+        block = "c1\nc2\nc3\nX\nc4\nc5\nc6\n"
+        self.commit("r.txt", "HEAD1\n" + block + "mid\n" + block)
+        self.git("branch", "-f", "base")
+        verified = self.commit("r.txt", "HEAD1\n" + block.replace("X", "Y") + "mid\n" + block)
+        self.advance_base("r.txt", "HEAD2\n" + block + "mid\n" + block)
+        self.git("reset", "-q", "--hard", "base")
+        self.commit("r.txt", "HEAD2\n" + block + "mid\n" + block.replace("X", "Y"))
+        ids = self.git("diff-tree", "--stdin", "-p", input_bytes=f"{verified}\nHEAD\n".encode())
+        self.assertEqual(len({l.split()[0] for l in self.git("patch-id", "--verbatim", input_bytes=ids.encode()
+                                                             + b"\n").splitlines()}), 1)
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +1 未驗收")
+
+    def test_commit_hidden_behind_a_merge_with_skewed_dates_counts(self):
+        # Date order would list X after the commits paired with p1 and verified, leaving X uncompared.
+        self.commit("p1.txt", "p1\n")
+        verified = self.commit("pv.txt", "v\n")
+        self.advance_base("b1.txt", "b1\n")
+        self.git("reset", "-q", "--hard", "base")
+        past = {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00", "GIT_AUTHOR_DATE": "2020-01-01T00:00:00"}
+        future = {"GIT_COMMITTER_DATE": "2030-01-01T00:00:00", "GIT_AUTHOR_DATE": "2030-01-01T00:00:00"}
+        self.commit_at("p1.txt", "p1\n", past)
+        x = self.commit_at("px.txt", "EXTRA\n", future)
+        self.commit_at("pv.txt", "v\n", past)
+        self.git("checkout", "-q", "-b", "side", x)
+        self.commit_at("ps.txt", "s\n", future)
+        self.git("checkout", "-q", "main")
+        subprocess.run(["git", "-C", self.repo, "merge", "-q", "--no-ff", "-m", "M", "side"], env={**ENV, **past},
+                       check=True, capture_output=True)
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +5 未驗收")
+
+    def test_paired_commits_on_parallel_branches_count_like_before(self):
+        # Both pairs match, but the rewritten verified commit no longer has the rewritten p1 under it.
+        self.commit("p1.txt", "p1\n")
+        verified = self.commit("pv.txt", "v\n")
+        self.advance_base("b1.txt", "b1\n")
+        self.git("reset", "-q", "--hard", "base")
+        self.commit("p1.txt", "p1\n")
+        self.git("checkout", "-q", "-b", "side", "base")
+        self.commit("pv.txt", "v\n")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "M", "side")
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +3 未驗收")
+
+    def commit_at(self, name, text, dates) -> str:
+        self.write(name, text)
+        self.git("add", name)
+        subprocess.run(["git", "-C", self.repo, "commit", "-q", "-m", name], env={**ENV, **dates}, check=True,
+                       capture_output=True)
+        return self.git("rev-parse", "HEAD")
+
+    def test_head_unrelated_to_base_counts_like_before(self):
+        # The verified SHA is on the base and head shares no history with it: no branch point, no error.
+        self.git("checkout", "-q", "--orphan", "other")
+        self.git("rm", "-rqf", ".")
+        self.commit("q.txt", "q\n")
+        r = self.run_cli("--head", "other", "-e", "verifier", "CONVERGED", self.a)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, f"Fresh-verification: verifier CONVERGED @{self.a[:12]} +1 未驗收\n")
+
     def test_fingerprint_found_after_rebase_of_a_verified_pr_commit(self):
         p1 = self.commit("p1.txt", "p1\n")
         self.write("a.txt", "one\ntwo\n")
