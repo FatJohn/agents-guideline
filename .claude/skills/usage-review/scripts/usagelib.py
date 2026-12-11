@@ -181,6 +181,9 @@ def strip_system_reminders(text: str) -> str:
     return _SYSTEM_REMINDER.sub("", text or "")
 
 
+HARNESS_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted")  # `!` shell echo, Esc
+
+
 def classify_human(text: str, is_meta: bool = False) -> str:
     """Classify the text of a type:"user" record that is not a tool_result.
 

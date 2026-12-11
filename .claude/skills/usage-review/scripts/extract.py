@@ -278,9 +278,9 @@ class Extractor:
                 ai["last_text"] = text
         elif not d.get("isSidechain") and not (isinstance(model, str) and model.startswith("<")):
             si["prev_t"] = t
-            text = text_of(content)
+            text = text_of(content) if self.human_text else ""
             if text.strip():
-                si["prev_text"] = f"{si['prev_text']}\n{text}" if si["prev_text"] else text
+                si["prev_text"] = (f"{si['prev_text']}\n{text}" if si["prev_text"] else text)[-PREV_TEXT_CHARS:]
 
     def _upsert_req(self, key, d, t, usage, model, vis, sid, agent) -> None:
         cc = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
@@ -364,14 +364,15 @@ class Extractor:
             return
         kind = U.classify_human(raw, is_meta=bool(d.get("isMeta")))
         turn_text = si["prev_text"]
-        if kind == "human":  # the user answers everything said since they last spoke, notification turns included
+        # The user answers everything said since they last spoke; notification turns, `!` echoes and Esc do not count.
+        if kind == "human" and not clean.startswith(U.HARNESS_PREFIXES):
             si["prev_text"] = None
         if kind == "notification":
             self._notifications(raw, t, si)
         row = {"t": U.fmt_ts(t), "chars": len(clean), "kind": kind}
         if self.human_text and kind == "human":
             row.update(text=clean[:HUMAN_TEXT_CHARS], prev_t=U.fmt_ts(si["prev_t"]) if si["prev_t"] else None,
-                       prev_text=(turn_text or "")[-PREV_TEXT_CHARS:] or None)
+                       prev_text=turn_text or None)
         s["humans"].append(row)
 
     @staticmethod
