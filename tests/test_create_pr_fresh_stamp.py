@@ -60,6 +60,7 @@ class GitRepoCase(unittest.TestCase):
         self.repo = self.tmp.name
         self.git("init", "-q", "-b", "main")
         self.a = self.commit("a.txt", "one\n")
+        self.git("branch", "base")  # the PR's base branch; commits made on main after this are the PR's
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -83,9 +84,10 @@ class GitRepoCase(unittest.TestCase):
                               env=ENV, capture_output=True, check=True).stdout
         return self.git("hash-object", "--stdin", input_bytes=diff)[:12]
 
-    def run_cli(self, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), "-C", self.repo, *args], env=ENV, capture_output=True,
-                              text=True)
+    def run_cli(self, *args, base="base"):
+        extra = ["--base", base] if base and "--none" not in args else []
+        return subprocess.run([sys.executable, str(SCRIPT), "-C", self.repo, *extra, *args], env=ENV,
+                              capture_output=True, text=True)
 
     def stamp(self, *args) -> str:
         r = self.run_cli(*args)
@@ -143,15 +145,36 @@ class Closing(GitRepoCase):
     def test_none_form(self):
         self.assertEqual(self.stamp("--none", "只改 README 錯字"), "Fresh-verification: 無 fresh 驗收 — 只改 README 錯字")
 
-    def test_sha_outside_head_history_counts_by_the_formula(self):
-        # Verified on a branch that was later rebased: create-pr counts `git rev-list --count <SHA>..HEAD` as is.
-        self.git("checkout", "-q", "-b", "side")
-        side = self.commit("s.txt", "s\n")
+    def rebase_onto_newer_base(self) -> str:
+        """Verify an uncommitted change on main, commit it, advance base by two commits, rebase main onto it and add
+        one more commit. Returns the 受驗狀態 the verifier recorded."""
+        self.write("a.txt", "one\ntwo\n")
+        state = f"{self.a}+{self.worktree_fingerprint()}"
+        self.git("commit", "-q", "-am", "verified change")
+        self.git("checkout", "-q", "base")
+        self.commit("b1.txt", "b1\n")
+        self.commit("b2.txt", "b2\n")
         self.git("checkout", "-q", "main")
-        self.commit("b.txt", "b\n")
+        self.git("rebase", "-q", "base")
         self.commit("c.txt", "c\n")
-        self.assertEqual(self.stamp("-e", "verifier", "OPEN", side, "機械結案"),
-                         f"Fresh-verification: verifier OPEN @{side[:12]} +2 機械結案")
+        return state
+
+    def test_rebase_onto_newer_base_does_not_count_base_commits(self):
+        # PR #159: after the rebase the formula without the base counted #158's three commits too.
+        state = self.rebase_onto_newer_base()
+        self.assertEqual(self.stamp("-e", "verifier", "OPEN", state, "機械結案"),
+                         f"Fresh-verification: verifier OPEN @{state[:12]}{state[40:]} +2 機械結案")
+
+    def test_verified_sha_rewritten_by_rebase_still_counts(self):
+        self.commit("f.txt", "f\n")
+        verified = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "base")
+        self.commit("b1.txt", "b1\n")
+        self.git("checkout", "-q", "main")
+        self.git("rebase", "-q", "base")
+        self.commit("c.txt", "c\n")
+        self.assertEqual(self.stamp("-e", "verifier", "OPEN", verified, "delta"),
+                         f"Fresh-verification: verifier OPEN @{verified[:12]} +2 delta")
 
     def test_codex_roles(self):
         self.assertIn("sol_verifier PROSE-ONLY", self.stamp("-e", "sol_verifier", "PROSE-ONLY", self.a))
@@ -159,8 +182,8 @@ class Closing(GitRepoCase):
 
 
 class Rejections(GitRepoCase):
-    def assert_rejected(self, *args, says: str):
-        r = self.run_cli(*args)
+    def assert_rejected(self, *args, says: str, base="base"):
+        r = self.run_cli(*args, base=base)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(r.stdout, "")
         self.assertIn(says, r.stderr)
@@ -194,6 +217,10 @@ class Rejections(GitRepoCase):
 
     def test_one_bad_entry_prints_nothing(self):
         self.assert_rejected("-e", "verifier", "OPEN", self.a, "-e", "verifier", "NOPE", self.a, says="判定")
+
+    def test_base_required_and_must_exist(self):
+        self.assert_rejected("-e", "verifier", "OPEN", self.a, base=None, says="--base")
+        self.assert_rejected("-e", "verifier", "OPEN", self.a, base="origin/nope", says="不是這個 repo 裡的 commit")
 
     def test_blank_reason(self):
         self.assert_rejected("--none", "  ", says="原因")

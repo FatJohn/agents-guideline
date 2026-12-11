@@ -60,8 +60,9 @@ def start_point(repo: str, base: str, fp: str | None, head: str) -> str:
     return base
 
 
-def count_after(repo: str, start: str, head: str) -> int:
-    r = git(repo, "rev-list", "--count", f"{start}..{head}")
+def count_after(repo: str, start: str, head: str, upstream: str) -> int:
+    """Commits after start that are not on the PR's base branch, so a rebase onto a newer base adds nothing."""
+    r = git(repo, "rev-list", "--count", f"{start}..{head}", "--not", upstream)
     if r.returncode != 0:
         raise StampError(f"git rev-list --count {start}..{head} 失敗：{r.stderr.decode().strip()}")
     return int(r.stdout.decode().strip())
@@ -86,7 +87,7 @@ def format_entry(role: str, verdict: str, state: str, n: int, close: str | None)
     return f"{role} {verdict} @{state} +{n} {close}"
 
 
-def build_entry(repo: str, head: str, fields: list[str]) -> str:
+def build_entry(repo: str, head: str, upstream: str, fields: list[str]) -> str:
     if len(fields) not in (3, 4):
         raise StampError(f"--entry 要 3 或 4 個值（角色 判定 受驗狀態 [結案方式]），收到 {len(fields)} 個：{fields}")
     role, verdict, state = fields[:3]
@@ -100,7 +101,7 @@ def build_entry(repo: str, head: str, fields: list[str]) -> str:
     if not m:
         raise StampError(f"受驗狀態要是 SHA（7–40 碼小寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
     base = resolve_commit(repo, m["sha"])
-    n = count_after(repo, start_point(repo, base, m["fp"], head), head)
+    n = count_after(repo, start_point(repo, base, m["fp"], head), head, upstream)
     if n > 0 and close == "無後續":
         raise StampError(f"{state} 之後有 {n} 個 commit，結案方式不能給無後續")
     shown = base[:12] + (f"+{m['fp']}" if m["fp"] else "")
@@ -111,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="印出 PR 描述的 Fresh-verification 驗收戳記一行。")
     p.add_argument("-C", dest="repo", default=".", help="git repo 路徑，預設目前目錄")
     p.add_argument("--head", default="HEAD", help="PR 的 head，預設 HEAD")
+    p.add_argument("--base", help="PR 的 base branch，例如 origin/main；已在它上面的 commit 不計入 +<n>（給 -e 時必填）")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("-e", "--entry", action="append", nargs="+", metavar="FIELD",
                    help="一筆 fresh 驗收：角色 判定 受驗狀態 [結案方式]，依派出順序重複給")
@@ -124,8 +126,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise StampError("--none 的原因要在同一行，不能含換行")
             print(f"{PREFIX}無 fresh 驗收 — {a.none.strip()}")
             return 0
+        if a.base is None:
+            raise StampError("給 -e 時要加 --base <PR 的 base branch>，例如 --base origin/main")
         head = resolve_commit(a.repo, a.head)
-        entries = [build_entry(a.repo, head, f) for f in a.entry]
+        upstream = resolve_commit(a.repo, a.base)
+        entries = [build_entry(a.repo, head, upstream, f) for f in a.entry]
     except StampError as e:
         print(f"fresh_stamp: {e}", file=sys.stderr)
         return 2
