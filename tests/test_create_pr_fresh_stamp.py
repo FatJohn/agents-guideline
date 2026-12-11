@@ -163,7 +163,7 @@ class Closing(GitRepoCase):
         # PR #159: after the rebase the formula without the base counted #158's three commits too.
         state = self.rebase_onto_newer_base()
         self.assertEqual(self.stamp("-e", "verifier", "OPEN", state, "機械結案"),
-                         f"Fresh-verification: verifier OPEN @{state[:12]}{state[40:]} +2 機械結案")
+                         f"Fresh-verification: verifier OPEN @{state[:12]}{state[40:]} +1 機械結案")
 
     def test_verified_sha_rewritten_by_rebase_still_counts(self):
         self.commit("f.txt", "f\n")
@@ -174,11 +174,124 @@ class Closing(GitRepoCase):
         self.git("rebase", "-q", "base")
         self.commit("c.txt", "c\n")
         self.assertEqual(self.stamp("-e", "verifier", "OPEN", verified, "delta"),
-                         f"Fresh-verification: verifier OPEN @{verified[:12]} +2 delta")
+                         f"Fresh-verification: verifier OPEN @{verified[:12]} +1 delta")
 
     def test_codex_roles(self):
         self.assertIn("sol_verifier PROSE-ONLY", self.stamp("-e", "sol_verifier", "PROSE-ONLY", self.a))
         self.assertIn("reviewer findings=0", self.stamp("-e", "reviewer", "findings=0", self.a))
+
+
+class RebasedVerifiedState(GitRepoCase):
+    """The verified SHA was rewritten by a rebase onto a newer base (issue #166)."""
+
+    def advance_base(self, name, text):
+        self.git("checkout", "-q", "base")
+        self.commit(name, text)
+        self.git("checkout", "-q", "main")
+
+    def rebase(self, *resolutions):
+        """Rebase main onto base, answering each stop with the next (file, text) resolution."""
+        pending = list(resolutions)
+        r = subprocess.run(["git", "-C", self.repo, "rebase", "-q", "base"], env=ENV, capture_output=True)
+        while r.returncode:
+            name, text = pending.pop(0)
+            self.write(name, text)
+            self.git("add", name)
+            r = subprocess.run(["git", "-C", self.repo, "-c", "core.editor=true", "rebase", "--continue"], env=ENV,
+                               capture_output=True)
+        self.assertEqual(pending, [])
+
+    def pr_commits(self) -> list[str]:
+        return self.git("rev-list", "--reverse", "base..main").split()
+
+    def test_rebase_only_prints_no_followup(self):
+        self.commit("p1.txt", "p1\n")
+        verified = self.commit("p2.txt", "p2\n")
+        self.advance_base("b1.txt", "b1\n")
+        self.rebase()
+        self.assertNotIn(verified, self.pr_commits())
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +0 無後續")
+
+    def test_rebase_then_one_new_commit_prints_plus_one(self):
+        self.commit("p1.txt", "p1\n")
+        verified = self.commit("p2.txt", "p2\n")
+        self.advance_base("b1.txt", "b1\n")
+        self.rebase()
+        self.commit("CHANGELOG.md", "entry\n")
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +1 未驗收")
+
+    def test_conflict_resolution_that_changes_the_verified_commit_counts_it(self):
+        verified = self.commit("a.txt", "one\nmine\n")
+        self.advance_base("a.txt", "one\ntheirs\n")
+        self.rebase(("a.txt", "one\nmine and theirs\n"))
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +1 未驗收")
+
+    def test_earlier_commit_changed_by_conflict_counts_even_if_the_verified_commit_matches(self):
+        # The verified commit's own patch-id survives the rebase; the commit before it does not.
+        self.commit("a.txt", "one\nmine\n")
+        verified = self.commit("p2.txt", "p2\n")
+        self.advance_base("a.txt", "one\ntheirs\n")
+        self.rebase(("a.txt", "one\nmine and theirs\n"))
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +2 未驗收")
+
+    def test_resolution_that_differs_only_in_whitespace_counts(self):
+        # The resolution drops base's trailing space; without --verbatim patch-id would call the two commits equal.
+        self.commit("a.txt", "one\nx=1\nthree\n")
+        self.git("branch", "-f", "base")
+        verified = self.commit("a.txt", "one\nx=2\nthree\n")
+        self.advance_base("a.txt", "one\nx=1 \nthree\n")
+        self.rebase(("a.txt", "one\nx=2\nthree\n"))
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +1 未驗收")
+
+    def test_commit_without_a_patch_id_counts(self):
+        # An empty commit has no patch-id, so the pair can't be shown equal.
+        self.git("commit", "-q", "--allow-empty", "-m", "empty")
+        verified = self.commit("p2.txt", "p2\n")
+        self.advance_base("b1.txt", "b1\n")
+        self.rebase()
+        self.assertEqual(len(self.pr_commits()), 2)
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", verified),
+                         f"Fresh-verification: verifier CONVERGED @{verified[:12]} +2 未驗收")
+
+    def test_fingerprint_found_after_rebase_of_a_verified_pr_commit(self):
+        p1 = self.commit("p1.txt", "p1\n")
+        self.write("a.txt", "one\ntwo\n")
+        fp = self.worktree_fingerprint()
+        self.git("commit", "-q", "-am", "verified change")
+        self.advance_base("b1.txt", "b1\n")
+        self.rebase()
+        self.commit("CHANGELOG.md", "entry\n")
+        self.assertEqual(self.stamp("-e", "verifier", "OPEN", f"{p1}+{fp}", "機械結案"),
+                         f"Fresh-verification: verifier OPEN @{p1[:12]}+{fp} +1 機械結案")
+
+    def test_fingerprint_not_found_after_rebase_counts_every_pr_commit(self):
+        # Same as before #166: the verified state left new.txt untracked, so no commit matches the fingerprint and
+        # counting starts at the SHA before "+", which the rebase removed from the branch.
+        p1 = self.commit("p1.txt", "p1\n")
+        self.write("a.txt", "one\ntwo\n")
+        fp = self.worktree_fingerprint()
+        self.write("new.txt", "untracked at verification time\n")
+        self.git("add", "new.txt")
+        self.git("commit", "-q", "-am", "verified change plus new file")
+        self.advance_base("b1.txt", "b1\n")
+        self.rebase()
+        self.commit("CHANGELOG.md", "entry\n")
+        self.assertEqual(self.stamp("-e", "verifier", "OPEN", f"{p1}+{fp}"),
+                         f"Fresh-verification: verifier OPEN @{p1[:12]}+{fp} +3 未驗收")
+
+    def test_fingerprint_commit_changed_by_conflict_counts(self):
+        self.write("a.txt", "one\nmine\n")
+        fp = self.worktree_fingerprint()
+        self.git("commit", "-q", "-am", "verified change")
+        self.advance_base("a.txt", "one\ntheirs\n")
+        self.rebase(("a.txt", "one\nmine and theirs\n"))
+        self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", f"{self.a}+{fp}"),
+                         f"Fresh-verification: verifier CONVERGED @{self.a[:12]}+{fp} +1 未驗收")
 
 
 class Rejections(GitRepoCase):
