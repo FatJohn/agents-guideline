@@ -9,7 +9,7 @@
   - **輸出**：一行 `<狀態>: worktree=<路徑> branch=<branch> terminal=<handle> session=<sub 名稱> brief=<…> rename=<…>`，要補做或回報時後面接 ` || next: <下一步>`，沒起成時再接 ` || fallback: <指令>`。照結束碼處理：
     - `0`（`launched`）：完成。記下 worktree、terminal（之後 `orca terminal read`／`send --terminal` 用）與 session 名稱，接著掛監看（本節「盤點 session 只在交付時被叫醒」）。`brief=delivered` 是讀回看到啟動提示那一句；`brief=resent` 是連續兩次只見空提示、已補送一次並確認。
     - `5`（`brief-unknown`）：worktree 與 session 已建好，但判不出 brief 有沒有送到（畫面已有 agent 輸出卻找不到啟動提示那一句、讀了 6 次仍在啟動、補送後仍看不到，或回傳沒有 terminal handle）；腳本沒補送、沒改名。不重跑腳本、不補送，回報使用者到該分頁看一眼。
-    - `6`（`rename-unconfirmed`）：brief 已送到，改名沒確認：`rename=unconfirmed` 是送了 `/rename` 但讀回沒看到名稱，`rename=skipped-menu` 是畫面停在選單或權限確認、沒送。session 照跑，回報一行；漏了名稱不影響正確性，只是 resume 時不好找。
+    - `6`（`rename-unconfirmed`）：brief 已送到，改名沒確認：`rename=unconfirmed` 是送了 `/rename` 但讀回沒看到名稱，`rename=skipped-menu` 是畫面停在選單或權限確認、沒送：brief 是讀檔，停在讀檔的權限確認時 session 還沒讀到 brief，請使用者到該分頁處理。`unconfirmed` 時 session 照跑，回報一行；漏了名稱不影響正確性，只是 resume 時不好找。
     - `3`（`orca-missing`，找不到 `orca` 指令）、`4`（`orca-failed`，`stage=repo-show`／`repo-add`／`create` 是失敗在哪一步，`error=` 是 Orca 的 error code）：沒起成。把 `fallback:` 後面整段給使用者貼到自己的 terminal 分頁（見下方「Fallback」）；`stage=create` 先用 `orca worktree list --json` 確認沒有建出同名的 worktree，建出了就不貼 fallback、回報使用者。
     - `2`（`usage`）：參數或 brief 有誤，照 `error=` 改了再跑。
     - 其他結束碼（腳本本身出錯、沒印那一行）：用 `orca worktree list --json` 查有沒有建出該 worktree，有就照 `5` 處理，沒有就把錯誤回報使用者，不重跑。
