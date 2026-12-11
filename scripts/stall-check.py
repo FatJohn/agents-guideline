@@ -20,8 +20,9 @@ session 送 `/clear` 實測：json 的 sessionId 會換成新檔；若同目錄�
 該目錄 mtime 最新的未取走檔。`harness` 欄是 sessions json 的 status 與其更新時間，獨立於 jsonl 判定。
 下列 user 訊息不算「輪到模型」而算收尾：local command（`<command-name>`／`<local-command-stdout>`）、
 compact summary（isCompactSummary）、`[Request interrupted by user]`、subagent 交回報告的 tool_result
-（toolEndsTurn）、`/rename` 生效時補寫的 isMeta 改名通知（後面接著 system turn_duration，或前面緊接
-`/rename` 的 local_command 紀錄）；其他 isMeta 訊息照樣算輪到模型。跟 chrome 擴充溝通的 `claude --chrome-native-host` 不是 session，不列。
+（toolEndsTurn）、`/rename` 生效時補寫的 isMeta 改名通知（內容只有 `The user named this session "…"` 那段
+system-reminder，且後面接著 system turn_duration，或前面緊接 `/rename` 的 local_command 紀錄）；其他 isMeta
+訊息照樣算輪到模型。跟 chrome 擴充溝通的 `claude --chrome-native-host` 不是 session，不列。
 """
 import argparse
 import json
@@ -115,7 +116,7 @@ def scan(jsonl):
     subagent 交回報告的收尾，或 /rename 補寫的 isMeta 通知）、'assistant-tool'、'user'、None。"""
     last_ts = None
     last_kind = None
-    last_is_meta = False
+    last_is_rename_notice = False
     after_rename_cmd = False
     pending = {}
     with open(jsonl, encoding="utf-8", errors="replace") as f:
@@ -128,10 +129,12 @@ def scan(jsonl):
             if t == "system":
                 # 一輪中送的 /rename 等那輪結束才生效：isMeta 通知寫在 stop_hook_summary 與 turn_duration 之間，
                 # 排在後面的 turn_duration 表示那一輪已收尾（2026-12-12 實例，issue #171）
-                if rec.get("subtype") == "turn_duration" and last_kind == "user" and last_is_meta:
+                if rec.get("subtype") == "turn_duration" and last_kind == "user" and last_is_rename_notice:
                     last_kind = "assistant-end"
                 if rec.get("subtype") == "local_command":
-                    after_rename_cmd = after_rename_cmd or "<command-name>/rename</command-name>" in str(rec.get("content"))
+                    cmd = str(rec.get("content"))
+                    if "<command-name>" in cmd:  # 新的指令；沒有 command-name 的是前一個指令的 stdout，旗標照留
+                        after_rename_cmd = "<command-name>/rename</command-name>" in cmd
                 else:
                     after_rename_cmd = False
                 continue
@@ -151,14 +154,14 @@ def scan(jsonl):
                         pending[part.get("id")] = (part.get("name"), last_ts)
                     elif t == "user" and part.get("type") == "tool_result":
                         pending.pop(part.get("tool_use_id"), None)
-            is_meta = rec.get("isMeta") is True
+            is_notice = t == "user" and is_rename_notice(rec, content)
             if t == "user":
                 # 閒置時送的 /rename：local_command 紀錄之後直接接 isMeta 改名通知，不會開新的一輪
-                ends = user_record_ends_turn(rec, content) or (is_meta and after_rename_cmd)
+                ends = user_record_ends_turn(rec, content) or (is_notice and after_rename_cmd)
                 last_kind = "assistant-end" if ends else "user"
             else:
                 last_kind = "assistant-tool" if has_tool_use else "assistant-end"
-            last_is_meta = is_meta
+            last_is_rename_notice = is_notice
             after_rename_cmd = False
     outstanding = [(k, v[0], v[1]) for k, v in pending.items()]
     return last_ts, outstanding, last_kind
@@ -176,6 +179,14 @@ def user_record_ends_turn(rec, content):
         part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"
     ] if isinstance(content, list) else []
     return any(t.lstrip().startswith(END_MARKERS) for t in texts)
+
+
+RENAME_NOTICE = re.compile(r"\s*<system-reminder>\s*The user named this session \".*\"\. This may indicate the session's focus or intent\.\s*</system-reminder>\s*")
+
+
+def is_rename_notice(rec, content):
+    """/rename 生效時 harness 補寫的那一筆：isMeta 且內容只有改名的 system-reminder（Claude Code 2.1.345 實測的形狀）。"""
+    return rec.get("isMeta") is True and isinstance(content, str) and RENAME_NOTICE.fullmatch(content) is not None
 
 
 def harness_session(pid):

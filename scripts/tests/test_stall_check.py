@@ -106,6 +106,21 @@ class ScanTests(unittest.TestCase):
             # /rename 與通知之間隔了別的 system 紀錄：鏈斷了，維持輪到模型
             "rename cmd then other system": ([prompt(10), assistant(8), rename_cmd, system("informational", 5),
                                               prompt(5, notice_text, isMeta=True)], "user"),
+            # 改名通知之後直接來一筆會開新一輪的 isMeta：輪到模型
+            "idle rename then other meta": ([prompt(10), assistant(8), rename_cmd, rename_out, prompt(5, notice_text, isMeta=True),
+                                             prompt(4, "Another Claude session sent a message", isMeta=True)], "user"),
+            # 早先閒置時的 /rename 不涵蓋之後一輪中、還沒等到 turn_duration 的另一筆通知
+            "earlier idle rename, later notice mid-turn": ([assistant(10), rename_cmd, rename_out, prompt(5, notice_text, isMeta=True),
+                                                            prompt(4), prompt(3, notice_text, isMeta=True)], "user"),
+            # 收尾時才寫入的其他 isMeta（不是改名通知）夾在 stop_hook_summary 與 turn_duration 之間：維持輪到模型
+            "other meta before turn_duration": ([prompt(10), assistant(8), system("stop_hook_summary", 8),
+                                                 prompt(8, "Another Claude session sent a message", isMeta=True), system("turn_duration", 8)], "user"),
+            # 通知字樣後面多了別的內容：不是 harness 補寫的那一筆
+            "notice text plus more": ([prompt(10), assistant(8), system("stop_hook_summary", 8),
+                                       prompt(8, notice_text + "\nand do X", isMeta=True), system("turn_duration", 8)], "user"),
+            # /rename 之後換成別的 local command，再接 isMeta 通知：鏈被新指令換掉
+            "rename cmd then other command": ([prompt(10), assistant(8), rename_cmd, system("local_command", 5, content="<command-name>/model</command-name>"),
+                                               prompt(5, notice_text, isMeta=True)], "user"),
         }
         for name, (records, want) in cases.items():
             with self.subTest(name):
