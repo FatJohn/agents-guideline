@@ -77,8 +77,10 @@ def tail_lines(data):
 
 
 def contains(lines, text):
-    # 整段接起來再比：長路徑會被終端機折成兩行
-    return bool(norm(text)) and norm(text) in norm("".join(lines))
+    # 整段接起來再比：長路徑會被終端機折成兩行。只去空白、不用 norm()：使用者提示不會被渲染成 markdown，
+    # 去掉 _ 等字元會讓 4_2.md 與 42.md 判成同一句
+    ws = lambda s: re.sub(r"\s", "", s)
+    return bool(ws(text)) and ws(text) in ws("".join(lines))
 
 
 def is_empty_prompt(lines):
@@ -288,6 +290,9 @@ def main(argv=None):
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="not-sent",
                         next="判不出 brief 有沒有送到，請使用者到該分頁看一眼；不補送、不重跑本腳本")
         rename_state = rename(handle, name, wt)
+        if rename_state == "skipped-menu":
+            return emit("rename-unconfirmed", EXIT_RENAME_UNCONFIRMED, **common, brief=brief_state, rename=rename_state,
+                        next="畫面停在選單或權限確認，session 可能還沒讀到 brief；請使用者到該分頁處理，不重送 brief")
         if rename_state != "confirmed":
             return emit("rename-unconfirmed", EXIT_RENAME_UNCONFIRMED, **common, brief=brief_state, rename=rename_state,
                         next="session 已在跑；名稱只影響 resume 好不好找，不重送 brief，回報使用者一行即可")
