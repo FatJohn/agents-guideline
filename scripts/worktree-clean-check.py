@@ -278,10 +278,10 @@ def value_problems(fields, wt=None):
     return problems
 
 
-def run(cmd, cwd=None):
+def run(cmd, cwd=None, env=None):
     """回 (returncode, stdout)；找不到指令回 127，逾時回 124。"""
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd, errors="replace")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd, env=env, errors="replace")
     except FileNotFoundError:
         return 127, ""
     except subprocess.TimeoutExpired:
@@ -510,8 +510,10 @@ def head_in_default_base(repo, wt, head, prs, fetch, covered=False, ctx=None):
         paths.update(files)
     if not paths:
         return []
+    if undecodable(paths):
+        return [undecodable(paths)]
     rc, out = run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(wt), "diff", "--name-only",
-                   "--no-renames", target, head, "--", *sorted(paths)])
+                   "--no-renames", "--ignore-submodules=none", target, head, "--", *sorted(paths)])
     if rc != 0:
         return [f"無法比對 origin/{base_ref} 與 HEAD"]
     if out.strip():
@@ -582,12 +584,15 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
     base = out.strip()
     if rc != 0 or not HEX_RE.fullmatch(base) or base == head:
         return problems + ["算不出 HEAD 與各 MERGED PR baseRefOid 的 merge-base（或它就是 HEAD），算不出交付清單"]
-    rc, out = git(wt, "diff", "--name-only", "--no-renames", "-z", base, head)
+    rc, out = git(wt, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", base, head)
     if rc != 0:
         return problems + ["讀不到交付清單"]
     # 併入 PR 的 files 與 head 不在 HEAD 歷史上的 MERGED PR 的 files；git diff 補上更名前的舊路徑。
     paths = sorted(set(files) | other_files | {p for p in out.split("\0") if p})
-    rc, out = git_paths(wt, "diff", "--name-only", "--no-renames", "-z", target, head, "--", *paths)
+    if undecodable(paths):
+        return problems + [undecodable(paths)]
+    rc, out = git_paths(wt, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", target, head, "--",
+                        *paths)
     if rc != 0:
         problems.append(f"無法比對 origin/{base_ref} 與 HEAD")
         return problems
@@ -602,6 +607,12 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
         problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(reverted)[:200]}（base 已把這些檔改回這個 branch 之前的"
                         f"內容，像是被 revert：問使用者這次交付是不是刻意撤回）")
     return problems
+
+
+def undecodable(paths):
+    """run() 把解不開的位元組換成 U+FFFD，這種路徑傳回 git 對不到 tree 裡那一筆，比對會漏掉它（issue #150）：照擋。"""
+    bad = [p for p in paths if "\ufffd" in p]
+    return f"交付清單有 UTF-8 解不開的路徑，無法原樣傳回 git 比對：{', '.join(bad)[:200]}" if bad else ""
 
 
 def git_paths(path, *args):
@@ -934,6 +945,19 @@ def session_helper(pid, idle, sessions, parent, pgid, tpgid, comms):
 
 
 UNBOUND_SOCKET_RE = re.compile(r"->0x[0-9a-f]+")
+LSOF_ESCAPE_RE = re.compile(r"\\(\\|x[0-9a-fA-F]{2})")
+
+
+def lsof_name(val):
+    """lsof 的 n 欄解回原本的路徑：非 UTF-8 locale 下非 ASCII 位元組印成 `\\xNN`，反斜線本身印成 `\\\\`（issue #148，
+    macOS lsof 在 LC_ALL=C 實測）。解出的位元組以 UTF-8 解碼，解不開的保留成 surrogate，和 realpath 的路徑一樣比對。
+    ISO8859 這類 8-bit locale 會混著印原始位元組與逸出，run() 解碼後救不回來，所以 check_idle 的 lsof 固定跑在 LC_ALL=C。"""
+    if "\\" not in val:
+        return val
+    def byte(m):
+        n = 92 if m[1] == "\\" else int(m[1][1:], 16)
+        return chr(n if n < 0x80 else 0xDC00 + n)  # surrogateescape 只收 0x80 以上
+    return os.fsdecode(os.fsencode(LSOF_ESCAPE_RE.sub(byte, val)))
 
 
 def open_files_under(files_out, wt):
@@ -953,7 +977,7 @@ def open_files_under(files_out, wt):
             kind = val
         elif tag != "n" or fd == "cwd":
             continue
-        elif val.startswith("/"):
+        elif (val := lsof_name(val)).startswith("/"):
             if under(os.path.realpath(val), wt):
                 hits.add(pid)
         elif kind == "unix" and not UNBOUND_SOCKET_RE.fullmatch(val):
@@ -998,7 +1022,7 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out="
     problems, idle = [], set()
     sessions = {int(r["pid"]) for r in rows if str(r.get("pid", "")).isdigit()}  # 別處 session 的列缺 pid 不影響這裡
     for r in rows:
-        if under(os.path.realpath(r.get("cwd") or ""), wt):
+        if under(os.path.realpath(lsof_name(r.get("cwd") or "")), wt):  # stall-check 的 cwd 是 lsof 原樣輸出
             if r.get("state") == "idle":
                 idle.add(int(r["pid"]))
             else:
@@ -1012,7 +1036,7 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out="
             seen_self = seen_self or pid == self_pid
         elif tag == "c":
             comm = val
-        elif tag == "n" and under(os.path.realpath(val), wt):
+        elif tag == "n" and under(os.path.realpath(lsof_name(val)), wt):
             procs[pid] = comm
     if not seen_self:
         return problems + ["lsof 沒有列出自己，process 清單不可信"]
@@ -1058,7 +1082,7 @@ def daemon_candidates(wt, lsof_out, ps_out):
     for line in lsof_out.splitlines():
         if line[:1] == "p":
             pid = int(line[1:])
-        elif line[:1] == "n" and under(os.path.realpath(line[1:]), wt):
+        elif line[:1] == "n" and under(os.path.realpath(lsof_name(line[1:])), wt):
             q = pid
             while q is not None and q > 1 and q not in pids:
                 pids.add(q)
@@ -1075,14 +1099,15 @@ def check_idle(wt):
         assert isinstance(rows, list)
     except (ValueError, AssertionError):
         return ["stall-check.py 輸出讀不懂"]
-    _, lsof_out = run(["lsof", "-d", "cwd", "-Fpcn"])  # 只有部分 process 讀不到時 rc 也是 1，改由「列得出自己」判定可信
+    lsof_env = {**os.environ, "LC_ALL": "C"}
+    _, lsof_out = run(["lsof", "-d", "cwd", "-Fpcn"], env=lsof_env)  # 只有部分 process 讀不到時 rc 也是 1，改由「列得出自己」判定可信
     _, ps_out = run(["ps", "-axo", PS_FORMAT])
     _, comm_out = run(["ps", "-axo", "pid=,comm="])  # comm 可能含空白，只能放最後一欄，所以另跑一次；讀不到就沒有 helper
     try:
         files_out = ""
         pids = daemon_candidates(wt, lsof_out, ps_out)
         if pids:  # 讀不到就沒有 daemon 放行（tool_daemon 要求鏈上每個 pid 都列得到）
-            _, files_out = run(["lsof", "-n", "-P", "-p", ",".join(map(str, sorted(pids))), "-Fpftn"])
+            _, files_out = run(["lsof", "-n", "-P", "-p", ",".join(map(str, sorted(pids))), "-Fpftn"], env=lsof_env)
         return idle_problems(wt, rows, lsof_out, ps_out, os.getpid(), comm_out, files_out)
     except (ValueError, KeyError, TypeError) as e:
         return [f"process 清單讀不懂：{e}"]
