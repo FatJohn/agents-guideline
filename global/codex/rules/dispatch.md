@@ -60,6 +60,16 @@ controller 自己做實作、修 bug、重構、文件與規劃；subagent 只�
 
 主對話負責與使用者溝通、整合證據、做決策，並 read-back 實際狀態；subagent 的摘要不能取代這些責任。read-back 用有界輸出（`git diff --stat`、`sed -n`、`rg -c`、`wc`）只讀判定所需的行，全文與大 diff 留給 verifier 或落檔。
 
+### Codex 頂層 session
+
+沿用 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的票佇列、brief、交付與條件式 merge。命名依該 skill 的 `references/cli.md`「session 名稱」。先查本次工具介面與本機 CLI，以下工具只在可用且符合其授權條件時使用。
+
+1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
+2. **命名與交付對象**。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建立時傳 `title`。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。分頁標題不證明 Codex 已改名。
+3. **互動啟動**。使用者明確要求另開任務、目標就是工具繼承的 cwd 且未指定其他容器時，可用 `create_thread`。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。不同目錄不可只靠 prompt 要求換目錄。工具不適用或需要指定 checkout 時，在已登記且能顯示互動分頁的 Orca 用 `orca terminal create --worktree "path:<目錄>" --title "<名稱>" --command "<啟動指令>" --focus --json`。啟動指令為 `codex -C "<目錄>" "請讀 <絕對路徑> 並照做"`，依內外兩層 shell 分別跳脫參數。沿用 Codex 的模型設定或使用者指定值，不帶 Claude 的模型、effort、`-n` 或 `--next`。不能開互動分頁且確認尚未啟動時，提供可貼上的啟動指令與建議名稱，明說未啟動。
+4. **確認送達**。用 `read_thread` 或 `orca terminal read --terminal <handle> --screen --json` 核對目標 session 收到含正確路徑的使用者提示。只看到 shell 指令、權限畫面或建立成功都不足以判定。無法確認時列出已有的識別碼與卡點，先查原分頁，不重開或重送。提示送達與讀完檔案分開回報。
+5. **收結果**。接手盤點或查進度時跑 `python3 <REPO>/scripts/issue-status.py --repo <主 checkout>`，多個 repo 重複帶 `--repo`。交接卡列未清 worktree 與查詢指令。使用者要求持續監看時，依本次工具提供的等待方式持續查詢，不能把單次查詢說成已掛監看。依交付檔、git 與 PR 判定，不能從 thread 狀態、看板或終端靜默推定完成。交付後照 skill §3 跑清理檢查，Codex issue session 還開著就先問，不以閒置推定可清。
+
 ## 2. 工作目錄與執行安全
 
 - 同一 working tree 同一時間只能有一個寫入者（single-writer）；寫入者就是主對話（或各自 worktree 裡的頂層 session）。
@@ -104,6 +114,8 @@ controller 應在 brief 附上仍有效的 diff、檔案行號／段落與測試
 任一指定 model 回報 unsupported 或 unavailable → 停止宣稱該 model mapping 已驗證，改用已核准的 fallback 並標記「模型未驗證」；不得靜默繼承另一個 model。`Sol high` 卡住 → 先依上方換路回報使用者、重定義問題與驗收條件；只有仍有明確邊際價值時，controller 才可顯式使用 xhigh／max。Ultra 不是一般 coding route。
 
 ## 6. 驗證語意
+
+- **角色對照**：共用流程的 fresh code-review 由 `reviewer` 做，含外部呼叫或權限請求時由它逐題查 §7。高風險程式碼與使用者回報的 bug 都要查「同一個錯誤還有沒有第二個現場」。使用者回報的 bug 有逐條驗收條件時，依風險同時派 `verifier` 或 `sol_verifier` 與 `reviewer`，等兩邊回報再合併修正。只有 reviewer 回報時，交付檔的 `Verification` 填「未驗收」，不符合條件式 merge。
 
 - **先定深度再派**：低風險小改＝同時成立：文件只改數句（事實更正、連結、措辭）或程式碼只改單點素材／設定／字串／幾行邏輯；不含外部呼叫、權限請求或不可逆副作用（`<REPO>/global/shared/rules/judgment.md` 第 2 條）；不屬 judgment 第 1 條的高風險產出（含並行、資料一致性、安全相關的邏輯，即使只有幾行）；不是使用者回報的 bug；製作者已附機械檢查輸出。走輕量路徑：文件派 `verifier` 做 read-back 級（逐句對照來源、跑 repo 的文件檢查腳本、查引用存在，brief 寫明不跑 repo 全套驗證）；程式碼由製作者機械驗證＋一次 fresh-context `reviewer`，不派 `verifier`。**只改文件的 diff 不派 `reviewer`**（含規格、`AGENTS.md`、rules 等行為承載文件），文件正確性由 `verifier` 逐句對照；混合 diff 以程式碼部分定級，文件部分併入同一份 verifier brief。**中間層**程式碼（超過低風險小改、不含外部呼叫／權限請求／不可逆副作用、非高風險或使用者回報 bug）同樣只派一次 `reviewer`，不派 `verifier`。同一產物（同一 issue／PR／分支的後續 commit）第 2 輪起一律 delta brief，不重用首輪 brief 整輪重驗；verifier 第一行寫低風險機械結案就不再對同一產物派 delta，只有修正本身落入高風險側（放寬既有檢查、改權限模型、不可逆）才改派 fresh delta；`reviewer` finding 的修正由 controller 用同一組高風險判準自判，不落入高風險側且有確定性檢查能證明已修就併入同一次機械結案，「修 finding 時動到程式」不是再派 delta 的理由，delta 輪只派驗收角色（一般 `verifier`、高風險 `sol_verifier`），不再配 `reviewer`（canonical：`<REPO>/docs/dispatch.md` §2「修正與驗收輪次」）；高風險程式碼的 `reviewer` 與 `sol_verifier` 同時派、等兩邊回報、合併 finding 修一次再分流；驗收期間不動工作區、不 kill 在途 verifier 改派新 HEAD。各級通用：製作者已附全套測試／build／lint 輸出時，verifier 只重跑判定所需的受影響 spec、檢查腳本與自己的探針，全套交 CI；多引擎、多模式、多環境的探測只在驗收條件明列時做；brief 附全套輸出的路徑並列出受影響的 spec，verifier 據此決定重跑範圍。判準與 Claude 端同步：`<REPO>/docs/dispatch.md` §1「驗證不自驗」。
 - 主觀判斷、一般文件與一般驗收交給獨立 fresh-context `verifier/Terra high` read-back，逐條判 PASS/FAIL/UNSURE；安全、不可逆、重大架構與正式高風險產出改用獨立 fresh-context `sol_verifier/Sol high`。named role unavailable 時依 §0 direct CLI review branch，指定 model／effort、強制對應 sandbox 並貼完整同角色 contract；證據完整即可作有效獨立驗收，身份仍標 generic／direct CLI，不冒稱 custom。
