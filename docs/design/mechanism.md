@@ -35,7 +35,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話 | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
 | `block-ci-edit.sh` | `PreToolUse`，`Edit\|Write\|MultiEdit\|NotebookEdit` | 主對話（stdin 沒有 `agent_id`）改 `.github/workflows`／`.github/actions` 時 exit 2 | `docs/dispatch.md` §3「派工合約與回報」：CI／release 設定不靜默自改，先給使用者看 diff | `tests/test-block-ci-edit.sh` |
 | `allow-git-c-projects.sh` | `PreToolUse`，`Bash` | 嚴格形狀的 `git -C <projects 下路徑> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態 | 替代會觸發 Claude Code 警告的 `Bash(git -C * …)` wildcard 規則 | `tests/test-allow-git-c-projects.sh` |
-| `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，或 `claude -w`（含 `--command "claude -w …"`），卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
+| `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，`claude -w`（含 `--command "claude -w …"`），或 `orca terminal create --command` 起帶 `-n`／`--name` 的 `claude`，卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
 | `context-size-nudge.sh` | `PostToolUse`（無 matcher） | 主對話（stdin 沒有 `agent_id`）context 到 300K 時以 `additionalContext` 注入一句交接提醒，每跨一個 100K 級距一次 | `docs/dispatch.md` §6「主對話 context 管理」：≥300K 且還有未做的 phase 就寫交接卡、開新 session | `tests/test-context-size-nudge.sh` |
 | `clickup-doc-nudge.sh` | `PreToolUse`，`mcp__claude_ai_ClickUp__clickup_(get_document_pages\|update_document_page)` | 主對話（stdin 沒有 `agent_id`）讀頁、寫頁時以 `additionalContext` 注入一句省 context 的做法 | 沒有對應的文字規則，提醒內容只在腳本裡（2026-11-27 量測：主對話 ClickUp 單頁 3 萬多字元、寫後整頁讀回造成 context 大跳躍） | `tests/test-clickup-doc-nudge.sh` |
 | `memory-size-nudge.sh` | `PostToolUse`，`Write\|Edit\|MultiEdit` | Write／Edit 到 `MEMORY.md` 後，達 20,000 bytes 或 160 行時以 `additionalContext` 注入一句整理提醒 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻就整理；寫記憶的 session 在其他專案沒有別的入口讀到這一節 | `tests/test-memory-size-nudge.sh` |
@@ -46,7 +46,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 
 - 兩支擋板（`block-ci-edit.sh`、`require-issue-session-model.sh`）只擋，不改寫指令；exit 2 的 stderr 訊息會回到模型，裡面寫著規則出處與正確寫法。
 - 四支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
-- `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。它是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。
+- `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。`--agent claude` 與 `claude -w` 兩種形狀是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。`orca terminal create --command "claude -n …"` 這個形狀照 shell 的引號規則拆字，引號參數、註解、heredoc 裡的同形狀文字不算；指令藏在變數裡（`--command "$CMD"`）或再包一層 `bash -c` 時看不到，會放行。
 - `controller-context.sh` 不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
 

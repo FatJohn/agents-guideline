@@ -26,7 +26,7 @@
 ## 換容器要動的檔（清單）
 
 1. `cli.md`：加一節新容器的 launch／locate／overview／stop／rm 實跑指令，表格裡的「未實跑」改成實跑日期與輸出摘要；舊容器那節保留直到該機器不再裝它。
-2. `<REPO>/global/claude/hooks/require-issue-session-model.sh` 與 `<REPO>/tests/test-require-issue-session-model.sh`：hook 比對的是 launch 指令樣式（目前 `orca worktree create`／`orca agent launch` 帶 `--agent claude`；腳本用的 `orca terminal create --command "claude -n …"` 不在比對內，旗標由腳本固定帶），新容器的 launch 指令要加進比對並補測試，否則缺 `--model`／`--effort` 的啟動不會被擋（`claude -w` 這個與容器無關的寫法已在比對內，含 `orca terminal create --command "claude -w …"`）。
+2. `<REPO>/global/claude/hooks/require-issue-session-model.sh` 與 `<REPO>/tests/test-require-issue-session-model.sh`：hook 比對的是 launch 指令樣式（目前 `orca worktree create`／`orca agent launch` 帶 `--agent claude`，以及 `orca terminal create --command "claude -n …"`；啟動腳本內部的呼叫 hook 看不到，旗標由腳本固定帶），新容器的 launch 指令要加進比對並補測試，否則缺 `--model`／`--effort` 的啟動不會被擋（`claude -w` 這個與容器無關的寫法已在比對內，含 `orca terminal create --command "claude -w …"`）。
 3. `worktree.md`「所有權與路徑」：新容器建的 worktree 位置與全域 gitignore 條目（Orca 是 `.orca/`），`check-ignore -v` 驗一次。
 4. `<REPO>/global/shared/hosts/<key>.md`：該機器裝了什麼、哪些指令實跑過、auto mode 會不會擋。
 5. 可選：`issue-status.py` 的容器加值欄位。
