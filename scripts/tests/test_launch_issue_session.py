@@ -49,6 +49,8 @@ FAKE_ORCA = textwrap.dedent(r'''
         if isinstance(out, str):
             print(out)
             sys.exit(1)
+    elif a[:2] == ["terminal", "list"]:
+        out = {"ok": True, "result": {"visualLayouts": [{"root": {"tabs": sc.get("tabs", [])}}]}}
     elif a[:2] == ["terminal", "read"]:
         reads = sc["reads"]
         r = reads[min(st["i"], len(reads) - 1)]
@@ -386,6 +388,26 @@ class Launch(Base):
     def test_exit_codes_distinct(self):
         codes = {lis.EXIT_OK, lis.EXIT_USAGE, lis.EXIT_NO_ORCA, lis.EXIT_ORCA_FAILED, lis.EXIT_BRIEF_UNKNOWN}
         self.assertEqual(len(codes), 5)
+
+
+class BlankTab(Base):
+    @staticmethod
+    def tab(handle, title="42", **panes):
+        return {"title": title, "panes": dict({"type": "terminal", "handle": handle}, **panes)}
+
+    def closed(self, *tabs):
+        _, calls = self.run_launch({"create": create_ok(), "tabs": list(tabs), "reads": [{"screen": DELIVERED}]})
+        return [c[c.index("--terminal") + 1] for c in calls if c[:2] == ["terminal", "close"]]
+
+    def test_closes_only_the_blank_tab(self):
+        setup = self.tab("setup", title="42", paneTitle="初始設定")
+        self.assertEqual(self.closed(self.tab("blank"), setup, self.tab("term_x")), ["blank"])
+
+    def test_unrecognised_tabs_are_left_alone(self):
+        for tabs in ([self.tab("term_x")], [self.tab("a"), self.tab("b")], [self.tab("a", title="dev")],
+                     [{"title": "42", "panes": {"type": "split", "handle": "a"}}]):
+            with self.subTest(tabs=tabs):
+                self.assertEqual(self.closed(*tabs, self.tab("term_x")), [])
 
 
 class Deadline(unittest.TestCase):

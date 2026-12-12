@@ -38,10 +38,10 @@ cli.md 第 8 行：
 - `orca terminal create --command "claude …"` 起的 process，`ps` 讀回是 `claude --plugin-dir …/orca-agent-view -n sub-ag-probe-173a --model claude-opus-5-5 --effort medium -- 請讀 … 並照做`：Orca 會改寫指令、補上 `--plugin-dir`，和 `--agent claude` 起的一樣。process 裡 `ORCA_*` 環境變數的名稱只少了 `ORCA_AGENT_LAUNCH`、`ORCA_AGENT_LAUNCH_TOKEN`。
 - `~/.claude/sessions/<pid>.json` 的 `nameSince` 比 `startedAt` 晚 3～6 毫秒、`name` 就是 sub 名稱，一輪跑完後沒有被自動標題蓋掉。舊式啟動事後送 `/rename` 的三個晚 922～11,008 毫秒。
 - Orca 與監看：`orca worktree ps --json` 的 `agents` 列得到（`agentType: claude`、`conversationName` 是 sub 名稱、`state` 會變 `done`），`issue-status.py` 對新舊兩種啟動的 worktree 判讀相同；在兩種 session 裡各寫一份 `Status: blocked` 的 `result.json`，看板欄位都從 `in-progress` 變 `in-review`；夾具 repo 裡 `claude -n` 起的 session 寫 `done` 後，`issue-status.py --watch 10 --exit-on-event` 印出 `delivered`、exit 0。`worktree-clean-check.py` 沒有因為多出的空 shell 分頁判成不閒置。
-- 不帶 `--agent` 時 Orca 會先開一個空的 shell 分頁，claude 在第二個分頁；`orca terminal list --include-visual-layouts --json` 的 `activeTabId` 是 claude 那個。夾具的 `orca.yaml` 有 `scripts.setup` 時，setup 另外跑在自己的分頁（標題「初始設定」）。腳本不關空分頁：關錯會把還在跑的 setup 一起停掉。Orca 的 `setupAgentStartupPolicy` 當天都是 `start-immediately`；設成等 setup 跑完才起 agent 的 repo 未實跑。
+- 不帶 `--agent` 時 Orca 會另開一個空的 shell 分頁，`orca terminal list --include-visual-layouts --json` 的 `activeTabId` 在腳本起的 7 個 worktree 都是它（手動分兩步起的那一個是 claude，原因沒查出來；先等空分頁出現再起 claude，作用中的仍是空分頁）。用 `orca terminal close --terminal <handle> --tab` 關掉後，作用中的變成 claude 那個。夾具的 `orca.yaml` 有 `scripts.setup` 時，setup 另外跑在自己的分頁，`panes.paneTitle` 是「初始設定」；空分頁的標題是 worktree 名稱、沒有 `paneTitle`，腳本照這個分辨，認不出來就不關，免得把還在跑的 setup 停掉。Orca 的 `setupAgentStartupPolicy` 當天都是 `start-immediately`；設成等 setup 跑完才起 agent 的 repo 未實跑。
 - **信任對話框**：沒在 Claude Code 信任過的夾具 repo，`--agent claude` 起的 session 直接開始跑，`terminal create` 起的停在 `Accessing workspace:`、`❯ No, exit`／`Yes, I trust this folder and its repository`。腳本看到就回 `brief-unknown`，不代答。
 - **shell 回顯**：終端機輸出留著 shell 回顯的啟動指令，裡面就有啟動提示那一句（`--agent claude` 起的也看得到結尾的 `… 並照做'`），停在信任對話框時也在。所以送達改認 `❯` 後面的那一句。
-- **秒數**（同一台機器、同 repo、依序量）：改前一個 15.5 秒、三個依序 55.1 秒（15.5、24.0、15.7）；改後一個 4.7 秒、三個用 `--next` 並行 7.7 秒。三個 worktree 建在同一個 repo，同時 `orca worktree create` 都成功，沒有互相擋。一批裡有一個停在信任對話框時，兩個 issue 共 4.8 秒各印一行，exit 5。
+- **秒數**（同一台機器、同 repo、依序量）：改前一個 15.5 秒、三個依序 55.1 秒（15.5、24.0、15.7）；改後（含關掉空分頁）一個 5.5 秒、三個用 `--next` 並行 7.0 秒。三個 worktree 建在同一個 repo，同時 `orca worktree create` 都成功，沒有互相擋。一批裡有一個停在信任對話框時，兩個 issue 共 4.8 秒各印一行，exit 5（關空分頁之前的版本量的）。
 
 ## session 名稱
 

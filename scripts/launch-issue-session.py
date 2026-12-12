@@ -260,6 +260,25 @@ def prepare(a):
     return None
 
 
+def close_blank_tab(wt, handle):
+    """關掉 Orca 替新 worktree 開的空 shell 分頁；留著它會是作用中的分頁，使用者點進 worktree 只看到空 shell。
+    只關唯一一個「標題是 worktree 名稱、單一窗格、窗格沒標題、不是 claude 那個」的分頁，認不出來就留著：
+    setup 另有自己的分頁（窗格有標題），關錯會把還在跑的 setup 停掉。"""
+    for i in range(5):
+        if i:
+            time.sleep(BOOT_POLL_SECONDS / 4)
+        _, listed = orca(["terminal", "list", "--worktree", f"path:{wt}", "--include-visual-layouts", "--json"])
+        layouts = dig(listed, "result", "visualLayouts")
+        tabs = [t for l in layouts or [] for t in dig(l, "root", "tabs") or []]
+        blank = [dig(t, "panes", "handle") for t in tabs
+                 if t.get("title") == os.path.basename(wt) and dig(t, "panes", "type") == "terminal"
+                 and not dig(t, "panes", "paneTitle") and dig(t, "panes", "handle") != handle]
+        if blank:
+            if len(blank) == 1 and blank[0]:
+                orca(["terminal", "close", "--terminal", blank[0], "--tab", "--json"])
+            return
+
+
 def launch(a, name):
     repo, prompt = a.repo, read_prompt(a.brief)
     fb = fallback_cmd(repo, a.issue, name, a.model, a.effort, a.brief)
@@ -299,6 +318,7 @@ def launch(a, name):
         if not handle:
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
                         next="回傳沒有終端機代號，請使用者到該分頁確認 session 有沒有起來、brief 有沒有收到；不重跑本腳本")
+        close_blank_tab(wt, handle)
         brief_state = confirm_delivery(handle, prompt)
         if brief_state == "trust-dialog":
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
