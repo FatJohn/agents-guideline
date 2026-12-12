@@ -66,7 +66,7 @@ Both entry points share one set of six boundaries, mapped one-to-one in 「邊�
 
 1. The project spec outranks the global entry point.
 2. No completion claim without evidence; reports use three grades, defined in the next section.
-3. Outbound or irreversible actions (sending messages or email, merging, pushing a shared branch, publishing, deleting or overwriting files you did not create, except an issue worktree and its branch that meet 「直接清」 in worktree-session §3) need authorization in this session, valid per occasion and per target.
+3. Outbound or irreversible actions (sending messages or email, merging, except when all conditions of 「條件式 merge」 in worktree-session §2 hold, pushing a shared branch, publishing, deleting or overwriting files you did not create, except an issue worktree and its branch that meet 「直接清」 in worktree-session §3) need authorization in this session, valid per occasion and per target.
 4. No self-verification: acceptance goes to a fresh-context `verifier`; Codex sends high-risk acceptance to `sol_verifier`.
 5. One writer per working tree at a time.
 6. An interruptible long task leaves a resumable context; the format is in the `handoff` skill.
@@ -136,6 +136,9 @@ Shared skills come from `global/shared/skills/` and install into `~/.claude/skil
 | `create-pr` | Opening a Pull Request from a branch | Both platforms |
 | `worktree-session` | Starting work in a worktree, one session per independent issue, cleaning worktrees | Both platforms |
 | `writing-principles` | Writing, editing or reviewing READMEs, guides, design docs | Both platforms |
+| `agent-rules` | Setting up or auditing a project's `AGENTS.md`/`CLAUDE.md` code rules | Both platforms |
+| `layer-audit` | Only when you type its command: read-only audit of a repo's checks and CI gates | Both platforms |
+| `verify-recipes` | Only when you type its command: writing user-level verification recipes for a project | Both platforms |
 | `maintain-guideline` | Changing this system itself (`global/**`, entry points) | repo-only |
 | `usage-review` | Measuring Claude Code usage and dispatch behavior | repo-only |
 

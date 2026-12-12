@@ -60,7 +60,7 @@
 
 1. 專案規格優先於全域入口。
 2. 無證據不宣稱完成；回報分三級，分級定義見下一節。
-3. 對外或不可逆動作（發訊息、寄信、merge、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree 與其 branch 除外））需本 session 當次授權，逐次、逐對象有效。
+3. 對外或不可逆動作（發訊息、寄信、merge（worktree-session §2「條件式 merge」成立者除外）、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree 與其 branch 除外））需本 session 當次授權，逐次、逐對象有效。
 4. 驗證不自驗：驗收派 fresh-context `verifier`；Codex 的高風險驗收派 `sol_verifier`。
 5. 同一 working tree 同時只有一個寫入者。
 6. 可中斷的長任務要留可恢復脈絡，格式見 `handoff` skill。
@@ -128,6 +128,9 @@ Claude 與 Codex 的入口是同一組邊界與路由表，只有平台措辭不
 | `create-pr` | 要從 branch 開 Pull Request 時（含「可以開了」這類暗示） | 兩平台共用 |
 | `worktree-session` | 開工建 worktree、多個獨立 issue 各開 session、清 worktree 時 | 兩平台共用 |
 | `writing-principles` | 寫、改或驗收 README、接入指南、設計說明等長存文件時 | 兩平台共用 |
+| `agent-rules` | 替專案建立或稽核 `AGENTS.md`／`CLAUDE.md` 的程式碼規則時 | 兩平台共用 |
+| `layer-audit` | 只在你打指令時：唯讀稽核一個 repo 的檢查與 CI 防線 | 兩平台共用 |
+| `verify-recipes` | 只在你打指令時：替專案寫使用者視角的驗證食譜 | 兩平台共用 |
 | `maintain-guideline` | 修改本系統本身（`global/**`、入口、`docs/lessons.md`）時 | repo-only |
 | `usage-review` | 量 Claude Code session 的用量與派工行為時（成本拆帳、context 膨脹） | repo-only |
 
