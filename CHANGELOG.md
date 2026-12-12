@@ -10,6 +10,7 @@
 
 ## 2026-12-12
 
+- **手打 `orca terminal create --command "claude -n …"` 起 session，漏帶 `--model` 或 `--effort` 會被擋下**（#178）：`require-issue-session-model.sh` 多認這個形狀（含 `--name`），訊息列出缺的旗標並指向 `scripts/launch-issue-session.py`；帶 `-p` 的 `claude`、`claude mcp` 與直接在 Bash 跑的 `claude -n` 照舊放行。`awk` 執行失敗時改為 exit 1 並印訊息，指令照樣放行。已登記這支 hook 的機器 pull 後即生效，不必改 `settings.json`。
 - **`launch-issue-session.py` 起的 session 在啟動時就有名稱，並可用一條指令同時起多個**（#175）：名稱改由 `claude -n` 帶，不再事後送 `/rename`；結束碼 6 取消，`rename=` 固定印 `at-launch`，其餘結束碼與結果行格式不變。一次起多個 issue 時每個 issue 寫一組完整參數、中間用 `--next` 隔開，各印一行，結束碼取最大的；任一組參數有誤就整批都不起。停在選單、權限確認或信任資料夾的對話框時回 exit 5 並寫明。沒在 Claude Code 信任過的 repo 現在會停在信任對話框，要使用者到該分頁回答一次。symlink 安裝 pull 後即生效，不必動手。
 - **`stall-check.py` 不再把只做一輪、改名後已閒置的 session 判成 `turn`**（#172）：`/rename` 生效時補寫在紀錄最後的 isMeta 改名通知，內容只有改名那段 system-reminder、且後面接著 `turn_duration` 或前面緊接 `/rename` 的 local command 時算收尾，狀態改判 `idle`，清理檢查的閒置判定跟著放行；其他 isMeta 訊息、使用者手打同樣字樣的提示照樣判 `turn`。symlink 安裝 pull 後即生效；正在跑的 `issue-status.py --watch` 每次判定都重跑 `stall-check.py`，不必重掛。
 
