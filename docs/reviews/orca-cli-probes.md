@@ -32,6 +32,16 @@ cli.md 第 8 行：
 - 約 27 秒印 `launched: … session=sub-ag-probe-169 brief=delivered rename=confirmed`、exit 0。被起的 `claude` process argv 結尾是 `-- 請讀 /Users/…/agents-guideline/.worktrees/briefs/probe-169.md 並照做`，沒有 brief 內文。
 - `--screen` 讀回：`❯ 請讀 … 並照做`（終端機寬約 130 欄，整句沒有折行）、`Read 1 file`、`⏺ OK probe-169` 與暗號，接著 `❯ /rename sub-ag-probe-169`、`⎿  Session renamed to: sub-ag-probe-169`，prompt box 上框右側與 statusline 的 `Session:` 都是新名稱。brief 在主 checkout 的 `.worktrees/briefs/`、不在被起 session 的 worktree 裡，讀檔沒有停在權限確認；當時 session 是 `auto mode on`（啟動指令沒帶 `--permission-mode`，跟著本機設定），其他權限模式未實跑。
 
+2026-12-12，Orca 1.4.305、Claude Code 2.1.346，#173 改成啟動時命名後實跑（本 repo 與一個 repo 外的夾具 repo，brief 只要求回一行 OK）：
+
+- **為什麼不用 `--agent claude`**：`orca worktree create --help` 與 `orca agent launch --help` 都沒有把額外旗標傳給 `claude` 的選項，帶不進 `-n`。改成 `orca worktree create`（不帶 `--agent`）再 `orca terminal create --command "claude -n <名稱> --model … --effort … -- '<啟動提示>'"`。
+- `orca terminal create --command "claude …"` 起的 process，`ps` 讀回是 `claude --plugin-dir …/orca-agent-view -n sub-ag-probe-173a --model claude-opus-5-5 --effort medium -- 請讀 … 並照做`：Orca 會改寫指令、補上 `--plugin-dir`，和 `--agent claude` 起的一樣。process 裡 `ORCA_*` 環境變數的名稱只少了 `ORCA_AGENT_LAUNCH`、`ORCA_AGENT_LAUNCH_TOKEN`。
+- `~/.claude/sessions/<pid>.json` 的 `nameSince` 比 `startedAt` 晚 3～6 毫秒、`name` 就是 sub 名稱，一輪跑完後沒有被自動標題蓋掉。舊式啟動事後送 `/rename` 的三個晚 922～11,008 毫秒。
+- Orca 與監看：`orca worktree ps --json` 的 `agents` 列得到（`agentType: claude`、`conversationName` 是 sub 名稱、`state` 會變 `done`），`issue-status.py` 對新舊兩種啟動的 worktree 判讀相同；在兩種 session 裡各寫一份 `Status: blocked` 的 `result.json`，看板欄位都從 `in-progress` 變 `in-review`；夾具 repo 裡 `claude -n` 起的 session 寫 `done` 後，`issue-status.py --watch 10 --exit-on-event` 印出 `delivered`、exit 0。`worktree-clean-check.py` 沒有因為多出的空 shell 分頁判成不閒置。
+- 不帶 `--agent` 時 Orca 會先開一個空的 shell 分頁，claude 在第二個分頁；`orca terminal list --include-visual-layouts --json` 的 `activeTabId` 是 claude 那個。夾具的 `orca.yaml` 有 `scripts.setup` 時，setup 另外跑在自己的分頁（標題「初始設定」）。腳本不關空分頁：關錯會把還在跑的 setup 一起停掉。Orca 的 `setupAgentStartupPolicy` 當天都是 `start-immediately`；設成等 setup 跑完才起 agent 的 repo 未實跑。
+- **信任對話框**：沒在 Claude Code 信任過的夾具 repo，`--agent claude` 起的 session 直接開始跑，`terminal create` 起的停在 `Accessing workspace:`、`❯ No, exit`／`Yes, I trust this folder and its repository`。腳本看到就回 `brief-unknown`，不代答。
+- **shell 回顯**：終端機輸出留著 shell 回顯的啟動指令，裡面就有啟動提示那一句（`--agent claude` 起的也看得到結尾的 `… 並照做'`），停在信任對話框時也在。所以送達改認 `❯` 後面的那一句。
+
 ## session 名稱
 
 cli.md 第 13 行：
