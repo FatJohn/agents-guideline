@@ -53,7 +53,7 @@ Installing changes your global agent setup in `~/.claude/`, `~/.codex/` and `~/.
 6. On Claude Code, add the SessionStart hook to `~/.claude/settings.json` as described in [「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡). Without it the main conversation never gets its route card.
 7. Run the check that follows the commands in the section: one prompt for Claude Code, one named subagent spawn for Codex.
 
-On Windows, use [the PowerShell section](docs/install.md#安裝windowspowershell) as administrator. Its script moves an existing global `CLAUDE.md` and `AGENTS.md` to a dated `.bak` file before linking its own. Other install variants are under [Installation](#installation).
+On Windows, use [the PowerShell section](docs/install.md#安裝windowspowershell) as administrator; steps 1, 2 and 6 apply there too, with `windows.md` as the facts file to replace. Its script moves an existing global `CLAUDE.md` and `AGENTS.md` to a dated `.bak` file before linking its own. Other install variants are under [Installation](#installation).
 
 ## How it works at a glance
 

@@ -51,7 +51,7 @@
 6. Claude Code 要照[「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡)把 hook 加進 `~/.claude/settings.json`。少了它，主對話拿不到路由卡。
 7. 跑該段指令後面的驗證：Claude Code 是一句 prompt，Codex 是實際建立一次具名 subagent。
 
-Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝windowspowershell)。它的腳本會先把既有的全域 `CLAUDE.md` 與 `AGENTS.md` 搬成帶日期的 `.bak` 檔，再連上自己的。其他安裝方式見[安裝](#安裝)。
+Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝windowspowershell)，第 1、2、6 步同樣要做，要換掉的本機事實檔是 `windows.md`。它的腳本會先把既有的全域 `CLAUDE.md` 與 `AGENTS.md` 搬成帶日期的 `.bak` 檔，再連上自己的。其他安裝方式見[安裝](#安裝)。
 
 ## 運作方式一眼看懂
 
