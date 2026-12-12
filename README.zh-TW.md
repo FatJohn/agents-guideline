@@ -64,19 +64,9 @@ Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝wi
 5. controller 修正找到的問題。verifier 回報的狀態決定要停止、修正，還是先補證據。
 6. merge、發佈等對外動作等你授權。
 
+測試全過不等於驗收通過。verifier 可以拿掉一個新加的條件再跑一次測試：如果照樣全過，代表沒有測試守著那個條件，工作就以 `OPEN` 退回。[PR #172](https://github.com/FatJohn/agents-guideline/pull/172) 是真實案例。
+
 兩個平台共用邊界、skill 與判斷準則；角色、model、hook 與派工細節不同，見[兩平台同構](#兩平台同構)。
-
-## 實例：測試全過也沒顯示的缺口
-
-[PR #172](https://github.com/FatJohn/agents-guideline/pull/172) 是本 repo 自己的工作照上面步驟走一遍的紀錄。它修的腳本負責回報一個 agent session 是否還在跑，清理檢查要靠這個答案，才決定能不能刪掉該 session 的 worktree。
-
-1. controller 修好「誤判成還在跑」的問題，16 個測試全過。
-2. verifier 回報 `OPEN`，另一個 code review 列出四項發現。verifier 的其中一項是：修正後會被當成「已結束」的紀錄種類，比腳本說明寫的還多。
-3. controller 收窄條件，16 個測試再次全過。
-4. 第二輪 verifier 仍回報 `OPEN`。它拿掉其中一個新加的條件，測試照樣全過；也就是說，日後若有人改掉這個條件，測試不會報錯。
-5. controller 補上缺的測試案例，並證明少了那個條件測試就會失敗。驗收就此結案，不再派第三輪。
-
-PR 描述裡有一行記錄每一次驗收、判定結果，以及它判定的是哪個 commit。
 
 ## 比單一 CLAUDE.md 或 AGENTS.md 多了什麼
 
