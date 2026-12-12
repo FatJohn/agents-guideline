@@ -22,7 +22,13 @@
 #     OR when `claude` is the command word (segment start, or the quoted
 #     value of `--command`, as in `--command "claude ..."`) and it carries
 #     `-w` / `--worktree` (the container-neutral `claude -w` fallback in cli.md).
-#     `claude -p`, `claude mcp ...`, `rg -w claude` etc. are not launches.
+#     `claude -p`, `claude mcp ...`, `rg -w claude` etc. are not launches;
+#     OR when it is `orca terminal create --command <text>` and <text> runs `claude`
+#     with `-n` / `--name` (the shape scripts/launch-issue-session.py uses; a hand-typed
+#     copy is what this catches). This shape is checked by a separate quote-aware pass:
+#     flags count only as words of that `claude` command before `--`, never as prompt text,
+#     and the same text inside a quoted argument, comment or heredoc is not a launch.
+#     `claude -p`, `claude mcp` and a bare `claude -n` outside `orca terminal create` pass.
 #   - every claude-launch segment must contain both a `--model <v>` and an
 #     `--effort <v>` token (`--model=<v>` / `--effort=<v>` also count)
 #   - any claude-launch segment missing one                        -> exit 2
@@ -40,7 +46,7 @@
 #
 # Offline tests: tests/test-require-issue-session-model.sh. Install: docs/install.md.
 #
-# Needs: bash, jq, cat, tr. No python. Works in macOS bash 3.2 and Git Bash.
+# Needs: bash, jq, cat, tr, sed, awk. No python. Works in macOS bash 3.2 and Git Bash.
 
 export LC_ALL=C
 
@@ -138,6 +144,115 @@ $segs
 EOF
 fi
 
+# `orca terminal create --command "claude -n ..."`: parse(0) splits the Bash command into
+# simple commands the way a shell would, parse(1) does the same to the --command value.
+# Prints "ok" for a launch with both flags, else the missing flag names.
+named_launch() {
+  awk '
+    function at(i) { return substr(S, i, 1) }
+    function parse(lvl, nested,    n, w, has, c, d, i, depth, W, nh, H, T, line) {
+      n = 0; w = ""; has = 0; depth = 0; nh = 0
+      while (P <= length(S)) {
+        c = at(P)
+        if (c == "\\") {
+          d = at(P + 1); P += 2
+          if (d != "\n") { w = w d; has = 1 }
+        } else if (c == SQ) {
+          i = index(substr(S, P + 1), SQ)
+          if (!i) i = length(S) - P + 1
+          w = w substr(S, P + 1, i - 1); has = 1; P += i + 1
+        } else if (c == "\"") {
+          P++; has = 1
+          while (P <= length(S) && (c = at(P)) != "\"") {
+            if (c == "\\") {
+              d = at(P + 1); P += 2
+              if (d != "\n") w = w (index("\"\\$`", d) ? "" : c) d
+            } else if (c == "$" && at(P + 1) == "(") {
+              P += 2; parse(lvl, 1); w = w "Q"
+            } else { w = w c; P++ }
+          }
+          P++
+        } else if (c == "$" && at(P + 1) == "(") {
+          P += 2; parse(lvl, 1); w = w "Q"; has = 1
+        } else if (c == "#" && !has) {
+          while (P <= length(S) && at(P) != "\n") P++
+        } else if (substr(S, P, 3) == "<<<") {
+          P += 3
+        } else if (c == "<" && at(P + 1) == "<") {
+          P += 2; T[++nh] = (at(P) == "-"); if (T[nh]) P++
+          while (at(P) == " ") P++
+          H[nh] = ""
+          while (P <= length(S) && (c = at(P)) !~ /[ \t\n;&|<>()]/) {
+            if (c != SQ && c != "\"" && c != "\\") H[nh] = H[nh] c
+            P++
+          }
+        } else if (c == "&" && (at(P - 1) == ">" || at(P + 1) == ">")) {
+          w = w c; has = 1; P++
+        } else if (index(" \t\n;|&()`", c)) {
+          if (has) { W[++n] = w; w = ""; has = 0 }
+          if (c != " " && c != "\t") { check(lvl, W, n); n = 0 }
+          if (c == "\n") {
+            for (i = 1; i <= nh; i++)
+              while (P <= length(S)) {
+                line = substr(S, P + 1); d = index(line, "\n")
+                if (d) line = substr(line, 1, d - 1)
+                P += length(line) + 1
+                if (T[i]) sub(/^\t+/, "", line)
+                if (line == H[i]) break
+              }
+            nh = 0
+          }
+          P++
+          if (c == "(") depth++
+          if (c == ")" && depth-- == 0) { if (nested) return; depth = 0 }
+        } else { w = w c; has = 1; P++ }
+      }
+      if (has) W[++n] = w
+      check(lvl, W, n)
+    }
+    function check(lvl, W, n,    i, v, s0, p0, name, model, effort) {
+      i = 1
+      while (i <= n && (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || W[i] ~ /^(env|command|nohup|exec|time|if|then|elif|else|while|until|do|!|[{])$/)) i++
+      if (i > n) return
+      if (lvl == 0) {
+        if (W[i] !~ /(^|\/)orca$/ || i + 2 > n || W[i + 1] != "terminal" || W[i + 2] != "create") return
+        v = ""
+        for (i += 3; i <= n; i++) {
+          if (W[i] == "--command" && i < n) v = W[++i]
+          else if (index(W[i], "--command=") == 1) v = substr(W[i], 11)
+        }
+        s0 = S; p0 = P; S = v; P = 1; parse(1, 0); S = s0; P = p0
+        return
+      }
+      if (W[i] !~ /(^|\/)claude$/ || (i < n && W[i + 1] == "mcp")) return
+      name = model = effort = 0
+      for (i++; i <= n && W[i] != "--"; i++) {
+        if (W[i] == "-p" || W[i] == "--print") return
+        if (W[i] ~ /^(-n|--name$|--name=)/) name = 1
+        if (W[i] ~ /^--model=[^-]/ || (W[i] == "--model" && i < n && W[i + 1] ~ /^[^-]/)) model = 1
+        if (W[i] ~ /^--effort=[^-]/ || (W[i] == "--effort" && i < n && W[i + 1] ~ /^[^-]/)) effort = 1
+      }
+      if (!name) return
+      if (!found) found = "ok"
+      if (found == "ok" && !(model && effort)) found = (model ? "" : " --model") (effort ? "" : " --effort")
+    }
+    BEGIN { SQ = sprintf("%c", 39) }
+    { S = S $0 "\n" }
+    END { P = 1; parse(0, 0); printf "%s", found }
+  '
+}
+if [ "$decision" = "allow" ] && [ "$tool" = "Bash" ]; then
+  case "$cmd" in
+    *orca*claude*)
+      named=$(printf '%s' "$input" | jq -r '.tool_input.command' | tr -d '\r' | named_launch)
+      case "$named" in
+        '') ;;
+        ok) reason="claude-launch" ;;
+        *) decision="deny"; missing="$named"; reason="missing:${named# }" ;;
+      esac ;;
+  esac
+fi
+
 if [ -n "${ISSUE_SESSION_MODEL_LOG-}" ]; then
   printf '%s decision=%s reason=%s\n' "$(date +%T)" "$decision" "$reason" >> "$ISSUE_SESSION_MODEL_LOG"
 fi
@@ -146,8 +261,9 @@ if [ "$decision" = "deny" ]; then
   cat >&2 <<MSG
 BLOCKED by hook require-issue-session-model: 起 Claude issue session 的指令缺${missing}。
 issue session 是 controller，不隨主對話的預設 model；沒帶旗標的 \`claude\` 會吃啟動當下 ~/.claude/settings.json 的 model。
-規則見 ~/.claude/skills/worktree-session/references/cli.md「盤點 session 與 issue session」：\`orca worktree create ... --agent claude --model claude-opus-5-5 --effort medium --prompt ...\`（\`orca agent launch\` 同；fallback 為 \`claude -w <issue> -n <sub 名稱> --model claude-opus-5-5 --effort medium ... "<brief>"\`，旗標寫在 prompt 之前）。
-請補上旗標後重送；不要改用 \`orca terminal create\` 或其他方式繞過。
+起 issue session 用啟動腳本，它固定帶這兩個旗標：\`python3 <REPO>/scripts/launch-issue-session.py --repo <repo 主 checkout> --brief <brief 絕對路徑> --issue <issue>\`（<REPO> 是 agents-guideline 的本機路徑）。
+起接手或旁支 session、或腳本不能用時，在原指令補上 \`--model claude-opus-5-5 --effort medium\` 後重送，旗標寫在 prompt 之前；不要換一種寫法繞過。
+規則見 ~/.claude/skills/worktree-session/references/cli.md「盤點 session 與 issue session」。
 MSG
   exit 2
 fi
