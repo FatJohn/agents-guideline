@@ -17,6 +17,9 @@ VERDICT_ROLES = ("verifier", "sol_verifier")
 FINDINGS_ROLES = ("code-review", "reviewer")
 STATUSES = ("CONVERGED", "OPEN", "PROSE-ONLY", "INCONCLUSIVE")
 CLOSES = ("機械結案", "delta", "未驗收", "無後續")
+# Same flags as the verifier contracts' 受驗狀態 command: without fixed prefixes, diff.mnemonicPrefix prints c/ w/ for a
+# worktree diff and a/ b/ for a commit diff, so the two never hash alike.
+DIFF_FLAGS = "--binary --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/"
 STATE_RE = re.compile(r"^(?P<sha>[0-9a-f]{7,40})(?:\+(?P<fp>[0-9a-f]{12}))?$")
 FINDINGS_RE = re.compile(r"^findings=\d+$")
 
@@ -37,7 +40,7 @@ def resolve_commit(repo: str, rev: str) -> str:
 
 
 def fingerprint(repo: str, base: str, commit: str) -> str:
-    diff = git(repo, "diff", base, commit, "--binary", "--no-ext-diff", "--no-textconv")
+    diff = git(repo, "diff", base, commit, *DIFF_FLAGS.split())
     if diff.returncode != 0:
         raise StampError(f"git diff {base} {commit} 失敗：{diff.stderr.decode().strip()}")
     h = git(repo, "hash-object", "--stdin", input_bytes=diff.stdout)

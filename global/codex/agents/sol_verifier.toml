@@ -22,7 +22,7 @@ developer_instructions = """
 ```bash
 W=<受驗工作區根目錄絕對路徑>
 if git -C "$W" diff HEAD --quiet --no-ext-diff; then git -C "$W" rev-parse HEAD
-else echo "$(git -C "$W" rev-parse HEAD)+$(git -C "$W" diff HEAD --binary --no-ext-diff --no-textconv | git hash-object --stdin | cut -c1-12)"; fi
+else echo "$(git -C "$W" rev-parse HEAD)+$(git -C "$W" diff HEAD --binary --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ | git hash-object --stdin | cut -c1-12)"; fi
 ```
 
 輸出是 HEAD 的完整 SHA；tracked 檔（含已 stage 與 `git add -N` 的新檔）有未提交改動時，後接 `+` 與改動內容指紋 12 碼。未追蹤檔與被 ignore 的檔不進狀態：測試／build 的副產物因此不影響比對，代價是驗收期間新增的未追蹤原始檔不會被發現；受驗檔案本身是未追蹤檔時，判定卡最後加一行「受驗狀態註記：含未追蹤檔：<路徑>，不在指紋內」。兩次輸出不同時第一行判 `INCONCLUSIVE`，下一步寫「工作區在驗收期間被改動（<第一次> → <第二次>），在不再變動的狀態重驗」，已知 FAIL 照列，其餘判定不得據以收斂。兩次相同時把這個值填進判定卡第二行的 `受驗狀態`，不同時填判定前那次。受驗產物不在 git 工作區內時兩次都記 `非 git`，不做比對。
