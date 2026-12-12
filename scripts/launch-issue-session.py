@@ -96,12 +96,18 @@ def is_trust_dialog(lines):
     return any("trust this folder" in l for l in lines)
 
 
+def is_menu(lines):
+    return any(re.match(r"\s*❯\s*\d+\.", l) or "Do you want to" in l for l in lines)
+
+
 def is_empty_prompt(lines):
-    """畫面只有空的 ❯ 提示：有提示列、提示列後面沒有字、也沒有任何 agent 輸出（⏺）。"""
-    if any("⏺" in l for l in lines):
+    """Claude 的輸入框是空的：框線下一行只有 ❯，沒有別的已送出提示、也沒有任何 agent 輸出（⏺）。
+    shell 的提示字元也可能是 ❯，所以要有框線，shell 回顯的 `❯ claude …` 也不算已送出的提示。"""
+    if has_agent_output(lines):
         return False
-    prompts = [l.strip().replace(" ", "") for l in lines if l.strip().startswith("❯")]
-    return bool(prompts) and all(p == "❯" for p in prompts)
+    rows = [re.sub(r"\s", "", l) for l in lines]
+    boxed = any(b == "❯" and a.startswith("────") for a, b in zip(rows, rows[1:]))
+    return boxed and all(r == "❯" or r.startswith("❯claude") for r in rows if r.startswith("❯"))
 
 
 def has_agent_output(lines):
@@ -120,7 +126,7 @@ def read_all(handle):
 
 
 def confirm_delivery(handle, prompt):
-    """回傳 delivered／resent／trust-dialog／unknown。照 cli.md：見到啟動提示那一句算送達；連續兩次（隔 POLL_SECONDS）
+    """回傳 delivered／resent／trust-dialog／menu／unknown。照 cli.md：見到啟動提示那一句算送達；連續兩次（隔 POLL_SECONDS）
     只見空提示才補送一次；其餘不補送。還在啟動（沒有提示列也沒有 agent 輸出）時每 BOOT_POLL_SECONDS 再讀，
     最多 DELIVERY_READS 次、DELIVERY_SECONDS 秒。"""
     empties = 0
@@ -132,7 +138,7 @@ def confirm_delivery(handle, prompt):
             time.sleep(POLL_SECONDS if empties else BOOT_POLL_SECONDS)
         stream, screen = read_all(handle)
         if submitted(stream, prompt) or submitted(screen, prompt):
-            return "delivered"
+            return "menu" if is_menu(screen) else "delivered"
         if is_trust_dialog(screen):
             return "trust-dialog"
         if is_empty_prompt(screen):
@@ -282,10 +288,11 @@ def launch(a, name):
         branch = (dig(made, "result", "worktree", "branch") or "unknown").removeprefix("refs/heads/")
         # 不用 worktree create --agent claude：它不能把 -n 傳給 claude，名稱就得事後送 /rename 補
         cmd = claude_cmd(name, a.model, a.effort, prompt)
-        _, term = orca(["terminal", "create", "--worktree", f"path:{wt}", "--command", cmd, "--json"])
+        rc, term = orca(["terminal", "create", "--worktree", f"path:{wt}", "--command", cmd, "--json"])
         handle = dig(term, "result", "terminal", "handle")
         common = dict(worktree=wt, branch=branch, terminal=handle or "unknown", session=name)
-        if isinstance(term, dict) and term.get("ok") is False and err_code(term) != "runtime_timeout":
+        # rc 是 None＝等 orca 逾時：claude 可能已經起來，不算沒起成
+        if rc is not None and not ok(term) and err_code(term) != "runtime_timeout":
             return emit("orca-failed", EXIT_ORCA_FAILED, stage="terminal", error=err_code(term), **common,
                         next="worktree 已建好但 claude 沒起成；先到該 worktree 確認沒有在跑的 claude 分頁，再請使用者貼 fallback 那行",
                         fallback=f"cd {shlex.quote(wt)} && {cmd}")
@@ -295,7 +302,10 @@ def launch(a, name):
         brief_state = confirm_delivery(handle, prompt)
         if brief_state == "trust-dialog":
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
-                        next="停在信任資料夾的對話框，請使用者到該分頁回答，答完 session 會自己讀 brief；不代答、不補送、不重跑本腳本")
+                        next="停在信任資料夾的對話框，請使用者到該分頁回答，並看 session 有沒有開始讀 brief；不代答、不補送、不重跑本腳本")
+        if brief_state == "menu":
+            return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
+                        next="畫面停在選單或權限確認，session 可能還沒讀到 brief，請使用者到該分頁處理；不代答、不補送、不重跑本腳本")
         if brief_state == "unknown":
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
                         next="判不出 brief 有沒有送到，請使用者到該分頁看一眼；不補送、不重跑本腳本")
