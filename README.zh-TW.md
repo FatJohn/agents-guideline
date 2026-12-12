@@ -64,7 +64,7 @@ Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝wi
 5. controller 修正找到的問題。verifier 回報的狀態決定要停止、修正，還是先補證據。
 6. merge、發佈等對外動作等你授權。
 
-測試全過不等於驗收通過。verifier 可以拿掉一個新加的條件再跑一次測試：如果照樣全過，代表沒有測試守著那個條件，工作就以 `OPEN` 退回。[PR #172](https://github.com/FatJohn/agents-guideline/pull/172) 是真實案例。
+測試全過不等於驗收通過。verifier 可以拿掉一個新加的條件再跑一次測試：如果照樣全過，代表那個條件沒受任何測試保護，工作就以 `OPEN` 退回。[PR #172](https://github.com/FatJohn/agents-guideline/pull/172) 是真實案例。
 
 兩個平台共用邊界、skill 與判斷準則；角色、model、hook 與派工細節不同，見[兩平台同構](#兩平台同構)。
 
