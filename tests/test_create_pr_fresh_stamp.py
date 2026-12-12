@@ -17,6 +17,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "global" / "shared" / "skills" / "create-pr" / "scripts" / "fresh_stamp.py"
+SKILL = REPO_ROOT / "global" / "shared" / "skills" / "create-pr" / "SKILL.md"
+CONTRACTS = [REPO_ROOT / "global" / p for p in ("claude/agents/verifier.md", "codex/agents/verifier.toml",
+                                                "codex/agents/sol_verifier.toml")]
 CORPUS = REPO_ROOT / "tests" / "fixtures" / "fresh-stamp" / "corpus.txt"
 
 _spec = importlib.util.spec_from_file_location("fresh_stamp", SCRIPT)
@@ -28,6 +31,11 @@ QUERY_LINE = re.compile(r"^Fresh-verification: ")
 QUERY_UNVERIFIED = re.compile(r"無 fresh 驗收|未驗收")
 ENTRY = re.compile(r"^(?P<role>\S+) (?P<verdict>\S+) @(?P<state>[0-9a-f]+(?:\+[0-9a-f]{12})?) "
                    r"\+(?P<n>\d+) (?P<close>無後續|機械結案|delta|未驗收)$")
+
+
+def state_command(contract: Path) -> str:
+    """The contract's own 受驗狀態 shell block, without its `W=<…>` placeholder line."""
+    return re.search(r"```bash\nW=<[^>]*>\n(.*?)```", contract.read_text(encoding="utf-8"), re.S)[1]
 
 
 def parse(line: str):
@@ -78,11 +86,14 @@ class GitRepoCase(unittest.TestCase):
         self.git("commit", "-q", "-m", name)
         return self.git("rev-parse", "HEAD")
 
+    def verified_state(self, contract=CONTRACTS[0]) -> str:
+        """受驗狀態 as the verifier records it: the contract's command run on this worktree."""
+        r = subprocess.run(["bash", "-c", state_command(contract)], env={**ENV, "W": self.repo}, capture_output=True,
+                           text=True, check=True)
+        return r.stdout.strip()
+
     def worktree_fingerprint(self) -> str:
-        """The verifier's 受驗狀態 fingerprint for the current uncommitted tracked changes."""
-        diff = subprocess.run(["git", "-C", self.repo, "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"],
-                              env=ENV, capture_output=True, check=True).stdout
-        return self.git("hash-object", "--stdin", input_bytes=diff)[:12]
+        return self.verified_state().partition("+")[2]
 
     def run_cli(self, *args, base="base"):
         extra = ["--base", base] if base and "--none" not in args else []
@@ -128,6 +139,46 @@ class StartingPoints(GitRepoCase):
             with self.subTest(close=close):
                 out = self.stamp("-e", "verifier", "CONVERGED", head, *close)
                 self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{head[:12]} +0 無後續")
+
+
+class PrefixConfig(GitRepoCase):
+    """The fingerprint must not depend on the user's diff prefix settings (issue #163)."""
+
+    # What the command without prefix flags gave for this change under default config; stamps already in PRs use it.
+    PINNED = "b5388c31e6ff"
+
+    def test_verified_change_is_found_whatever_the_prefix_config(self):
+        configs = {
+            "mnemonicPrefix": {"diff.mnemonicPrefix": "true"},
+            "noprefix": {"diff.noprefix": "true"},
+            "srcPrefix and dstPrefix": {"diff.srcPrefix": "x/", "diff.dstPrefix": "y/"},
+        }
+        for name, config in configs.items():
+            for contract in CONTRACTS:
+                with self.subTest(config=name, contract=contract.name):
+                    self.git("reset", "-q", "--hard", self.a)
+                    for key, value in config.items():
+                        self.git("config", key, value)
+                    self.write("a.txt", "one\ntwo\n")
+                    state = self.verified_state(contract)
+                    self.git("commit", "-q", "-am", "verified change")
+                    self.commit("c.txt", "c\n")
+                    self.assertEqual(state, f"{self.a}+{self.PINNED}")
+                    self.assertEqual(self.stamp("-e", "verifier", "CONVERGED", state),
+                                     f"Fresh-verification: verifier CONVERGED @{self.a[:12]}+{self.PINNED} +1 未驗收")
+                    for key in config:
+                        self.git("config", "--unset", key)
+
+    def test_default_config_fingerprint_is_unchanged(self):
+        self.write("a.txt", "one\ntwo\n")
+        self.assertEqual(self.verified_state(), f"{self.a}+{self.PINNED}")
+
+    def test_contracts_rule_and_script_use_the_same_flags(self):
+        for contract in CONTRACTS:
+            with self.subTest(contract=contract.name):
+                self.assertEqual(state_command(contract), state_command(CONTRACTS[0]))
+                self.assertIn(f" diff HEAD {fs.DIFF_FLAGS} | git hash-object", state_command(contract))
+        self.assertIn(f"`{fs.DIFF_FLAGS}`", SKILL.read_text(encoding="utf-8"))
 
 
 class Closing(GitRepoCase):
