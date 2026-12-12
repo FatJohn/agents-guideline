@@ -41,6 +41,7 @@ cli.md 第 8 行：
 - 不帶 `--agent` 時 Orca 會先開一個空的 shell 分頁，claude 在第二個分頁；`orca terminal list --include-visual-layouts --json` 的 `activeTabId` 是 claude 那個。夾具的 `orca.yaml` 有 `scripts.setup` 時，setup 另外跑在自己的分頁（標題「初始設定」）。腳本不關空分頁：關錯會把還在跑的 setup 一起停掉。Orca 的 `setupAgentStartupPolicy` 當天都是 `start-immediately`；設成等 setup 跑完才起 agent 的 repo 未實跑。
 - **信任對話框**：沒在 Claude Code 信任過的夾具 repo，`--agent claude` 起的 session 直接開始跑，`terminal create` 起的停在 `Accessing workspace:`、`❯ No, exit`／`Yes, I trust this folder and its repository`。腳本看到就回 `brief-unknown`，不代答。
 - **shell 回顯**：終端機輸出留著 shell 回顯的啟動指令，裡面就有啟動提示那一句（`--agent claude` 起的也看得到結尾的 `… 並照做'`），停在信任對話框時也在。所以送達改認 `❯` 後面的那一句。
+- **秒數**（同一台機器、同 repo、依序量）：改前一個 15.5 秒、三個依序 55.1 秒（15.5、24.0、15.7）；改後一個 4.7 秒、三個用 `--next` 並行 7.7 秒。三個 worktree 建在同一個 repo，同時 `orca worktree create` 都成功，沒有互相擋。一批裡有一個停在信任對話框時，兩個 issue 共 4.8 秒各印一行，exit 5。
 
 ## session 名稱
 

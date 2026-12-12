@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""起一個 Claude issue session：Orca 登記檢查、建 worktree、用 `claude -n` 啟動並命名、
-brief 送達確認，印一行結果。
+"""起一個或多個（`--next` 隔開，並行）Claude issue session：Orca 登記檢查、建 worktree、用 `claude -n` 啟動並命名、
+brief 送達確認，每個 issue 印一行結果。
 判斷照 worktree-session references/cli.md「launch」「session 名稱」；不變量：一定帶 --model 與 --effort、
 啟動提示與補送都只送 read_prompt() 那一句（不送 brief 內文）、
-brief 只在連續兩次讀回都只見空提示時補送且最多一次、不替使用者回答信任資料夾的對話框。"""
+brief 只在連續兩次讀回都只見空提示時補送且最多一次、不替使用者回答信任資料夾的對話框、
+任一個 issue 的參數有誤就整批都不起。"""
 import argparse
 import json
 import os
@@ -11,7 +12,10 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -24,6 +28,9 @@ DELIVERY_READS = 30
 DELIVERY_SECONDS = 90  # orca 卡住時單次讀取可以等滿 180 秒，只數次數會等上幾小時
 
 EXIT_OK, EXIT_USAGE, EXIT_NO_ORCA, EXIT_ORCA_FAILED, EXIT_BRIEF_UNKNOWN = 0, 2, 3, 4, 5
+
+# 同一批裡兩個 issue 在同一個還沒登記的 repo 時，登記只做一次
+REGISTER_LOCK = threading.Lock()
 
 
 class OrcaMissing(Exception):
@@ -196,15 +203,18 @@ def emit(status, code, **fields):
         line += f" || next: {nxt}"
     if fb:
         line += f" || fallback: {fb}"
-    print(line)
+    sys.stdout.write(line + "\n")  # 一次寫完：並行時 print 的換行是另一次寫入，兩行會黏在一起
+    sys.stdout.flush()
     return code
 
 
 def build_parser():
     ap = argparse.ArgumentParser(
-        description="起一個 Claude issue session，印一行結果（輸出怎麼讀見 worktree-session references/cli.md「launch」）",
-        epilog="結束碼：0 全部成功；2 參數或 brief 有誤；3 找不到 orca；4 Orca 登記、建立或啟動失敗；"
-               "5 brief 送達判不出來或停在信任對話框。3、4 在同一行附 fallback 指令。")
+        description="起一個或多個 Claude issue session，每個 issue 印一行結果（輸出怎麼讀見 worktree-session references/cli.md「launch」）",
+        epilog="一次起多個：每個 issue 各寫一組完整參數，中間用 --next 隔開，同時啟動；例："
+               "--repo A --brief A/.worktrees/briefs/1.md --issue 1 --next --repo B --brief B/.worktrees/briefs/2.md --issue 2。"
+               "結束碼：0 全部成功；2 參數或 brief 有誤，整批都沒起；3 找不到 orca；4 Orca 登記、建立或啟動失敗；"
+               "5 brief 送達判不出來或停在信任對話框。3、4 在同一行附 fallback 指令。多個時取最大的一個，各 issue 看自己那一行。")
     ap.add_argument("--repo", required=True, help="repo 主 checkout 的絕對路徑")
     ap.add_argument("--brief", required=True, help="brief 檔路徑（通常 <repo>/.worktrees/briefs/<issue>.md）；啟動提示只送「請讀 <絕對路徑> 並照做」，session 自己讀檔")
     ap.add_argument("--issue", required=True, help="代號：worktree 名稱與 session 名稱用；全數字時當 GitHub issue 編號連結")
@@ -248,15 +258,16 @@ def launch(a, name):
     repo, prompt = a.repo, read_prompt(a.brief)
     fb = fallback_cmd(repo, a.issue, name, a.model, a.effort, a.brief)
     try:
-        _, shown = orca(["repo", "show", "--repo", f"path:{repo}", "--json"])
-        if not ok(shown):
-            if err_code(shown) != "repo_not_found":
-                return emit("orca-failed", EXIT_ORCA_FAILED, stage="repo-show", error=err_code(shown), session=name,
-                            next="Orca 回報錯誤，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fb)
-            _, added = orca(["repo", "add", "--path", repo, "--json"])
-            if not ok(added):
-                return emit("orca-failed", EXIT_ORCA_FAILED, stage="repo-add", error=err_code(added), session=name,
-                            next="登記失敗，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fb)
+        with REGISTER_LOCK:
+            _, shown = orca(["repo", "show", "--repo", f"path:{repo}", "--json"])
+            if not ok(shown):
+                if err_code(shown) != "repo_not_found":
+                    return emit("orca-failed", EXIT_ORCA_FAILED, stage="repo-show", error=err_code(shown), session=name,
+                                next="Orca 回報錯誤，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fb)
+                _, added = orca(["repo", "add", "--path", repo, "--json"])
+                if not ok(added):
+                    return emit("orca-failed", EXIT_ORCA_FAILED, stage="repo-add", error=err_code(added), session=name,
+                                next="登記失敗，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fb)
         create = ["worktree", "create", "--repo", f"path:{repo}", "--name", a.issue, "--parent-worktree", f"path:{repo}",
                   "--base-branch", a.base]
         if a.issue.isdigit() and not a.no_issue_link:
@@ -294,12 +305,47 @@ def launch(a, name):
                     next="找不到 orca 指令，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fb)
 
 
+def launch_or_trace(a, name):
+    try:
+        return launch(a, name)
+    except Exception:
+        print(f"{a.issue}: 腳本出錯\n{traceback.format_exc()}", file=sys.stderr)
+        return 1
+
+
+def split_groups(argv):
+    groups = [[]]
+    for x in argv:
+        if x == "--next":
+            groups.append([])
+        else:
+            groups[-1].append(x)
+    return groups
+
+
 def main(argv=None):
-    a = build_parser().parse_args(argv)
-    error = prepare(a)
-    if error:
-        return emit("usage", EXIT_USAGE, error=error)
-    return launch(a, sub_name(a.abbr, a.issue, open_session_names()))
+    ap = build_parser()
+    jobs = [ap.parse_args(g) for g in split_groups(sys.argv[1:] if argv is None else argv)]
+    errors = [prepare(a) for a in jobs]
+    seen = set()
+    for i, a in enumerate(jobs):
+        key = (a.repo, a.issue.lower())
+        if not errors[i] and key in seen:
+            errors[i] = "同一批裡同一個 repo 的代號重複"
+        seen.add(key)
+    if any(errors):
+        for a, e in zip(jobs, errors):
+            which = {"issue": a.issue} if len(jobs) > 1 else {}
+            emit("usage", EXIT_USAGE, **which, error=e or "同一批有別的 issue 參數有誤，這個沒問題但也沒起")
+        return EXIT_USAGE
+
+    taken = open_session_names()
+    names = []
+    for a in jobs:
+        names.append(sub_name(a.abbr, a.issue, taken))
+        taken.add(names[-1])
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        return max(pool.map(launch_or_trace, jobs, names))
 
 
 if __name__ == "__main__":

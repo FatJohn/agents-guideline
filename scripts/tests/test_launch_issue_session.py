@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -362,6 +364,109 @@ class Deadline(unittest.TestCase):
                 mock.patch.object(lis.time, "monotonic", lambda: clock[0]):
             self.assertEqual(lis.confirm_delivery("h", "p"), "unknown")
         self.assertEqual(len(reads), 2)
+
+
+class Batch(Base):
+    def group(self, issue, brief=None, repo="/r"):
+        if brief is None:
+            brief = self.tmp / f"{issue}.md"
+            brief.write_text(BRIEF)
+        return ["--next", "--repo", repo, "--brief", str(brief), "--issue", issue]
+
+    def run_main(self, orca_fn, *issues):
+        argv = ["--repo", "/r", "--brief", str(self.brief), "--issue", "42"]
+        for i in issues:
+            argv += self.group(i)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(lis, "orca", orca_fn), mock.patch.object(lis, "SESSIONS_DIR", self.sessions), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = lis.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def fake_screen_42(self, args):
+        """兩個 issue 都起成，畫面上都只有 42 的啟動提示：42 送達、43 判不出來。"""
+        if args[:2] == ["terminal", "read"]:
+            return 0, {"ok": True, "result": {"terminal": {"tail": [f"❯ 請讀 {self.brief} 並照做", "⏺ 好"]}}}
+        return 0, {"ok": True, "result": {"worktree": {"path": WT, "branch": "b"}, "terminal": {"handle": "t"}}}
+
+    def test_each_issue_prints_one_line(self):
+        code, out, err = self.run_main(self.fake_screen_42, "43")
+        self.assertEqual(code, lis.EXIT_BRIEF_UNKNOWN, out + err)
+        lines = sorted(out.splitlines())
+        self.assertEqual(len(lines), 2, out)
+        self.assertTrue(lines[0].startswith("brief-unknown: ") and "session=sub-ag-43 " in lines[0], out)
+        self.assertTrue(lines[1].startswith("launched: ") and "session=sub-ag-42 " in lines[1], out)
+
+    def test_one_bad_issue_stops_the_whole_batch_before_orca(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]}, *self.group("43", brief=self.tmp / "none.md"))
+        self.assertEqual(p.returncode, lis.EXIT_USAGE, p.stdout)
+        lines = p.stdout.splitlines()
+        self.assertEqual([l.split(" error=")[0] for l in lines], ["usage: issue=42", "usage: issue=43"])
+        self.assertIn("讀不到 brief", lines[1])
+        self.assertEqual(calls, [])
+
+    def test_duplicate_issue_in_same_repo_is_rejected(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{}]}, *self.group("42"))
+        self.assertEqual(p.returncode, lis.EXIT_USAGE, p.stdout)
+        self.assertIn("代號重複", p.stdout)
+        self.assertEqual(calls, [])
+
+    def test_same_code_in_two_repos_gets_distinct_names(self):
+        names = []
+
+        def fake(args):
+            if args[:2] == ["terminal", "create"]:
+                names.append(shlex.split(args[args.index("--command") + 1])[2])
+            return self.fake_screen_42(args)
+
+        argv = ["--repo", "/r", "--brief", str(self.brief), "--issue", "42", *self.group("42", brief=self.brief, repo="/r2")]
+        with mock.patch.object(lis, "orca", fake), mock.patch.object(lis, "SESSIONS_DIR", self.sessions), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(lis.main(argv), lis.EXIT_OK)
+        self.assertEqual(sorted(names), ["sub-ag-42", "sub-ag-42-2"])
+
+    def test_worktrees_are_created_at_the_same_time(self):
+        # 兩個 create 都到了才放行：依序跑的話第一個會等到逾時，barrier 丟例外
+        barrier = threading.Barrier(2, timeout=5)
+
+        def fake(args):
+            if args[:2] == ["worktree", "create"]:
+                barrier.wait()
+                return 1, {"ok": False, "error": {"code": "reached"}}
+            return 0, {"ok": True, "result": {}}
+
+        code, out, err = self.run_main(fake, "43")
+        self.assertEqual(code, lis.EXIT_ORCA_FAILED, err)
+        self.assertEqual(out.count("error=reached"), 2, out + err)
+
+    def test_unregistered_repo_is_added_once(self):
+        added = []
+
+        def fake(args):
+            if args[:2] == ["repo", "show"]:
+                if added:
+                    return 0, {"ok": True}
+                time.sleep(0.05)
+                return 1, {"ok": False, "error": {"code": "repo_not_found"}}
+            if args[:2] == ["repo", "add"]:
+                added.append(args)
+                return 0, {"ok": True}
+            return 1, {"ok": False, "error": {"code": "stop"}}
+
+        self.run_main(fake, "43")
+        self.assertEqual(len(added), 1)
+
+    def test_crash_in_one_issue_keeps_the_others_line(self):
+        def fake(args):
+            if args[:2] == ["worktree", "create"] and "43" in args:
+                raise RuntimeError("boom")
+            return self.fake_screen_42(args)
+
+        code, out, err = self.run_main(fake, "43")
+        self.assertEqual(code, 1)
+        self.assertIn("launched: ", out)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("43: 腳本出錯", err)
 
 
 if __name__ == "__main__":
