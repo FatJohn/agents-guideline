@@ -1,4 +1,4 @@
-# agents-guideline — a long-lived working system for AI coding agents
+# agents-guideline: an AI coding agent workflow for Claude Code and Codex
 
 Readers: people and AI agents who adopt, install or maintain this system.
 
@@ -6,15 +6,78 @@ Type: entry point (README).
 
 English | [繁體中文](README.zh-TW.md)
 
-What changed lately: new date sections of [`CHANGELOG.md`](CHANGELOG.md) (Chinese only) are mirrored to [Releases](https://github.com/FatJohn/agents-guideline/releases), one release per date; watch the repo for releases to get notified.
+A set of rules, skills, hooks and agent definitions that you install once and that then applies to every project. The agent that did the work does not get to declare it done: a separate agent with a fresh context checks it, and completion claims carry evidence you can rerun.
 
-> **Language note (English README only).** The rules, skills, agent definitions and docs in this repo are written in Traditional Chinese (Taiwan usage). To read them in English, have your own AI agent translate them into a copy, keeping file names, paths and quoted 「」 section titles verbatim, or cross-file references break. This README is self-contained, so you can follow the design without reading Chinese.
+> **Language note: the files you install are in Chinese.** The rules, skills, agent definitions and docs in this repo, including the install guide, are written in Traditional Chinese (Taiwan usage). The Codex entry point also tells the agent to reply in that language; on Claude Code the reply language comes from a setting you choose. To read or use them in English, have your own AI agent translate them into a copy, keeping file names, paths and quoted 「」 section titles verbatim, or cross-file references break. This README is self-contained, so you can follow the design without reading Chinese.
 
 ## What this is
 
 A working system that takes effect once installed into `~/.claude/` or `~/.codex/`. Claude Code and Codex each get one minimal global entry point: six boundaries plus a routing table.
 
 Everything else is split into skills, agent contracts and rubrics, loaded only when needed. The goal is steady, verifiable work from different coding agents.
+
+## Why this workflow exists
+
+Each part answers a problem that shows up when coding agents do long or parallel work.
+
+| Problem | What this system does |
+|---|---|
+| The agent that wrote the change also judges it | Acceptance goes to a fresh-context agent that judges and never produces |
+| "Done" arrives without proof | Reports use three grades; "verified" needs a rerunnable command and its output |
+| Instruction files grow, and every session pays for them | Only what every job needs is always loaded; skills, rubrics and docs load on demand |
+| Long work loses its state between sessions | A handoff card records position, what is done, next steps and risks |
+| An agent merges, publishes or deletes on its own | Outbound and irreversible actions need your authorization, per occasion and per target, with two written exceptions (see [Six boundaries](#six-boundaries)) |
+
+## Who it is for
+
+It suits you if:
+
+- you use Claude Code or Codex daily and want the same working rules in every project;
+- you are willing to review and adapt global agent settings, since this is one maintainer's working setup, published as is;
+- you can read Traditional Chinese, or will have an agent translate a copy.
+
+It does not suit you if:
+
+- you want a zero-configuration install: you edit paths, write a facts file for your machine and merge settings by hand;
+- you only need instructions for one repo: a project `CLAUDE.md` or `AGENTS.md` is enough.
+
+## Quick start for Claude Code and Codex
+
+Installing changes your global agent setup in `~/.claude/`, `~/.codex/` and `~/.agents/`, so it affects every project on the machine. The commands are in [`docs/install.md`](docs/install.md) (Chinese only); these steps are the route through it on macOS and Linux.
+
+1. Clone this repo and note its path. The commands in the guide use the maintainer's path, so set `REPO` to yours.
+2. Create a facts file for your machine by following [`docs/new-host.md`](docs/new-host.md). The files already in `global/shared/hosts/` describe the maintainer's machines.
+3. Back up `~/.claude` or `~/.codex` with the first command of your platform's section.
+4. Run the rest of that section: [Claude Code](docs/install.md#安裝-claude-code) or [Codex](docs/install.md#安裝-codex). For Claude Code, replace `macos.md` with your facts file.
+5. Merge by hand every file reported as 「略過（已存在，需手動處理）」. The commands skip files that already exist, so your own global `CLAUDE.md` or `AGENTS.md` stays and that part is not installed yet.
+6. On Claude Code, add the SessionStart hook to `~/.claude/settings.json` as described in [「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡). Without it the main conversation never gets its route card.
+7. Run the check that follows the commands in the section: one prompt for Claude Code, one named subagent spawn for Codex.
+
+On Windows, use [the PowerShell section](docs/install.md#安裝windowspowershell) as administrator. Its script moves an existing global `CLAUDE.md` and `AGENTS.md` to a dated `.bak` file before linking its own. Other install variants are under [Installation](#installation).
+
+## How it works at a glance
+
+One agent does the work and another judges it.
+
+1. The main conversation, called the controller, writes down acceptance criteria that can be judged pass or fail.
+2. The controller plans and implements the change itself, in its own git worktree. It does not hand implementation to subagents.
+3. It runs the tests or other checks and keeps the commands and output as evidence.
+4. A fresh-context subagent judges the result: a verifier for documents and high-risk work, a code review for most other code changes.
+5. The controller fixes what was found. The verifier's status says whether to stop, fix or get more evidence first.
+6. Merging, publishing and other outbound steps wait for your authorization.
+
+Both platforms share the boundaries, skills and judgment rules. Roles, models, hooks and dispatch details differ; see [Same shape on both platforms](#same-shape-on-both-platforms).
+
+## Beyond a single CLAUDE.md or AGENTS.md
+
+A project's own `CLAUDE.md` or `AGENTS.md` stays in charge: it outranks this system. What you get on top of an instruction file:
+
+- **Separate judging roles**: agent definitions for acceptance, so the judge starts without the author's context.
+- **Load on demand**: the global entry point is a short list of boundaries plus a routing table that points to the rest.
+- **Hooks for some rules**: on Claude Code, for example, one hook blocks the main conversation from editing CI workflows with the Edit and Write tools. Hooks work only after you register them in `settings.json`; most other rules are still text the model has to follow.
+- **Fixed formats between agents**: the same cards for briefs, reports, verdicts and session handoffs.
+
+The price is more setup and more files to maintain than one instruction file.
 
 ## Design concepts
 
@@ -182,7 +245,7 @@ For a new machine (no file in `global/shared/hosts/`), probe it and create its f
 
 How the installed pieces work at runtime (what loads when, what each hook enforces, which `settings.json` fields the system depends on, and what a rebuild has to restore on both sides) is explained in 「運作機制」 of [`docs/design/mechanism.md`](docs/design/mechanism.md).
 
-After pulling, check [`CHANGELOG.md`](CHANGELOG.md) for behavior changes and whether you need to act (Chinese only).
+After pulling, check [`CHANGELOG.md`](CHANGELOG.md) for behavior changes and whether you need to act (Chinese only). New date sections are mirrored to [Releases](https://github.com/FatJohn/agents-guideline/releases), one release per date; watch the repo for releases to get notified.
 
 `docs/install.md`, `docs/new-host.md`, `docs/design/mechanism.md`, `docs/repo-layout.md` and `docs/dispatch.md` exist in Chinese only.
 

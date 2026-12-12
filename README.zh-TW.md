@@ -1,4 +1,4 @@
-# agents-guideline — 給 AI coding agent 的長期工作制度
+# agents-guideline：Claude Code 與 Codex 的 AI coding agent 工作流程
 
 讀者：想採用、安裝或維護這套工作制度的人與 AI agent
 
@@ -6,11 +6,76 @@
 
 [English](README.md) | 繁體中文
 
-最近改了什麼：[`CHANGELOG.md`](CHANGELOG.md) 新的日期段會鏡像到 [Releases](https://github.com/FatJohn/agents-guideline/releases)，一個日期一則；在 repo 的 Watch 選 Releases 就會收到通知。
+一套規則、skill、hook 與 agent 定義，裝一次就套用到每個專案。做事的 agent 不能自己宣稱完成：由另一個 fresh context 的 agent 驗收，完成宣稱要附可以重跑的證據。
+
+> **語言說明：裝進去的檔案是中文。** 本 repo 的規則、skill、agent 定義與文件（含安裝指南）都用繁體中文（台灣用語）寫成。Codex 的入口也指定 agent 用這個語言回覆；Claude Code 的回覆語言由你自己的設定決定。
 
 ## 這是什麼
 
 這是一套裝進 `~/.claude/` 或 `~/.codex/` 就生效的工作制度，給 AI coding agent 遵守。Claude Code 與 Codex 各有一個最小全域入口：六條邊界加一張路由表。其餘內容拆成 skill、agent 合約與 rubric，用到才載入。目標是讓不同的 coding agent 在這個環境穩定產出可驗證的工作。
+
+## 為什麼需要這套工作流程
+
+每個部分各對應一個 coding agent 做長任務或平行工作時會出現的問題。
+
+| 問題 | 這套系統怎麼做 |
+|---|---|
+| 寫的 agent 也是判定對不對的 agent | 驗收交給 fresh context 的 agent，它只判定、不製作 |
+| 說「做完了」卻沒有證據 | 回報分三級；標「已驗證」的要附可重跑的指令與輸出 |
+| 指示檔越寫越長，每個 session 都付成本 | 只有每次開工都需要的內容常駐；skill、rubric 與文件用到才載入 |
+| 長任務換 session 就斷了脈絡 | 交接卡記下所在位置、已完成、下一步與風險 |
+| agent 自己 merge、發佈或刪檔 | 對外與不可逆動作要你授權，逐次、逐對象有效，另有兩個寫明的例外（見[六條邊界](#六條邊界)） |
+
+## 適合誰
+
+適合你，如果：
+
+- 你每天用 Claude Code 或 Codex，想讓每個專案用同一套工作規則；
+- 你願意檢視並調整全域的 agent 設定，因為這是一位維護者自己在用的設定，原樣公開；
+- 你讀得懂繁體中文，或願意請 agent 翻譯一份複本。
+
+不適合你，如果：
+
+- 你要免設定的安裝：這裡要改路徑、替自己的機器寫一份本機事實檔，並手動合併設定；
+- 你只需要一個 repo 的指示：專案自己的 `CLAUDE.md` 或 `AGENTS.md` 就夠了。
+
+## 快速開始：Claude Code 與 Codex
+
+安裝會改到 `~/.claude/`、`~/.codex/` 與 `~/.agents/` 的全域 agent 設定，影響這台機器上的每個專案。指令都在 [`docs/install.md`](docs/install.md)，下面是 macOS 與 Linux 照著走的順序。
+
+1. clone 本 repo 並記下路徑。指南裡的指令寫的是維護者的路徑，把 `REPO` 改成你的。
+2. 照 [`docs/new-host.md`](docs/new-host.md) 替你的機器建一份本機事實檔。`global/shared/hosts/` 既有的檔描述的是維護者的機器。
+3. 用你那個平台段落的第一條指令備份 `~/.claude` 或 `~/.codex`。
+4. 跑完該段其餘指令：[安裝 Claude Code](docs/install.md#安裝-claude-code) 或[安裝 Codex](docs/install.md#安裝-codex)。Claude Code 要把 `macos.md` 換成你的本機事實檔。
+5. 手動合併每個回報「略過（已存在，需手動處理）」的檔。指令遇到已存在的檔會略過，所以你自己的全域 `CLAUDE.md` 或 `AGENTS.md` 會留著，而那部分還沒裝上。
+6. Claude Code 要照[「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡)把 hook 加進 `~/.claude/settings.json`。少了它，主對話拿不到路由卡。
+7. 跑該段指令後面的驗證：Claude Code 是一句 prompt，Codex 是實際建立一次具名 subagent。
+
+Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝windowspowershell)。它的腳本會先把既有的全域 `CLAUDE.md` 與 `AGENTS.md` 搬成帶日期的 `.bak` 檔，再連上自己的。其他安裝方式見[安裝](#安裝)。
+
+## 運作方式一眼看懂
+
+一個 agent 做事，另一個 agent 判定。
+
+1. 主對話（稱為 controller）先寫下能判定過或不過的驗收條件。
+2. controller 在自己的 git worktree 裡規劃並實作，不把實作派給 subagent。
+3. controller 跑測試或其他檢查，留下指令與輸出當證據。
+4. fresh context 的 subagent 判定結果：文件與高風險工作派 verifier，其餘程式碼改動大多派 code review。
+5. controller 修正找到的問題。verifier 回報的狀態決定要停止、修正，還是先補證據。
+6. merge、發佈等對外動作等你授權。
+
+兩個平台共用邊界、skill 與判斷準則；角色、model、hook 與派工細節不同，見[兩平台同構](#兩平台同構)。
+
+## 比單一 CLAUDE.md 或 AGENTS.md 多了什麼
+
+專案自己的 `CLAUDE.md` 或 `AGENTS.md` 仍然優先於這套系統。在指示檔之外，你多得到：
+
+- **獨立的判定角色**：驗收有自己的 agent 定義，判定的一方不帶製作者的脈絡。
+- **按需載入**：全域入口只有一份簡短的邊界清單，加一張指向其餘內容的路由表。
+- **部分規則由 hook 執行**：例如 Claude Code 有一支 hook，擋主對話用 Edit 與 Write 工具改 CI workflow。hook 要在 `settings.json` 登記才生效；其餘規則大多仍是要靠模型遵守的文字。
+- **agent 之間的固定格式**：brief、回報、判定與 session 交接都用同一組卡片。
+
+代價是設定步驟與要維護的檔案都比一份指示檔多。
 
 ## 設計概念
 
@@ -172,7 +237,7 @@ Codex 用 Luna、Terra、Sol 三個由低到高的層級。五個角色都是唯
 
 新機器（`global/shared/hosts/` 沒有它的檔）照 [`docs/new-host.md`](docs/new-host.md)「新機器建檔（5 分鐘探測清單）」探測並建檔。裝好的東西在執行時怎麼運作（什麼時刻載入什麼、每支 hook 補哪條規則、`settings.json` 依賴哪些欄位、重建時兩半各要補什麼）見 [`docs/design/mechanism.md`](docs/design/mechanism.md)「運作機制」。`docs/install.md`、`docs/new-host.md`、`docs/design/mechanism.md`、`docs/repo-layout.md` 只有中文版。
 
-pull 之後制度改了什麼、要不要動手，看 [`CHANGELOG.md`](CHANGELOG.md)。
+pull 之後制度改了什麼、要不要動手，看 [`CHANGELOG.md`](CHANGELOG.md)。新的日期段會鏡像到 [Releases](https://github.com/FatJohn/agents-guideline/releases)，一個日期一則；在 repo 的 Watch 選 Releases 就會收到通知。
 
 ## 目錄地圖
 
