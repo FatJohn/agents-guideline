@@ -68,6 +68,18 @@ One agent does the work and another judges it.
 
 Both platforms share the boundaries, skills and judgment rules. Roles, models, hooks and dispatch details differ; see [Same shape on both platforms](#same-shape-on-both-platforms).
 
+## Example: a gap that passing tests did not show
+
+[PR #172](https://github.com/FatJohn/agents-guideline/pull/172) (in Chinese) is this repo's own work going through the steps above. It fixes a script that reports whether an agent session is still running; a cleanup check relies on the answer before it deletes the session's worktree.
+
+1. The controller fixed a false "still running" result. All 16 tests passed.
+2. A verifier returned `OPEN`, and a separate code review listed four findings. One verifier finding: the fix accepted more kinds of log record as "finished" than the script's help text said.
+3. The controller narrowed the condition, and all 16 tests passed again.
+4. A second verifier pass returned `OPEN` as well. It removed one of the new conditions, and every test still passed, so nothing would have caught a later edit that let the cleanup check treat a working session as idle.
+5. The controller added the missing test cases and showed that the suite now fails without that condition. That closed the review without a third pass.
+
+The PR description ends with one line that records each review, its verdict and the commit it judged.
+
 ## Beyond a single CLAUDE.md or AGENTS.md
 
 A project's own `CLAUDE.md` or `AGENTS.md` stays in charge: it outranks this system. What you get on top of an instruction file:
