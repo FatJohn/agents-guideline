@@ -46,6 +46,9 @@ FAKE_ORCA = textwrap.dedent(r'''
         out = sc["create"] if st["registered"] else {"ok": False, "error": {"code": "agent_session_operation_unknown"}}
     elif a[:2] == ["terminal", "create"]:
         out = sc.get("terminal", {"ok": True, "result": {"terminal": {"handle": "term_x"}}})
+        if isinstance(out, str):
+            print(out)
+            sys.exit(1)
     elif a[:2] == ["terminal", "read"]:
         reads = sc["reads"]
         r = reads[min(st["i"], len(reads) - 1)]
@@ -214,6 +217,25 @@ class Delivery(Base):
         self.assertEqual(self.sends(calls), [])
         self.assertEqual(len([c for c in calls if "--screen" in c]), 1)
 
+    def test_menu_after_the_prompt_is_not_delivered(self):
+        for menu in (["Do you want to proceed?"], ["❯ 1. Yes", "  2. No"]):
+            with self.subTest(menu=menu):
+                p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED + menu}]})
+                self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
+                self.assertIn("權限確認", p.stdout)
+                self.assertEqual(self.sends(calls), [])
+
+    def test_shell_prompt_glyph_is_not_an_empty_claude_prompt(self):
+        shell = ["Last login: today", "❯"]
+        _, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": shell}, {"screen": shell}, {"screen": DELIVERED}]})
+        self.assertEqual(self.sends(calls), [])
+
+    def test_echo_in_a_glyph_shell_does_not_hide_the_empty_claude_prompt(self):
+        screen = ["❯ claude -n sub-ag-42 -- '請讀 {brief} 並照做'"] + EMPTY
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": screen}, {"screen": screen}, {"screen": RESENT}]})
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.sends(calls), [f"請讀 {self.brief} 並照做"])
+
     def test_no_handle_is_unknown(self):
         for term in ({"ok": True, "result": {}}, {"ok": False, "error": {"code": "runtime_timeout"}}):
             with self.subTest(term=term):
@@ -289,6 +311,9 @@ class Launch(Base):
         p, _ = self.run_launch({"create": create_ok(), "terminal": {"ok": False, "error": {"code": "boom"}}, "reads": [{}]})
         self.assertEqual(p.returncode, lis.EXIT_ORCA_FAILED, p.stdout)
         self.assertIn("stage=terminal error=boom", p.stdout)
+        plain, _ = self.run_launch({"create": create_ok(), "terminal": "error: unknown option --command", "reads": [{}]})
+        self.assertEqual(plain.returncode, lis.EXIT_ORCA_FAILED, plain.stdout)
+        self.assertIn("stage=terminal error=no-json", plain.stdout)
         self.assertIn(f"|| fallback: cd {WT} && claude -n sub-ag-42 --model claude-opus-5-5 --effort medium -- ", p.stdout)
 
     def test_unregistered_repo_is_added_before_create_without_retry(self):
@@ -325,6 +350,18 @@ class Launch(Base):
         p, _ = self.run_launch({"create": create_ok(), "reads": [{}]})
         self.assertEqual(p.returncode, lis.EXIT_NO_ORCA, p.stdout + p.stderr)
         self.assertIn("|| fallback: ", p.stdout)
+
+    def test_terminal_create_timeout_is_unknown_not_failed(self):
+        def fake(args):
+            if args[:2] == ["terminal", "create"]:
+                return None, None
+            return 0, {"ok": True, "result": {"worktree": {"path": WT, "branch": "b"}}}
+
+        out = io.StringIO()
+        with mock.patch.object(lis, "orca", fake), mock.patch.object(lis, "SESSIONS_DIR", self.sessions), contextlib.redirect_stdout(out):
+            code = lis.main(["--repo", "/r", "--brief", str(self.brief), "--issue", "42"])
+        self.assertEqual(code, lis.EXIT_BRIEF_UNKNOWN, out.getvalue())
+        self.assertNotIn("fallback", out.getvalue())
 
     def test_read_timeout_after_create_reports_worktree(self):
         real = subprocess.run
