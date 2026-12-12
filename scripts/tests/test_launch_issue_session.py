@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,7 @@ FAKE_ORCA = textwrap.dedent(r'''
     import json, os, sys
     sc = json.load(open(os.environ["FAKE_ORCA_SCENARIO"]))
     state_p = os.environ["FAKE_ORCA_STATE"]
-    st = json.load(open(state_p)) if os.path.exists(state_p) else {"i": 0, "renamed": False, "registered": sc.get("registered", True)}
+    st = json.load(open(state_p)) if os.path.exists(state_p) else {"i": 0, "registered": sc.get("registered", True)}
     a = sys.argv[1:]
     with open(os.environ["FAKE_ORCA_LOG"], "a") as f:
         f.write(json.dumps(a) + "\n")
@@ -41,13 +42,13 @@ FAKE_ORCA = textwrap.dedent(r'''
             out = {"ok": False, "error": {"code": "add_failed"}}
     elif a[:2] == ["worktree", "create"]:
         out = sc["create"] if st["registered"] else {"ok": False, "error": {"code": "agent_session_operation_unknown"}}
+    elif a[:2] == ["terminal", "create"]:
+        out = sc.get("terminal", {"ok": True, "result": {"terminal": {"handle": "term_x"}}})
     elif a[:2] == ["terminal", "read"]:
         reads = sc["reads"]
         r = reads[min(st["i"], len(reads) - 1)]
         if "--screen" in a:
             lines = list(r.get("screen", []))
-            if st["renamed"]:
-                lines += sc.get("after_rename", [])
             st["i"] += 1
             out = term(lines, source="screen")
         elif "--cursor" in a:
@@ -56,9 +57,6 @@ FAKE_ORCA = textwrap.dedent(r'''
             extra = {"limited": True, "oldestCursor": 0} if r.get("older") else {}
             out = term(r.get("stream", []), **extra)
     elif a[:2] == ["terminal", "send"]:
-        text = a[a.index("--text") + 1]
-        if text.startswith("/rename"):
-            st["renamed"] = True
         out = {"ok": True, "result": {"send": {"prompt": {"stages": sc.get("send_stages", ["input_accepted"])}}}}
     json.dump(st, open(state_p, "w"))
     print(json.dumps(out))
@@ -74,12 +72,13 @@ BUSY_NO_BRIEF = ["⏺ Running tests…", "  ⎿  ok", "❯"]
 RESENT = ["❯ 請讀 {brief} 並照做", "⏺ 好"]
 
 
-def create_ok(handle_top=None, handle_launch="term_x"):
-    res = {"worktree": {"path": WT, "branch": "refs/heads/me/42", "createdWithAgent": "claude"},
-           "launch": {"outcome": {"kind": "terminal", "handle": handle_launch}}}
-    if handle_top is not None:
-        res["agentTerminalHandle"] = handle_top
-    return {"ok": True, "result": res}
+# 信任對話框：畫面上方還留著 shell 回顯的啟動指令，裡面也有啟動提示那一句（2026-12-12 實跑的形狀）
+TRUST = ["~/r JohnShu/42 claude -n sub-ag-42 --model claude-opus-5-5 --effort medium -- '請讀 {brief} 並照做'",
+         " Accessing workspace:", " ❯ No, exit", "   Yes, I trust this folder and its repository"]
+
+
+def create_ok():
+    return {"ok": True, "result": {"worktree": {"path": WT, "branch": "refs/heads/me/42", "createdWithAgent": None}}}
 
 
 class Base(unittest.TestCase):
@@ -118,34 +117,35 @@ class Base(unittest.TestCase):
     def creates(calls):
         return [c for c in calls if c[:2] == ["worktree", "create"]]
 
+    @staticmethod
+    def claude_argv(calls):
+        """terminal create 的 --command 交給 shell 拆開後的 argv。"""
+        return [shlex.split(c[c.index("--command") + 1]) for c in calls if c[:2] == ["terminal", "create"]]
+
 
 class Delivery(Base):
     def test_delivered_on_first_read(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         line = p.stdout.strip()
         self.assertEqual(len(p.stdout.splitlines()), 1)
-        for part in [f"worktree={WT}", "branch=me/42", "terminal=term_x", "session=sub-ag-42", "brief=delivered", "rename=confirmed"]:
+        for part in [f"worktree={WT}", "branch=me/42", "terminal=term_x", "session=sub-ag-42", "brief=delivered", "rename=at-launch"]:
             self.assertIn(part, line)
         self.assertTrue(line.startswith("launched: "))
-        self.assertEqual(self.sends(calls), ["/rename sub-ag-42"])
+        self.assertEqual(self.sends(calls), [])
 
     def test_long_brief_prompt_is_only_the_read_sentence(self):
         body = "\n".join(f"第 {i} 行：brief 內文" for i in range(60))
         self.brief.write_text(BRIEF + body + "\n")
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": BUSY_NO_BRIEF[:1] + DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": BUSY_NO_BRIEF[:1] + DELIVERED}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn("brief=delivered", p.stdout)
-        c = self.creates(calls)[0]
-        self.assertEqual(c[c.index("--prompt") + 1], f"請讀 {self.brief} 並照做")
+        self.assertEqual(self.claude_argv(calls)[0][-1], f"請讀 {self.brief} 並照做")
 
     def test_wrapped_prompt_line_counts_as_delivered(self):
         sent = f"請讀 {self.brief} 並照做"
         cut = len(sent) // 2
-        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": ["❯ " + sent[:cut], "  " + sent[cut:], "⏺ Read(42.md)"]}],
-                                "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": ["❯ " + sent[:cut], "  " + sent[cut:], "⏺ Read(42.md)"]}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn("brief=delivered", p.stdout)
 
@@ -160,14 +160,12 @@ class Delivery(Base):
         self.assertEqual(self.sends(calls), [])
 
     def test_two_empty_prompts_resend_once(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": EMPTY}, {"screen": RESENT}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": EMPTY}, {"screen": RESENT}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn("brief=resent", p.stdout)
         resends = [s for s in self.sends(calls) if s.startswith("請讀")]
         self.assertEqual(resends, [f"請讀 {self.brief} 並照做"])
-        c = self.creates(calls)[0]
-        self.assertEqual(resends, [c[c.index("--prompt") + 1]])
+        self.assertEqual(resends, [self.claude_argv(calls)[0][-1]])
 
     def test_one_empty_then_agent_output_does_not_resend(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": BUSY_NO_BRIEF}]})
@@ -175,17 +173,16 @@ class Delivery(Base):
         self.assertEqual(self.sends(calls), [])
 
     def test_non_consecutive_empty_prompts_do_not_resend(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": BOOTING}, {"screen": EMPTY}, {"screen": DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": EMPTY}, {"screen": BOOTING}, {"screen": EMPTY}, {"screen": DELIVERED}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn("brief=delivered", p.stdout)
         self.assertFalse([s for s in self.sends(calls) if s.startswith("請讀")])
 
-    def test_undeterminable_does_not_resend_or_rename(self):
+    def test_undeterminable_does_not_resend(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": BUSY_NO_BRIEF}]})
         self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
         self.assertTrue(p.stdout.startswith("brief-unknown: "))
-        self.assertIn("brief=unknown rename=not-sent", p.stdout)
+        self.assertIn("brief=unknown rename=at-launch", p.stdout)
         self.assertEqual(self.sends(calls), [])
 
     def test_resend_not_confirmed_is_unknown_and_not_repeated(self):
@@ -194,53 +191,34 @@ class Delivery(Base):
         self.assertEqual(len([s for s in self.sends(calls) if s.startswith("請讀")]), 1)
 
     def test_booting_then_delivered(self):
-        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": BOOTING}, {"screen": DELIVERED}],
-                                "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": BOOTING}, {"screen": DELIVERED}]})
         self.assertEqual(p.returncode, 0, p.stdout)
 
     def test_first_line_only_in_older_output(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"older": DELIVERED[:1], "stream": ["⏺ 已在跑"], "screen": BUSY_NO_BRIEF}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"older": DELIVERED[:1], "stream": ["⏺ 已在跑"], "screen": BUSY_NO_BRIEF}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertTrue(any("--cursor" in c for c in calls))
         self.assertFalse([s for s in self.sends(calls) if s.startswith("請讀")])
 
-    def test_handle_prefers_agent_terminal_handle(self):
-        p, _ = self.run_launch({"create": create_ok(handle_top="term_top"), "reads": [{"screen": DELIVERED}],
-                                "after_rename": ["Session renamed to: sub-ag-42"]})
-        self.assertIn("terminal=term_top", p.stdout)
-
-    def test_null_agent_terminal_handle_falls_back_to_launch_outcome(self):
-        p, _ = self.run_launch({"create": create_ok(handle_top=None, handle_launch="term_launch"), "reads": [{"screen": DELIVERED}],
-                                "after_rename": ["Session renamed to: sub-ag-42"]})
-        self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn("terminal=term_launch", p.stdout)
-
-
-class Rename(Base):
-    def test_statusline_session_field_counts(self):
-        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                "after_rename": ["   Session: sub-ag-42  Model: Opus 5.5"]})
-        self.assertEqual(p.returncode, 0, p.stdout)
-
-    def test_prefix_of_other_name_does_not_count(self):
-        p, _ = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                "after_rename": ["   Session: sub-ag-420  Model: Opus 5.5"]})
-        self.assertEqual(p.returncode, lis.EXIT_RENAME_UNCONFIRMED, p.stdout)
-
-    def test_unconfirmed_rename(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
-        self.assertEqual(p.returncode, lis.EXIT_RENAME_UNCONFIRMED, p.stdout)
-        self.assertIn("rename=unconfirmed", p.stdout)
-        self.assertEqual(self.sends(calls), ["/rename sub-ag-42"])
-
-    def test_menu_on_screen_skips_rename(self):
-        menu = DELIVERED + ["Do you want to proceed?", "❯ 1. Yes", "  2. No"]
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": menu}]})
-        self.assertEqual(p.returncode, lis.EXIT_RENAME_UNCONFIRMED, p.stdout)
-        self.assertIn("rename=skipped-menu", p.stdout)
-        self.assertIn("權限確認", p.stdout)
+    def test_echoed_launch_command_is_not_delivery(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"stream": TRUST[:1], "screen": TRUST[:1]}]})
+        self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
         self.assertEqual(self.sends(calls), [])
+
+    def test_trust_dialog_is_reported_at_once_and_not_answered(self):
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"stream": TRUST, "screen": TRUST}]})
+        self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
+        self.assertIn("信任資料夾的對話框", p.stdout)
+        self.assertEqual(self.sends(calls), [])
+        self.assertEqual(len([c for c in calls if "--screen" in c]), 1)
+
+    def test_no_handle_is_unknown(self):
+        for term in ({"ok": True, "result": {}}, {"ok": False, "error": {"code": "runtime_timeout"}}):
+            with self.subTest(term=term):
+                p, _ = self.run_launch({"create": create_ok(), "terminal": term, "reads": [{}]})
+                self.assertEqual(p.returncode, lis.EXIT_BRIEF_UNKNOWN, p.stdout)
+                self.assertIn(f"worktree={WT}", p.stdout)
+                self.assertNotIn("fallback", p.stdout)
 
 
 class Names(Base):
@@ -251,12 +229,11 @@ class Names(Base):
         self.assertEqual(lis.sub_name("wpp", "LAB-2464", set()), "sub-wpp-lab-2464")
 
     def test_name_from_open_sessions_and_report_to(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42-2"]},
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]},
                                    sessions=[{"name": "sub-ag-42"}, {"name": "main-ag-1211-1"}])
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn("session=sub-ag-42-2", p.stdout)
-        self.assertEqual(self.sends(calls), ["/rename sub-ag-42-2"])
+        self.assertEqual(self.claude_argv(calls)[0][1:3], ["-n", "sub-ag-42-2"])
 
     def test_missing_brief_fails_before_any_orca_call(self):
         self.brief.unlink()
@@ -285,26 +262,35 @@ class Names(Base):
 
 class Launch(Base):
     def test_model_and_effort_always_passed(self):
-        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
+        self.assertEqual(self.claude_argv(calls), [["claude", "-n", "sub-ag-42", "--model", "claude-opus-5-5", "--effort", "medium",
+                                                    "--", f"請讀 {self.brief} 並照做"]])
+        t = next(c for c in calls if c[:2] == ["terminal", "create"])
+        self.assertEqual(t[t.index("--worktree") + 1], f"path:{WT}")
         c = self.creates(calls)[0]
-        self.assertEqual(c[c.index("--model") + 1], "claude-opus-5-5")
-        self.assertEqual(c[c.index("--effort") + 1], "medium")
         self.assertEqual(c[c.index("--base-branch") + 1], "origin/main")
+        self.assertEqual(c[c.index("--parent-worktree") + 1], "path:/r")
         self.assertEqual(c[c.index("--issue") + 1], "42")
-        for flag in ["--surface", "--parent-worktree", "--prompt", "--json"]:
-            self.assertIn(flag, c)
-        self.assertLess(c.index("--effort"), c.index("--prompt"))
+        self.assertNotIn("--agent", c)
 
     def test_model_override_keeps_effort(self):
         _, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]}, "--model", "claude-fable-5-2")
-        c = self.creates(calls)[0]
-        self.assertEqual(c[c.index("--model") + 1], "claude-fable-5-2")
-        self.assertEqual(c[c.index("--effort") + 1], "medium")
+        self.assertEqual(self.claude_argv(calls)[0][3:7], ["--model", "claude-fable-5-2", "--effort", "medium"])
+
+    def test_brief_path_with_quote_and_space_survives_the_shell(self):
+        self.brief = self.tmp / "it's 42.md"
+        self.brief.write_text(BRIEF)
+        _, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
+        self.assertEqual(self.claude_argv(calls)[0][-1], f"請讀 {self.brief} 並照做")
+
+    def test_terminal_failure_prints_fallback_in_that_worktree(self):
+        p, _ = self.run_launch({"create": create_ok(), "terminal": {"ok": False, "error": {"code": "boom"}}, "reads": [{}]})
+        self.assertEqual(p.returncode, lis.EXIT_ORCA_FAILED, p.stdout)
+        self.assertIn("stage=terminal error=boom", p.stdout)
+        self.assertIn(f"|| fallback: cd {WT} && claude -n sub-ag-42 --model claude-opus-5-5 --effort medium -- ", p.stdout)
 
     def test_unregistered_repo_is_added_before_create_without_retry(self):
-        p, calls = self.run_launch({"registered": False, "create": create_ok(), "reads": [{"screen": DELIVERED}],
-                                    "after_rename": ["Session renamed to: sub-ag-42"]})
+        p, calls = self.run_launch({"registered": False, "create": create_ok(), "reads": [{"screen": DELIVERED}]})
         self.assertEqual(p.returncode, 0, p.stdout)
         kinds = [c[:2] for c in calls[:3]]
         self.assertEqual(kinds, [["repo", "show"], ["repo", "add"], ["worktree", "create"]])
@@ -351,7 +337,7 @@ class Launch(Base):
         env = {"FAKE_ORCA_SCENARIO": str(sc), "FAKE_ORCA_STATE": str(self.tmp / "state.json"), "FAKE_ORCA_LOG": str(self.tmp / "log")}
         out = io.StringIO()
         with mock.patch.dict(os.environ, env), mock.patch.object(lis, "ORCA", str(self.fake)), \
-                mock.patch.object(lis, "SESSIONS_DIR", self.sessions), mock.patch.object(lis, "POLL_SECONDS", 0), \
+                mock.patch.object(lis, "SESSIONS_DIR", self.sessions), mock.patch.object(lis, "BOOT_POLL_SECONDS", 0), \
                 mock.patch.object(lis.subprocess, "run", fake_run), contextlib.redirect_stdout(out):
             code = lis.main(["--repo", "/r", "--brief", str(self.brief), "--issue", "42"])
         self.assertEqual(code, lis.EXIT_BRIEF_UNKNOWN, out.getvalue())
@@ -359,8 +345,23 @@ class Launch(Base):
         self.assertIn("terminal=term_x", out.getvalue())
 
     def test_exit_codes_distinct(self):
-        codes = {lis.EXIT_OK, lis.EXIT_USAGE, lis.EXIT_NO_ORCA, lis.EXIT_ORCA_FAILED, lis.EXIT_BRIEF_UNKNOWN, lis.EXIT_RENAME_UNCONFIRMED}
-        self.assertEqual(len(codes), 6)
+        codes = {lis.EXIT_OK, lis.EXIT_USAGE, lis.EXIT_NO_ORCA, lis.EXIT_ORCA_FAILED, lis.EXIT_BRIEF_UNKNOWN}
+        self.assertEqual(len(codes), 5)
+
+
+class Deadline(unittest.TestCase):
+    def test_hung_reads_stop_at_the_deadline(self):
+        clock, reads = [0], []
+
+        def hung_read(handle):
+            reads.append(handle)
+            clock[0] += 60
+            return [], []
+
+        with mock.patch.object(lis, "read_all", hung_read), mock.patch.object(lis.time, "sleep", lambda s: None), \
+                mock.patch.object(lis.time, "monotonic", lambda: clock[0]):
+            self.assertEqual(lis.confirm_delivery("h", "p"), "unknown")
+        self.assertEqual(len(reads), 2)
 
 
 if __name__ == "__main__":

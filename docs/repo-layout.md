@@ -109,7 +109,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/parallel-usage.py` | 量平行寫入派工的群組與 worktree 派工次數 |
 | `scripts/stall-check.py` | 列出本機每個 claude session 的靜默時間與卡住的位置（盤點 session 用） |
 | `scripts/issue-status.py` | 一次列出一或多個 repo 每個 issue worktree 的狀態；`--watch` 持續監看、某個 worktree 交付時才印一行（盤點 session 用，對 repo 唯讀） |
-| `scripts/launch-issue-session.py` | 起一個 Claude issue session：Orca 登記檢查、建立與啟動、brief 送達確認、`/rename`，印一行結果（盤點 session 用） |
+| `scripts/launch-issue-session.py` | 起一個 Claude issue session：Orca 登記檢查、建 worktree、以 `claude -n` 啟動並命名、brief 送達確認，印一行結果（盤點 session 用） |
 | `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」） |
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |
 | `scripts/merge-gate.py` | issue session 在條件式 merge 前跑的判定：授權引用、個人 repo、CI、review 留言、驗收狀態，唯讀 |
