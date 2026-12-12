@@ -106,5 +106,8 @@ t "bare claude -n -> allow"                  0 "$(j "cd /r && claude -n x 'hi'")
 t "commit message quoting the launch -> allow" 0 "$(j "git commit -m \"orca terminal create --command 'claude -n x'\"")"
 t "comment quoting the launch -> allow"      0 "$(j "# $TC \"claude -n x\"")"
 t "heredoc quoting the launch -> allow"      0 "$(j $'cat > b.md <<\'EOF\'\n'"$TC \"claude -n x 'hi'\""$'\nEOF')"
+stub=$(mktemp -d); printf '#!/bin/sh\nexit 127\n' > "$stub/awk"; chmod +x "$stub/awk"
+PATH="$stub:$PATH" t "awk fails on a claude -n launch -> fail-open exit 1" 1 "$(j "$TC \"claude -n x 'hi'\"")"
+rm -r "$stub"
 t "garbage stdin -> fail-open exit 1"        1 'not json'
 echo "failures=$fail"; [ "$fail" = 0 ]

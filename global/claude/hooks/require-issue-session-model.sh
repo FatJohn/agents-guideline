@@ -38,7 +38,7 @@
 #   flags come before --prompt (the documented order).
 #   Other agents (`--agent codex`) are not checked: their model flags are theirs.
 #
-# Fail-open on purpose: if jq is missing or stdin is unparsable we exit 1
+# Fail-open on purpose: if jq is missing, stdin is unparsable or awk fails we exit 1
 # (non-blocking error, visible in the transcript) and the tool call proceeds.
 #
 # Optional audit log: set ISSUE_SESSION_MODEL_LOG=/path/to/file to append one
@@ -243,8 +243,11 @@ named_launch() {
 }
 if [ "$decision" = "allow" ] && [ "$tool" = "Bash" ]; then
   case "$cmd" in
-    *orca*claude*)
-      named=$(printf '%s' "$input" | jq -r '.tool_input.command' | tr -d '\r' | named_launch)
+    *orca*terminal*create*claude*)
+      named=$(printf '%s' "$input" | jq -r '.tool_input.command' | tr -d '\r' | named_launch) || {
+        echo "require-issue-session-model: awk failed, claude -n launch guard did not run" >&2
+        exit 1
+      }
       case "$named" in
         '') ;;
         ok) reason="claude-launch" ;;
