@@ -10,6 +10,8 @@
 
 ## 2026-12-13
 
+- **Codex 主對話的換手門檻改成 300K 與視窗 75% 取小的，並附上自己量 context 的指令**（票 #185）：原本的 300K 比 `gpt-5.6-luna` 的視窗（258,400）還大，session 會先被 auto compact（244,800）。現在 luna 到 193,800、`gpt-6.1-terra` 到 300K 時，controller 寫交接卡並啟動接手 session。指令在 `global/codex/rules/dispatch.md` §1「量主對話 context」，需要 `jq`。Claude 端的 300K 不變。symlink 安裝 pull 後開新 session 即生效，已在跑的 Codex session 不會自己換規則。
+
 - **Claude 的旁支查詢一律用 `model: sonnet`，不再派 haiku**（#186）：`Explore`（答案在檔案裡）從 haiku 改成 sonnet，`general-purpose`（要歸納推理或落檔）維持 sonnet；controller 只選 agent 類型。Codex 的 `scanner`／`explorer` 不變。symlink 安裝 pull 後開新 session 即生效，不必動手。
 
 - **Codex 另開或接手 issue 與旁支 session 時固定帶 `gpt-5.6-luna`／`max`**（#183），不再沿用主對話的模型設定；使用者當次點名別的值時照點名的。改用 Codex thread 時只帶工具有提供的參數，帶不了的在回報寫明。接手主對話與新 main 仍沿用 Codex 設定。啟動後從新 session 的 rollout 核對實際 model 與 effort。無需額外設定。
