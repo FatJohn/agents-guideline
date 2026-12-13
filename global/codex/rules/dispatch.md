@@ -68,19 +68,19 @@ controller 自己做實作、修 bug、重構、文件與規劃；subagent 只�
 2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。
 3. **互動啟動**。使用者明示容器時優先照指定容器開，不能滿足就回報。未指定且 `ORCA_TERMINAL_HANDLE` 非空時，新 main、接手、旁支與 issue 即使同 cwd 也一律在 Orca 開獨立互動分頁。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。
    - **Orca**：有來源 handle 時先用 `orca terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json` 記下 `result.terminal.handle` 與 `tabId`。用 `orca terminal list --worktree "path:<目錄>" --json` 記下目標 checkout 已有的 handle 與分頁。來源 handle 非空卻查不到來源分頁，或無法確認目標已登記，就停下回報。從 Orca 外啟動且無來源 handle 時只比對目標清單。
-   - **建立 Orca 分頁**：獨立 issue 與旁支 session 執行下面這條，model 與 effort 必帶（不帶會吃 `~/.codex/config.toml` 的預設，跟主對話同一個值）。使用者當次點名別的值時只換那兩個值：
+   - **建立 Orca 分頁**：獨立 issue 與旁支 session，以及接手這兩種 session 時，執行下面這條，model 與 effort 必帶（不帶會吃 `~/.codex/config.toml` 的預設，跟主對話同一個值）。使用者當次點名別的值時只換那兩個值：
 
      ```bash
      orca terminal create --worktree "path:<目錄>" --title "<名稱>" --focus --json \
        --command "codex -C '<目錄>' -m gpt-5.6-luna -c 'model_reasoning_effort=\"max\"' '請讀 <絕對路徑> 並照做'"
      ```
 
-     接手與新 main 是主對話的延續，用同一條但拿掉 `-m` 與 `-c` 兩組參數，沿用 Codex 設定；使用者點名值時才帶。兩處目錄用同一個絕對路徑。外層用雙引號、內層參數用單引號，effort 值的雙引號寫成 `\"`；目錄或路徑含單引號、雙引號、`$` 或反引號時要另外跳脫。不帶 Claude 的模型、effort、`-n` 或 `--next`。
-   - **Codex thread**：在非 Orca 環境且未指定容器，或使用者明示要 Codex thread 時，仍須使用者明確要求另開任務且目標就是工具繼承的 cwd，才可用 `create_thread`。issue 與旁支 thread 逐一看工具有沒有 `model` 與 effort 參數：有哪個就帶上面 Orca 指令的那個值，沒有的那個在回報寫明帶不了、沿用預設。不同目錄不可只靠 prompt 要求換目錄。在非 Orca 環境未指定容器且 thread 不適用時，可在已登記的 Orca 依上列步驟啟動。
+     接手主對話（含盤點 session）與新 main 是主對話的延續，用同一條但拿掉 `-m` 與 `-c` 兩組參數，沿用 Codex 設定；使用者點名值時才帶。兩處目錄用同一個絕對路徑。外層用雙引號、內層參數用單引號，effort 值的雙引號寫成 `\"`；目錄或路徑含單引號、雙引號、`$` 或反引號時要另外跳脫。不帶 Claude 的模型、effort、`-n` 或 `--next`。
+   - **Codex thread**：在非 Orca 環境且未指定容器，或使用者明示要 Codex thread 時，仍須使用者明確要求另開任務且目標就是工具繼承的 cwd，才可用 `create_thread`。issue 與旁支 thread（含接手這兩種）逐一看工具有沒有 `model` 與 effort 參數：有哪個就帶上面 Orca 指令的那個值，沒有的那個在回報寫明帶不了、沿用預設。不同目錄不可只靠 prompt 要求換目錄。在非 Orca 環境未指定容器且 thread 不適用時，可在已登記的 Orca 依上列步驟啟動。
 4. **確認送達**。按所選容器驗證，分開回報提示送達與讀完檔案。
    - Orca 用 `orca terminal show --terminal <新 handle> --json` 讀回。新 `handle` 與 `tabId` 都須非空，兩者都要與來源及啟動前清單中的對應值不同。`worktreePath` 須與目標 checkout 的實體路徑一致，確認分頁已連線且可互動（`connected`、`writable` 皆為 true）。只有背景 handle、同頁分割、標題或 thread 都不算新分頁。
    - 用 `orca terminal read --terminal <新 handle> --screen --json` 在該分頁的 Codex 對話核對含正確絕對路徑的使用者提示。shell 回顯、未送出的輸入、權限畫面或建立成功都不足以判定。選用 thread 時用 `read_thread` 核對新對話與同一提示，其他容器也要讀回新 session、目標目錄與提示。
-   - **核對 model／effort**：提示送出後讀新 session 的 rollout，取 `turn_context` 的 `model` 與 `effort`，與啟動指令帶的值（接手與新 main 為 Codex 設定值）比對。rollout 在 `~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`，挑啟動後新增、`session_meta` 的 `cwd` 是目標目錄且使用者提示含該絕對路徑的那一個，不只憑最新時間挑：`jq -c 'select(.type=="turn_context").payload | {cwd, model, effort}' <rollout 檔>`。分頁底部狀態列也可能顯示，但被對話框蓋住時讀不到，啟動畫面的 header 不印這兩個值。值不符或讀不到就回報，不重開分頁。
+   - **核對 model／effort**：提示送出後讀新 session 的 rollout，取 `turn_context` 的 `model` 與 `effort`，與啟動指令帶的值（接手主對話與新 main 為 Codex 設定值）比對。rollout 在 `~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`，挑啟動後新增、`session_meta` 的 `cwd` 是目標目錄且使用者提示含該絕對路徑的那一個，不只憑最新時間挑：`jq -c 'select(.type=="turn_context").payload | {cwd, model, effort}' <rollout 檔>`。分頁底部狀態列也可能顯示，但被對話框蓋住時讀不到，啟動畫面的 header 不印這兩個值。值不符或讀不到就回報，不重開分頁。
    - 啟動失敗、逾時或狀態不明時先查原分頁或原 thread，不重開、不重送、不改用其他容器。Orca 沒拿到 handle 就比對啟動前後清單，逐一查候選分頁，不憑最新時間猜。列出已有識別碼與卡點，只有確認尚未啟動且無法開互動分頁時才提供可貼上的指令與建議名稱，明說未啟動。
 5. **收結果**。接手盤點或查進度時跑 `python3 <REPO>/scripts/issue-status.py --repo <主 checkout>`，多個 repo 重複帶 `--repo`。交接卡列未清 worktree 與查詢指令。使用者要求持續監看時，依本次工具提供的等待方式持續查詢，不能把單次查詢說成已掛監看。依交付檔、git 與 PR 判定，不能從 thread 狀態、看板或終端靜默推定完成。交付後照 skill §3 跑清理檢查，Codex issue session 還開著就先問，不以閒置推定可清。
 

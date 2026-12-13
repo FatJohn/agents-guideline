@@ -53,8 +53,8 @@ class CodexSessionRules(unittest.TestCase):
                 "-c", 'model_reasoning_effort="max"', "請讀 <絕對路徑> 並照做",
             ],
         )
-        self.assertRegex(self.rules, r"獨立 issue 與旁支 session.*model 與 effort 必帶")
-        self.assertRegex(self.rules, r"接手與新 main.*拿掉 `-m` 與 `-c`.*沿用 Codex 設定")
+        self.assertRegex(self.rules, r"獨立 issue 與旁支 session，以及接手這兩種 session 時.*model 與 effort 必帶")
+        self.assertRegex(self.rules, r"接手主對話.*與新 main.*拿掉 `-m` 與 `-c`.*沿用 Codex 設定")
 
     def test_model_and_effort_are_read_back(self):
         self.assertRegex(self.rules, r"rollout.*`turn_context`.*`model`.*`effort`")
