@@ -134,7 +134,7 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/AGENTS.md`「邊界」3：對外或不可逆動作需當次授權 | 注入文字 | — | Claude 端同為注入文字，但另有 permissions、auto mode 分類器與 `block-ci-edit.sh` 擋一部分；Codex 端能擋的是本機 `~/.codex/config.toml` 的 sandbox／approval 與 `~/.codex/rules/*.rules` 命令規則，都不在本 repo |
 | `global/codex/AGENTS.md`「邊界」4：驗證不自驗 | 注入文字 | — | 與 Claude 端相同：不派驗收角色沒有東西會失敗。fallback 的身份標記規則在 `dispatch.md` §0 |
 | `global/codex/AGENTS.md`「邊界」5：同一 working tree 一個寫入者 | 注入文字 | — | 與 Claude 端相同 |
-| `global/codex/AGENTS.md`「邊界」6：長任務留可恢復脈絡 | 注入文字 | — | Claude 端另有 `context-size-nudge.sh` 跨門檻提醒；Codex 端只有文字：本條、`handoff` skill §4「session 交接卡」的何時寫，以及 `dispatch.md` §1 的 300K 分流 |
+| `global/codex/AGENTS.md`「邊界」6：長任務留可恢復脈絡 | 注入文字 | — | Claude 端另有 `context-size-nudge.sh` 跨門檻提醒；Codex 端只有文字：本條、`handoff` skill §4「session 交接卡」的何時寫，以及 `dispatch.md` §1「量主對話 context」的換手門檻 |
 | `global/codex/AGENTS.md`「路由」：各情境先讀哪份檔 | 注入文字 | — | 路由表本身隨入口注入；指過去的檔是按需文字 |
 | `global/codex/AGENTS.md`「Codex 注意」1：不把本 repo 的 `.md` 連進 `~/.codex/rules/` | 注入文字 | — | `docs/install.md` 與 `scripts/sync-profile.py` 都不寫 `~/.codex/rules/`，照安裝步驟不會做錯；手動連結不擋 |
 | `global/codex/AGENTS.md`「Codex 注意」2：派工揭露與 fallback 標記 | 注入文字 | — | 細則在 `dispatch.md` §3「派工三件套」 |
@@ -151,7 +151,7 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/rules/dispatch.md` §0：adapter 證據、fallback 身份標記、不冒稱 custom role | 按需文字 | — | Claude 端 `docs/dispatch.md` §3「派工合約與回報」也要求標 fallback，同為按需文字；adapter envelope 的證據分層是 Codex 專有 |
 | `global/codex/rules/dispatch.md` §1「派工判斷」：controller 工作迴圈 | 按需文字 | — | Claude 端對應 `docs/dispatch.md`，也是按需文字 |
 | `global/codex/rules/dispatch.md` §1：CI／release 設定不靜默自改 | 按需文字 | — | Claude 端由 `block-ci-edit.sh` 擋 Edit／Write 類工具 |
-| `global/codex/rules/dispatch.md` §1：多 issue 分 session、主對話 context 很大且還有未做的 phase 時開新 session | 按需文字 | — | 「很大」在 runtime 有可靠數字時是 ≥300K，沒有時看退化證據。Claude 端 300K 由 `context-size-nudge.sh` 提醒；開 issue session 帶 model／effort 由 `require-issue-session-model.sh` 擋，該 hook 對 `--agent codex` 放行 |
+| `global/codex/rules/dispatch.md` §1：多 issue 分 session、主對話 context 到換手門檻且還有未做的 phase 時開新 session | 按需文字 | — | 門檻是 300K 與視窗 75% 取小的，controller 自己跑 §1「量主對話 context」的指令，沒有東西提醒它量；指令本身由 `tests/test_codex_session.py` 實跑。Claude 端 300K 由 `context-size-nudge.sh` 提醒；開 issue session 帶 model／effort 由 `require-issue-session-model.sh` 擋，該 hook 對 `--agent codex` 放行 |
 | `global/codex/rules/dispatch.md` §2「工作目錄與執行安全」 | 按需文字 | — | |
 | `global/codex/rules/dispatch.md` §3「派工三件套」 | 按需文字 | — | |
 | `global/codex/rules/dispatch.md` §4「回報與證據合約」 | 按需文字 | — | 五個角色 TOML 都寫「依 §4 回報」，派了角色時由各 TOML 帶著，但沒有檢查 |
