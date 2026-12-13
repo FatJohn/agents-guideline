@@ -65,9 +65,15 @@ controller 自己做實作、修 bug、重構、文件與規劃；subagent 只�
 沿用 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的票佇列、brief、交付與條件式 merge。命名依該 skill 的 `references/cli.md`「session 名稱」。先查本次工具介面與本機 CLI，以下工具只在可用且符合其授權條件時使用。
 
 1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
-2. **命名與交付對象**。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建立時傳 `title`。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。分頁標題不證明 Codex 已改名。
-3. **互動啟動**。使用者明確要求另開任務、目標就是工具繼承的 cwd 且未指定其他容器時，可用 `create_thread`。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。不同目錄不可只靠 prompt 要求換目錄。工具不適用或需要指定 checkout 時，在已登記且能顯示互動分頁的 Orca 用 `orca terminal create --worktree "path:<目錄>" --title "<名稱>" --command "<啟動指令>" --focus --json`。啟動指令為 `codex -C "<目錄>" "請讀 <絕對路徑> 並照做"`，依內外兩層 shell 分別跳脫參數。沿用 Codex 的模型設定或使用者指定值，不帶 Claude 的模型、effort、`-n` 或 `--next`。不能開互動分頁且確認尚未啟動時，提供可貼上的啟動指令與建議名稱，明說未啟動。
-4. **確認送達**。用 `read_thread` 或 `orca terminal read --terminal <handle> --screen --json` 核對目標 session 收到含正確路徑的使用者提示。只看到 shell 指令、權限畫面或建立成功都不足以判定。無法確認時列出已有的識別碼與卡點，先查原分頁，不重開或重送。提示送達與讀完檔案分開回報。
+2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。
+3. **互動啟動**。使用者明示容器時優先照指定容器開，不能滿足就回報。未指定且 `ORCA_TERMINAL_HANDLE` 非空時，新 main、接手、旁支與 issue 即使同 cwd 也一律在 Orca 開獨立互動分頁。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。
+   - **Orca**：有來源 handle 時先用 `orca terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json` 記下 `result.terminal.handle` 與 `tabId`。用 `orca terminal list --worktree "path:<目錄>" --json` 記下目標 checkout 已有的 handle 與分頁。來源 handle 非空卻查不到來源分頁，或無法確認目標已登記，就停下回報。從 Orca 外啟動且無來源 handle 時只比對目標清單。
+   - **建立 Orca 分頁**：執行 `orca terminal create --worktree "path:<目錄>" --title "<名稱>" --command "<啟動指令>" --focus --json`。啟動指令為 `codex -C "<目錄>" "請讀 <絕對路徑> 並照做"`，兩處目錄都用同一個絕對路徑，依內外兩層 shell 分別跳脫參數。沿用 Codex 的模型設定或使用者指定值，不帶 Claude 的模型、effort、`-n` 或 `--next`。
+   - **Codex thread**：在非 Orca 環境且未指定容器，或使用者明示要 Codex thread 時，仍須使用者明確要求另開任務且目標就是工具繼承的 cwd，才可用 `create_thread`。不同目錄不可只靠 prompt 要求換目錄。在非 Orca 環境未指定容器且 thread 不適用時，可在已登記的 Orca 依上列步驟啟動。
+4. **確認送達**。按所選容器驗證，分開回報提示送達與讀完檔案。
+   - Orca 用 `orca terminal show --terminal <新 handle> --json` 讀回。新 `handle` 與 `tabId` 都須非空，兩者都要與來源及啟動前清單中的對應值不同。`worktreePath` 須與目標 checkout 的實體路徑一致，確認分頁已連線且可互動（`connected`、`writable` 皆為 true）。只有背景 handle、同頁分割、標題或 thread 都不算新分頁。
+   - 用 `orca terminal read --terminal <新 handle> --screen --json` 在該分頁的 Codex 對話核對含正確絕對路徑的使用者提示。shell 回顯、未送出的輸入、權限畫面或建立成功都不足以判定。選用 thread 時用 `read_thread` 核對新對話與同一提示，其他容器也要讀回新 session、目標目錄與提示。
+   - 啟動失敗、逾時或狀態不明時先查原分頁或原 thread，不重開、不重送、不改用其他容器。Orca 沒拿到 handle 就比對啟動前後清單，逐一查候選分頁，不憑最新時間猜。列出已有識別碼與卡點，只有確認尚未啟動且無法開互動分頁時才提供可貼上的指令與建議名稱，明說未啟動。
 5. **收結果**。接手盤點或查進度時跑 `python3 <REPO>/scripts/issue-status.py --repo <主 checkout>`，多個 repo 重複帶 `--repo`。交接卡列未清 worktree 與查詢指令。使用者要求持續監看時，依本次工具提供的等待方式持續查詢，不能把單次查詢說成已掛監看。依交付檔、git 與 PR 判定，不能從 thread 狀態、看板或終端靜默推定完成。交付後照 skill §3 跑清理檢查，Codex issue session 還開著就先問，不以閒置推定可清。
 
 ## 2. 工作目錄與執行安全

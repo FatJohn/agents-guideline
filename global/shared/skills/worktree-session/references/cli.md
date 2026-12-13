@@ -1,8 +1,8 @@
 # 起 issue session：Orca、純 shell、tmux、VS Code 分頁
 
-配合 [../SKILL.md](../SKILL.md) §2「多個 issue：一 issue 一頂層 session」使用；容器要提供的五個動作與換容器要動的檔見 [container.md](container.md)。issue session 是一個獨立的 coding agent CLI process（`claude` 或 `codex`），在自己的 worktree 裡當該 issue 的 controller；Orca、tmux、VS Code 分頁只是 process 的容器，提供的 workspace、分頁、狀態面板都是 UX，不進任何判斷。盤點 session 要做的只有 launch、query status／collect、stop 三件事，follow-up 由使用者在該分頁直接回。
+配合 [../SKILL.md](../SKILL.md) §2「多個 issue：一 issue 一頂層 session」使用；容器要提供的五個動作與換容器要動的檔見 [container.md](container.md)。issue session 是一個獨立的 coding agent CLI process（`claude` 或 `codex`），在自己的 worktree 裡當該 issue 的 controller；Orca、tmux、VS Code 分頁只是 process 的容器，提供的 workspace、分頁、狀態面板都是 UX，不用來判定工作完成。盤點 session 要做的只有 launch、query status／collect、stop 三件事，follow-up 由使用者在該分頁直接回。
 
-**Codex 路由**：沿用下方 brief、session 名稱格式、交付檔與清理條件。啟動、名稱查重、送達確認與進度查詢走 `<REPO>/global/codex/rules/dispatch.md` §1「Codex 頂層 session」。下方涉及 Claude 的啟動腳本、session 檔、改名、訊息工具與背景監看只適用 Claude。
+**Codex 路由**：沿用下方 brief、session 名稱格式、交付檔與清理條件。容器選擇、啟動、改名、名稱查重、分頁與送達確認、失敗處理及進度查詢走 `<REPO>/global/codex/rules/dispatch.md` §1「Codex 頂層 session」。下方的補送與 fallback 步驟，以及涉及 Claude 的啟動腳本、session 檔、改名、訊息工具與背景監看只適用 Claude。
 
 ## 盤點 session 與 issue session
 
