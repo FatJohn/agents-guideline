@@ -67,6 +67,8 @@ alias 會隨平台改版重新指向新一代同層模型——要宣稱某次�
 - **實例**：一份 luna 的 rollout 最後一次請求 241,601，接著一段工具輸出進來就出現 `compacted`。判斷時計入還沒送出的工具輸出，所以 rollout 裡看到的最後一個數字會比觸發點低。
 - **可以設定**：`model_auto_compact_token_limit` 只能往下調，程式取它與 90% 兩者較小的；`model_context_window` 可覆寫視窗。本系統不設這兩個鍵。
 - **成長速度**：同一天最大的三份 luna rollout，用量過視窗一半之後，連續 5 次請求最多長 28,837，連續 10 次最多 57,049。門檻（75%）到觸發點約 51,000，所以每 5 次量一次來得及，每 10 次可能來不及。只有三份，是取樣不是上限。
+- **換手實跑**（codex-cli 0.177.4，luna／max，預設視窗，n=1）：session 在 phase 交界量到 `used` 211,599、`handoff` 為 `true`，寫了交接卡、在 Orca 開了接手 session。之後它每 30 秒輪詢接手 session，用量漲到 235,043 才收工，沒有 `compacted`，但離觸發點不到 10,000。規則因此加上「送達確認後就結束這一輪」。
+- **改規則後重跑**（同版本與 model，用 `-c model_context_window=140000` 縮小視窗，n=1）：回報視窗 133,000、門檻 99,750、觸發點 126,000。session 在 phase 中途量了兩次，用量約 100K 時停在未做完的 phase 寫交接卡，接手 session 沿用 luna／max；原 session 送達確認後就收工，最高 113,239，沒有 `compacted`。
 
 ## 被問到 model／effort 時怎麼答
 
