@@ -175,6 +175,8 @@ def build_entry(repo: str, head: str, upstream: str, fields: list[str]) -> str:
     if not m:
         raise StampError(f"受驗狀態要是 SHA（小寫 hex，完整或至少 7 碼的縮寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
     base = resolve_commit(repo, m["sha"])
+    if len(m["sha"]) > len(base):  # longer than this repo's hashes: git resolved a ref with that name, not a SHA
+        raise StampError(f"受驗狀態的 SHA 有 {len(m['sha'])} 碼，比這個 repo 的 commit SHA（{len(base)} 碼）長：{state!r}")
     n = count_after(repo, start_point(repo, base, m["fp"], head, upstream), head, upstream)
     if n > 0 and close == "無後續":
         raise StampError(f"{state} 之後有 {n} 個 commit，結案方式不能給無後續")

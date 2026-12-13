@@ -473,6 +473,10 @@ class Rejections(GitRepoCase):
     def test_sha_not_in_repo(self):
         self.assert_rejected("-e", "verifier", "OPEN", "0123456789ab", says="不是這個 repo 裡的 commit")
 
+    def test_ref_named_like_a_longer_sha(self):
+        self.git("branch", "a" * 64, self.a)
+        self.assert_rejected("-e", "verifier", "OPEN", "a" * 64, says="比這個 repo 的 commit SHA")
+
     def test_bad_close(self):
         self.commit("b.txt", "b\n")
         self.assert_rejected("-e", "verifier", "OPEN", self.a, "done", says="結案方式")
