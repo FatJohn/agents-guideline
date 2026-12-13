@@ -1,7 +1,11 @@
-"""Static checks for the Codex launch instructions, not a live Orca test."""
+"""Checks for the Codex session rules; launch instructions are static, not a live Orca test."""
 
+import json
+import os
 from pathlib import Path
 import shlex
+import subprocess
+import tempfile
 import unittest
 
 
@@ -58,3 +62,78 @@ class CodexSessionRules(unittest.TestCase):
 
     def test_model_and_effort_are_read_back(self):
         self.assertRegex(self.rules, r"rollout.*`turn_context`.*`model`.*`effort`")
+
+
+class CodexContextMeasurement(unittest.TestCase):
+    """Run the documented command against synthetic rollouts."""
+
+    THREAD = "01a26ef1-b588-77f0-98e5-000000000001"
+
+    @classmethod
+    def setUpClass(cls):
+        section = DISPATCH.read_text(encoding="utf-8").split(
+            "### 量主對話 context", 1
+        )[1].split("\n### ", 1)[0]
+        cls.command = section.split("```bash", 1)[1].split("```", 1)[0]
+
+    def run_command(self, home, thread=THREAD):
+        env = {k: v for k, v in os.environ.items() if k != "CODEX_THREAD_ID"}
+        env["CODEX_HOME"] = str(home)
+        if thread:
+            env["CODEX_THREAD_ID"] = thread
+        return subprocess.run(
+            ["bash", "-c", self.command], env=env, capture_output=True, text=True
+        )
+
+    def measure(self, *usages, other=None):
+        """Each usage is (total_tokens, model_context_window)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp) / "sessions/2026/12/13"
+            day.mkdir(parents=True)
+            self.write(day, self.THREAD, usages)
+            if other:
+                self.write(day, "01a26ef1-b588-77f0-98e5-000000000002", other)
+            result = self.run_command(tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    @staticmethod
+    def write(day, thread, usages):
+        rows = [
+            {"type": "session_meta", "payload": {"id": thread}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": None}},
+        ]
+        rows += [
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": 9_999_999},
+                "last_token_usage": {"total_tokens": used},
+                "model_context_window": window,
+            }}}
+            for used, window in usages
+        ]
+        rows.append({"type": "response_item", "payload": {"type": "message"}})
+        path = day / f"rollout-2026-12-13T18-27-44-{thread}.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_small_window_hands_off_before_auto_compact(self):
+        self.assertEqual(
+            self.measure((193_800, 258_400)),
+            {"used": 193_800, "window": 258_400, "limit": 193_800,
+             "compact_at": 244_800, "handoff": True},
+        )
+        self.assertFalse(self.measure((193_799, 258_400))["handoff"])
+
+    def test_large_window_is_capped_at_300k(self):
+        result = self.measure((299_999, 475_000))
+        self.assertEqual((result["limit"], result["compact_at"]), (300_000, 450_000))
+        self.assertFalse(result["handoff"])
+
+    def test_latest_usage_of_own_thread_wins(self):
+        result = self.measure((241_601, 258_400), (27_470, 258_400), other=[(240_000, 258_400)])
+        self.assertEqual((result["used"], result["handoff"]), (27_470, False))
+
+    def test_missing_thread_id_fails_instead_of_reading_other_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_command(tmp, thread=None)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("CODEX_THREAD_ID", result.stderr)

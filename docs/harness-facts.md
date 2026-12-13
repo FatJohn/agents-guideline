@@ -58,6 +58,16 @@ alias 會隨平台改版重新指向新一代同層模型——要宣稱某次�
 - **未驗證**：compact 時有在途背景 subagent，其回報是否仍正常送達主對話。
 - **subagent 寫報告檔會被擋**（2026-10-01，n=2，general-purpose）：用 Write 把報告寫到 scratchpad 時 harness 回「Subagents should return findings as text, not write report files」。觸發條件（[anthropics/claude-code#44657](https://github.com/anthropics/claude-code/issues/44657)，2026-10-01 查證、本機 2.1.286）：Agent 工具派出的 subagent 寫 `.md` 且檔名以 `report`／`summary`／`findings`／`analysis` 開頭（不分大小寫），與路徑、agent 類型無關；server 端開關，無 settings／環境變數可關。worker 改 repo 內其他檔名不受影響。要長產物落檔時，檔名改用不以這四字開頭的名稱（如 `out-<主題>.md`；2026-10-01 使用者同意此做法），或由 controller 從回報文字存檔。
 
+## Codex 的視窗、auto compact 與自己量 context（2026-12-13 實測，codex-cli 0.177.4）
+
+用途：`<REPO>/global/codex/rules/dispatch.md` §1「量主對話 context」的門檻依據。版本更新後重新核對。
+
+- **觸發點**：沒設定時是 model 原始視窗的 90%。`codex-rs/protocol/src/openai_models.rs`（tag `rust-v0.177.4`）的 `auto_compact_token_limit` 回 `context_window * 9 / 10`。rollout 的 `model_context_window` 是原始視窗再乘 `effective_context_window_percent`（95%），所以換算成回報值是 90/95＝18/19，約 94.7%。
+- **各 model 的視窗**（rollout 回報值 → 換算的觸發點）：`gpt-5.6-luna`、`gpt-5.6-terra`、`gpt-6.3-astra` 是 258,400 → 244,800；`gpt-6.1-terra` 是 475,000 → 450,000。issue 與旁支 session 固定用 luna，所以原本的 300K 在那裡到不了。
+- **實例**：一份 luna 的 rollout 最後一次請求 241,601，接著一段工具輸出進來就出現 `compacted`。判斷時計入還沒送出的工具輸出，所以 rollout 裡看到的最後一個數字會比觸發點低。
+- **可以設定**：`model_auto_compact_token_limit` 只能往下調，程式取它與 90% 兩者較小的；`model_context_window` 可覆寫視窗。本系統不設這兩個鍵。
+- **成長速度**：同一天最大的三份 luna rollout，用量過視窗一半之後，連續 5 次請求最多長 28,837，連續 10 次最多 57,049。門檻（75%）到觸發點約 51,000，所以每 5 次量一次來得及，每 10 次可能來不及。只有三份，是取樣不是上限。
+
 ## 被問到 model／effort 時怎麼答
 
 > 這段服務的是「使用者問起時怎麼答」這個罕見場景，不是每個 session 都要的；判準（報呼叫參數、註明 runtime 未驗證）在 `<REPO>/docs/dispatch.md` §3「派工合約與回報」，本節只是細節。2026-10-09 改寫 effort 那句（見句內更正註記）。

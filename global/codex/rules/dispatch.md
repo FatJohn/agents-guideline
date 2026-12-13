@@ -56,9 +56,27 @@ controller 自己做實作、修 bug、重構、文件與規劃；subagent 只�
 
 **CI／release 設定**（`.github/workflows`、`.github/actions` 等會被執行的設定）不靜默自改：先把 diff 給使用者、取得本 session 當次授權，再套上並照 §6 派驗收。
 
-**多個互相獨立的 issue**（各自可單獨交付、不必一起整合）一個 issue 一個頂層 session，依 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2，本 session 只做盤點、不兼任其中任何一個。**主對話 context 很大**（runtime 有可靠數字時 ≥300K；沒有時以內容量與漏掉既有決定、重讀無進展等退化證據判斷，「曾 compact」只觸發重新評估）且還有未做的 phase：寫 `<REPO>/global/shared/skills/handoff/SKILL.md` §4「session 交接卡」，剩下的 phase 開新 session 接手，不派 subagent。新 session 由 controller 啟動並 read-back，不等使用者開口；使用者說開新 session 繼續時亦同，不只給 prompt。使用者要另開 session 做旁支調查或別的事（不是獨立 issue）時也由 controller 啟動；兩種都開成使用者看得到的互動 session，不以 headless 或背景執行代替，除非使用者明說。做法見 `<REPO>/global/shared/skills/worktree-session/references/cli.md`「接手 session」。
+**多個互相獨立的 issue**（各自可單獨交付、不必一起整合）一個 issue 一個頂層 session，依 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2，本 session 只做盤點、不兼任其中任何一個。**主對話 context 到換手門檻**（照下面「量主對話 context」自己量；量不到時以內容量與漏掉既有決定、重讀無進展等退化證據判斷，「曾 compact」只觸發重新評估）且還有未做的 phase：寫 `<REPO>/global/shared/skills/handoff/SKILL.md` §4「session 交接卡」，剩下的 phase 開新 session 接手，不派 subagent。新 session 由 controller 啟動並 read-back，不等使用者開口；使用者說開新 session 繼續時亦同，不只給 prompt。使用者要另開 session 做旁支調查或別的事（不是獨立 issue）時也由 controller 啟動；兩種都開成使用者看得到的互動 session，不以 headless 或背景執行代替，除非使用者明說。做法見 `<REPO>/global/shared/skills/worktree-session/references/cli.md`「接手 session」。
 
 主對話負責與使用者溝通、整合證據、做決策，並 read-back 實際狀態；subagent 的摘要不能取代這些責任。read-back 用有界輸出（`git diff --stat`、`sed -n`、`rg -c`、`wc`）只讀判定所需的行，全文與大 diff 留給 verifier 或落檔。
+
+### 量主對話 context
+
+換手門檻是 **300K 與視窗 75% 取小的那個**，要在 auto compact 之前到。視窗因 model 而異，不背固定數字，每次用這條指令讀自己的 rollout（`CODEX_THREAD_ID` 由 Codex 放進 shell 環境）：
+
+```bash
+jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.info
+  | {used: .last_token_usage.total_tokens, window: .model_context_window}
+  | .limit = ([300000, (.window*0.75|floor)] | min)
+  | .compact_at = (.window*18/19|floor)
+  | .handoff = (.used >= .limit)' \
+  "${CODEX_HOME:-$HOME/.codex}"/sessions/*/*/*/rollout-*-"${CODEX_THREAD_ID:?}".jsonl | tail -n 1
+```
+
+- **何時量**：每個 phase 交界、派驗收前、大量讀檔或長輸出之後；`used` 過 `window` 一半後，至少每 5 次工具呼叫量一次。
+- **`handoff` 是 `true`**：不開新的 phase，也不再讀大檔，把手上這一步收到可交接的狀態就寫卡換手。離 `compact_at` 只剩約兩成視窗，做完整個 phase 可能來不及。
+- `used` 是上一次請求的用量，不含之後才進來的工具輸出，實際值會再高一些。
+- Claude 端固定 300K（`<REPO>/docs/dispatch.md` §6「主對話 context 管理」），數字不同是視窗不同。`compact_at` 的算法、各 model 的視窗與每 5 次的依據見 `<REPO>/docs/harness-facts.md`「Codex 的視窗、auto compact 與自己量 context」。
 
 ### Codex 頂層 session
 
