@@ -75,7 +75,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 
 - **何時量**：每個 phase 交界、派驗收前、大量讀檔或長輸出之後。
 - **`used` 過 `window` 一半後**：phase 中途也量，至少每 5 次工具呼叫一次，可以把這條指令接在要跑的指令後面一起執行。
-- **`handoff` 是 `true`**：不開新的 phase，也不再讀大檔，把手上這一步收到可交接的狀態就寫卡換手。離 `compact_at` 只剩約兩成視窗，做完整個 phase 可能來不及。
+- **`handoff` 是 `true`**：不開新的 phase，也不再讀大檔，把手上這一步收到可交接的狀態就寫卡，再照下面「Codex 頂層 session」啟動接手 session（先看第 3 步選容器）。離 `compact_at` 只剩約兩成視窗，做完整個 phase 可能來不及。
 - **接手 session 送達確認後**：用一行告訴使用者新分頁在哪，就結束這一輪。不輪詢它的進度、不等它做完、不替它 read-back，這些都會繼續長 context，拖到 auto compact。
 - `used` 是上一次請求的用量，不含之後才進來的工具輸出，實際值會再高一些。
 - Claude 端固定 300K（`<REPO>/docs/dispatch.md` §6「主對話 context 管理」），數字不同是視窗不同。`compact_at` 的算法、各 model 的視窗與每 5 次的依據見 `<REPO>/docs/harness-facts.md`「Codex 的視窗、auto compact 與自己量 context」。
