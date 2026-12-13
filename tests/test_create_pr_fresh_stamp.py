@@ -63,10 +63,12 @@ ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test
 
 
 class GitRepoCase(unittest.TestCase):
+    OBJECT_FORMAT = "sha1"
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = self.tmp.name
-        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "-b", "main", f"--object-format={self.OBJECT_FORMAT}")
         self.a = self.commit("a.txt", "one\n")
         self.git("branch", "base")  # the PR's base branch; commits made on main after this are the PR's
 
@@ -141,6 +143,43 @@ class StartingPoints(GitRepoCase):
                 self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{head[:12]} +0 無後續")
 
 
+class FingerprintAlgorithm(GitRepoCase):
+    def test_fingerprint_follows_the_verified_repo_not_the_cwd(self):
+        """hash-object uses the object format of the repo it runs in, and the verifier's cwd may be another repo."""
+        self.write("a.txt", "one\ntwo\n")
+        with tempfile.TemporaryDirectory() as other:
+            for fmt in ("sha1", "sha256"):
+                cwd = Path(other, fmt)
+                subprocess.run(["git", "init", "-q", f"--object-format={fmt}", str(cwd)], env=ENV, check=True)
+                for contract in CONTRACTS:
+                    with self.subTest(cwd=fmt, contract=contract.name):
+                        r = subprocess.run(["bash", "-c", state_command(contract)], env={**ENV, "W": self.repo}, cwd=cwd,
+                                           capture_output=True, text=True, check=True)
+                        self.assertEqual(r.stdout.strip(), f"{self.a}+{PrefixConfig.PINNED}")
+
+
+class Sha256StartingPoints(StartingPoints):
+    """The same starting-point cases in a repo whose commit hashes are 64 characters (issue #184)."""
+
+    OBJECT_FORMAT = "sha256"
+
+    def test_full_and_abbreviated_sha_give_the_same_stamp(self):
+        self.assertEqual(len(self.a), 64)
+        self.commit("b.txt", "b\n")
+        expected = f"Fresh-verification: verifier OPEN @{self.a[:12]} +1 未驗收"
+        for state in (self.a, self.a[:40], self.a[:7]):
+            with self.subTest(length=len(state)):
+                self.assertEqual(self.stamp("-e", "verifier", "OPEN", state), expected)
+
+    def test_other_lengths_and_characters_are_rejected(self):
+        for state in (self.a[:41], self.a[:63], self.a + "0", self.a * 2, self.a[:6], "A" * 64, "g" + self.a[1:]):
+            for suffix in ("", "+abcdef012345"):
+                with self.subTest(state=state, suffix=suffix):
+                    r = self.run_cli("-e", "verifier", "OPEN", state + suffix)
+                    self.assertEqual((r.returncode, r.stdout), (2, ""))
+                    self.assertIn("受驗狀態要是 SHA", r.stderr)
+
+
 class PrefixConfig(GitRepoCase):
     """The fingerprint must not depend on the user's diff prefix settings (issue #163)."""
 
@@ -177,7 +216,7 @@ class PrefixConfig(GitRepoCase):
         for contract in CONTRACTS:
             with self.subTest(contract=contract.name):
                 self.assertEqual(state_command(contract), state_command(CONTRACTS[0]))
-                self.assertIn(f" diff HEAD {fs.DIFF_FLAGS} | git hash-object", state_command(contract))
+                self.assertIn(f" diff HEAD {fs.DIFF_FLAGS} | git -C \"$W\" hash-object", state_command(contract))
         self.assertIn(f"`{fs.DIFF_FLAGS}`", SKILL.read_text(encoding="utf-8"))
 
 
@@ -433,6 +472,10 @@ class Rejections(GitRepoCase):
 
     def test_sha_not_in_repo(self):
         self.assert_rejected("-e", "verifier", "OPEN", "0123456789ab", says="不是這個 repo 裡的 commit")
+
+    def test_ref_named_like_a_longer_sha(self):
+        self.git("branch", "a" * 64, self.a)
+        self.assert_rejected("-e", "verifier", "OPEN", "a" * 64, says="比這個 repo 的 commit SHA")
 
     def test_bad_close(self):
         self.commit("b.txt", "b\n")

@@ -37,14 +37,14 @@ REWRITE_CW_RATIO = 0.5
 # (name, lower bound inclusive, upper bound exclusive) on ctx = inp + cw + cr
 CTX_BUCKETS = (("lt100k", None, 100_000), ("100k_200k", 100_000, 200_000), ("200k_400k", 200_000, 400_001), ("gt400k", 400_001, None))
 # line 2 of a verifier verdict card (handoff skill §3): status, verified state, round of the same product
-CARD_RE = re.compile(r"狀態=(CONVERGED|PROSE-ONLY|OPEN|INCONCLUSIVE); 受驗狀態=([0-9a-f]{40}(?:\+[0-9a-f]{12})?|非 git); 輪次=([1-9][0-9]*)")
+CARD_RE = re.compile(r"狀態=(CONVERGED|PROSE-ONLY|OPEN|INCONCLUSIVE); 受驗狀態=((?:[0-9a-f]{40}|[0-9a-f]{64})(?:\+[0-9a-f]{12})?|非 git); 輪次=([1-9][0-9]*)")
 CARD_INVALID = "(invalid-fields)"
 # why a field line fails CARD_RE, checked in this order (the first one that applies wins)
 CARD_STATUS_RE = re.compile(r"(?<!受驗)狀態=([^;；]*)")
 CARD_STATE_RE = re.compile(r"受驗狀態=([^;；]*)")
 CARD_ROUND_RE = re.compile(r"輪次=([^;；]*)")
 CARD_STATUS_VALUES = ("CONVERGED", "PROSE-ONLY", "OPEN", "INCONCLUSIVE")
-CARD_STATE_VALUE_RE = re.compile(r"[0-9a-f]{40}(?:\+[0-9a-f]{12})?|非 git")
+CARD_STATE_VALUE_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})(?:\+[0-9a-f]{12})?|非 git")
 CARD_INVALID_REASONS = ("missing_line", "no_fields", "bad_status", "bad_verified_state", "bad_round", "format")
 WAKE_KINDS = ("monitor_event", "monitor_expired", "bash_exit")
 
@@ -695,7 +695,7 @@ def invalid_reasons_table(vers):
     rows.append(["ALL", sum(n[k] for k in CARD_INVALID_REASONS)])
     return table("invalid_reasons", f"判定卡欄位行缺漏原因（{CARD_INVALID} 的分組）", ["reason", "agents"], rows,
                  "依序判第一個成立的原因：missing_line＝第二行空白或報告只有一行；no_fields＝第二行沒有任何 狀態=／受驗狀態=／輪次= 欄位；"
-                 "bad_status、bad_verified_state、bad_round＝該欄缺或值不合法（受驗狀態要 40 位 sha、可帶 +12 位，或「非 git」；輪次要正整數）；"
+                 "bad_status、bad_verified_state、bad_round＝該欄缺或值不合法（受驗狀態要完整 sha、可帶 +12 位，或「非 git」；輪次要正整數）；"
                  "format＝三個值都合法但整行不符格式（多了文字、分隔符不對）。ALL 等於 invalid 總數。")
 
 

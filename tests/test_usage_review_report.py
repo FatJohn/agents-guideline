@@ -85,6 +85,7 @@ def agent(aid, atype, first, last, requests, tool_use_id, final_chars, final_hea
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
+SHA256 = "0123456789abcdef" * 4
 
 
 def card(status, rnd=1, state=SHA):
@@ -425,6 +426,15 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(report.verdict_of({"card_line": line, "final_head": "CONVERGED：x"}), expected, line)
         self.assertEqual(report.verdict_of({"final_head": "CONVERGED：old data without card_line"}), bad)
         self.assertEqual(report.card_of({"card_line": card("OPEN", 12, "非 git")}), ("OPEN", "非 git", 12))
+
+    def test_card_state_accepts_full_sha1_or_sha256_only(self):
+        for state in (SHA, SHA256, SHA + "+abcdef012345", SHA256 + "+abcdef012345"):
+            line = {"card_line": card("OPEN", 2, state)}
+            self.assertEqual((report.card_of(line), report.card_invalid_reason(line)), (("OPEN", state, 2), None), state)
+        for state in (SHA256[:39], SHA256[:41], SHA256[:63], SHA256 + "0", SHA256 * 2, SHA256.upper(), "g" + SHA256[1:],
+                      SHA256 + "+abcdef01234", SHA256 + "+"):
+            line = {"card_line": card("OPEN", 2, state)}
+            self.assertEqual((report.card_of(line), report.card_invalid_reason(line)), (None, "bad_verified_state"), state)
 
     # -- sessions ---------------------------------------------------------------
 
