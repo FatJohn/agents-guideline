@@ -6,7 +6,7 @@ allowed-tools: Bash(python3:*), Bash(rg:*), Bash(git:*), Bash(gh:*), Read, Grep,
 
 # agent-rules — 專案規則的三層、降級與標題稽核
 
-> 讀者：要替一個專案 repo 建立或稽核 coding agent 規則的 session，語言不限。`<SK>` 指本 skill 的目錄（安裝後通常是 `~/.claude/skills/agent-rules` 或 `~/.agents/skills/agent-rules`）。寫法原則（context pointer、no-op 句、單一來源）引用 `writing-for-agents` skill（第三方，放在 `~/.agents/skills`，Claude 端靠 `~/.claude/skills` 的 symlink 讀取），本檔不重述；裝了就讀它，沒裝不影響本檔流程。
+> 讀者：要替一個專案 repo 建立或稽核 coding agent 規則的 session，語言不限。`<SK>` 指本 skill 的目錄（安裝後通常是 `~/.claude/skills/agent-rules` 或 `~/.agents/skills/agent-rules`）。寫法原則（context pointer、no-op 句、單一來源）引用 `mattpocock-skills:writing-for-agents` skill（第三方 plugin），本檔不重述；裝了就讀它，沒裝不影響本檔流程。
 
 ## 前提：只有常駐檔會被讀到
 
