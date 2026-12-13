@@ -10,6 +10,8 @@
 
 ## 2026-12-13
 
+- **Claude 的旁支查詢一律用 `model: sonnet`，不再派 haiku**：`Explore`（答案在檔案裡）從 haiku 改成 sonnet，`general-purpose`（要歸納推理或落檔）維持 sonnet；controller 只選 agent 類型。Codex 的 `scanner`／`explorer` 不變。symlink 安裝 pull 後開新 session 即生效，不必動手。
+
 - **Codex 另開或接手 issue 與旁支 session 時固定帶 `gpt-5.6-luna`／`max`**（#183），不再沿用主對話的模型設定；使用者當次點名別的值時照點名的。改用 Codex thread 時只帶工具有提供的參數，帶不了的在回報寫明。接手主對話與新 main 仍沿用 Codex 設定。啟動後從新 session 的 rollout 核對實際 model 與 effort。無需額外設定。
 
 - **Codex 在 Orca 內另開 session 時預設開獨立互動分頁**（#182），同目錄也一樣，使用者指定的容器優先。啟動後核對新分頁、checkout 與提示送達，狀態不明先查原分頁，不重開或改用 thread。無需額外設定。
