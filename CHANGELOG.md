@@ -10,6 +10,8 @@
 
 ## 2026-12-13
 
+- **Codex 在 Orca 內另開 session 時預設開獨立互動分頁**，同目錄也一樣，使用者指定的容器優先。啟動後核對新分頁、checkout 與提示送達，狀態不明先查原分頁，不重開或改用 thread。無需額外設定。
+
 - **全域規則改用完整名稱指定 skill，第三方開發流程 skill 改由 `mattpocock-skills` plugin 提供**（#181）：不帶前綴的是本系統或內建，plugin 的寫成 `<plugin>:<name>`；程式碼 review 用內建 `code-review`，寫 PR 描述用 `create-pr`。要動手：Claude 跑 `claude plugin install mattpocock-skills@claude-plugins-official --scope user`，刪掉 `~/.claude/skills` 裡指向 `~/.agents/skills` 同名第三方 skill 的 symlink；Codex 已裝該 plugin 的，刪掉 `~/.agents/skills` 裡重複的複本（plugin 沒有的 `resolving-merge-conflicts` 留著）。要硬擋撞名的兩個，在 `~/.claude/settings.json` 的 `permissions.deny` 加 `Skill(mattpocock-skills:code-review)` 與 `Skill(mattpocock-skills:pr)`。
 
 ## 2026-12-12
