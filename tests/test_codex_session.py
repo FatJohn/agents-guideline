@@ -1,6 +1,7 @@
 """Static checks for the Codex launch instructions, not a live Orca test."""
 
 from pathlib import Path
+import shlex
 import unittest
 
 
@@ -31,7 +32,7 @@ class CodexSessionRules(unittest.TestCase):
         for pattern in (
             r'orca terminal show --terminal "\$ORCA_TERMINAL_HANDLE"',
             r"orca terminal create --worktree .*--focus --json",
-            r'codex -C "<目錄>"',
+            r"codex -C '<目錄>'",
             r"只要求改名.*不開新 session",
             r"handle.*tabId.*兩者都.*不同",
             r"worktreePath.*目標 checkout",
@@ -40,3 +41,20 @@ class CodexSessionRules(unittest.TestCase):
         ):
             with self.subTest(pattern=pattern):
                 self.assertRegex(self.rules, pattern)
+
+    def test_issue_and_side_sessions_pin_model_and_effort(self):
+        command = self.rules.split("```bash", 1)[1].split("```", 1)[0]
+        outer = shlex.split(command.replace("\\\n", " "))
+        inner = shlex.split(outer[outer.index("--command") + 1])
+        self.assertEqual(
+            inner,
+            [
+                "codex", "-C", "<目錄>", "-m", "gpt-5.6-luna",
+                "-c", 'model_reasoning_effort="max"', "請讀 <絕對路徑> 並照做",
+            ],
+        )
+        self.assertRegex(self.rules, r"獨立 issue 與旁支 session.*model 與 effort 必帶")
+        self.assertRegex(self.rules, r"接手與新 main.*拿掉 `-m` 與 `-c`.*沿用 Codex 設定")
+
+    def test_model_and_effort_are_read_back(self):
+        self.assertRegex(self.rules, r"rollout.*`turn_context`.*`model`.*`effort`")
