@@ -2436,15 +2436,55 @@ class MultipleBranches(DoneBase):
         self.assertEqual(self.judge({"feat/y": [self.current]}), [])
 
 
-class Sha256(DoneBase):
-    """SHA-256 repo：git 與 gh 的 oid 都是 64 碼（issue #184）。之前 merge_oid、baseRefOid 與 reflog 都因為不是 40 碼而照擋。"""
+class HeadOidLength(DoneBase):
+    """gh 的 headRefOid 也要和這個 repo 的 SHA 一樣長：另一種長度的值在這裡只會是 ref 名，不能當成已交付的 head。"""
+
+    HASH, OTHER = "sha1", "a" * 64
 
     def setUp(self):
-        env = mock.patch.dict(os.environ, {"GIT_DEFAULT_HASH": "sha256"})
+        env = mock.patch.dict(os.environ, {"GIT_DEFAULT_HASH": self.HASH})
         env.start()
         self.addCleanup(env.stop)
         super().setUp()
-        self.assertEqual(len(self.head), 64)
+        self.assertNotEqual(len(self.head), len(self.OTHER))
+
+    def test_merged_then_reset_to_base_passes(self):
+        m = self.merge(self.head, 1)
+        first = self.pr(1, self.head, "MERGED", self.base, m)
+        git(self.wt, "fetch", "-q", "origin")
+        git(self.wt, "reset", "-q", "--hard", "origin/main")
+        self.write(m, Status="done")
+        self.assertEqual(self.judge({"feat/x": [first]}), [])
+
+    def test_ref_named_like_an_oid_does_not_cover_a_dropped_commit(self):
+        self.no_commit()
+        git(self.wt, "checkout", "-q", "--detach")
+        dropped = self.commit("work.txt")
+        git(self.wt, "checkout", "-q", "feat/x2")
+        git(self.repo, "update-ref", f"refs/heads/{self.OTHER}", dropped)
+        self.write(self.base, Status="done")
+        old = dict(self.pr(1, self.head, "MERGED", self.base, self.base), headRefOid=self.OTHER,
+                   files=[{"path": "a.txt"}], changedFiles=1)
+        for authorized in (False, True):
+            problems = self.judge({"feat/x2": [old]}, authorized)
+            self.assertTrue(any("reflog 上有不在預設 branch" in p for p in problems), problems)
+
+    def test_ref_named_like_an_oid_is_not_an_earlier_head(self):
+        """head 不是完整 SHA 的 MERGED PR 要走檔案清單那條：清單不完整就擋。"""
+        m = self.merge(self.head, 1)
+        git(self.repo, "update-ref", f"refs/heads/{self.OTHER}", self.base)
+        self.write(m, Status="done")
+        current = self.pr(2, self.head, "MERGED", self.base, m)
+        self.assertEqual(self.judge({"feat/x": [current]}), [])
+        old = dict(self.pr(1, self.head, "MERGED", self.base, m), headRefOid=self.OTHER, files=[], changedFiles=1)
+        problems = self.judge({"feat/x": [current, old]})
+        self.assertTrue(any("PR #1 的檔案清單" in p for p in problems), problems)
+
+
+class Sha256(HeadOidLength):
+    """SHA-256 repo：git 與 gh 的 oid 都是 64 碼（issue #184）。之前 merge_oid、baseRefOid 與 reflog 都因為不是 40 碼而照擋。"""
+
+    HASH, OTHER = "sha256", "a" * 40
 
     def test_merged_pr_passes(self):
         m = self.merge(self.head, 1)
@@ -2505,6 +2545,12 @@ class ShaShapes(unittest.TestCase):
 
 
 class OidLength(DoneBase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"GIT_DEFAULT_HASH": "sha1"})
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
+
     def test_sha1_repo_rejects_64_hex_even_when_a_ref_has_that_name(self):
         """64 碼在 SHA-1 repo 只會是 ref 名：真的有這個名字的 branch 指到對的 commit 也照擋。"""
         m = self.merge(self.head, 1)
