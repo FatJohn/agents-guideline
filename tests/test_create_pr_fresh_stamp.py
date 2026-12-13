@@ -63,10 +63,12 @@ ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test
 
 
 class GitRepoCase(unittest.TestCase):
+    OBJECT_FORMAT = "sha1"
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = self.tmp.name
-        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "-b", "main", f"--object-format={self.OBJECT_FORMAT}")
         self.a = self.commit("a.txt", "one\n")
         self.git("branch", "base")  # the PR's base branch; commits made on main after this are the PR's
 
@@ -154,6 +156,28 @@ class FingerprintAlgorithm(GitRepoCase):
                         r = subprocess.run(["bash", "-c", state_command(contract)], env={**ENV, "W": self.repo}, cwd=cwd,
                                            capture_output=True, text=True, check=True)
                         self.assertEqual(r.stdout.strip(), f"{self.a}+{PrefixConfig.PINNED}")
+
+
+class Sha256StartingPoints(StartingPoints):
+    """The same starting-point cases in a repo whose commit hashes are 64 characters (issue #184)."""
+
+    OBJECT_FORMAT = "sha256"
+
+    def test_full_and_abbreviated_sha_give_the_same_stamp(self):
+        self.assertEqual(len(self.a), 64)
+        self.commit("b.txt", "b\n")
+        expected = f"Fresh-verification: verifier OPEN @{self.a[:12]} +1 未驗收"
+        for state in (self.a, self.a[:40], self.a[:7]):
+            with self.subTest(length=len(state)):
+                self.assertEqual(self.stamp("-e", "verifier", "OPEN", state), expected)
+
+    def test_other_lengths_and_characters_are_rejected(self):
+        for state in (self.a[:41], self.a[:63], self.a + "0", self.a * 2, self.a[:6], "A" * 64, "g" + self.a[1:]):
+            for suffix in ("", "+abcdef012345"):
+                with self.subTest(state=state, suffix=suffix):
+                    r = self.run_cli("-e", "verifier", "OPEN", state + suffix)
+                    self.assertEqual((r.returncode, r.stdout), (2, ""))
+                    self.assertIn("受驗狀態要是 SHA", r.stderr)
 
 
 class PrefixConfig(GitRepoCase):

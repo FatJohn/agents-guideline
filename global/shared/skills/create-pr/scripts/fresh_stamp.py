@@ -20,7 +20,7 @@ CLOSES = ("機械結案", "delta", "未驗收", "無後續")
 # Same flags as the verifier contracts' 受驗狀態 command: without fixed prefixes, diff.mnemonicPrefix prints c/ w/ for a
 # worktree diff and a/ b/ for a commit diff, so the two never hash alike.
 DIFF_FLAGS = "--binary --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/"
-STATE_RE = re.compile(r"^(?P<sha>[0-9a-f]{7,40})(?:\+(?P<fp>[0-9a-f]{12}))?$")
+STATE_RE = re.compile(r"^(?P<sha>[0-9a-f]{7,40}|[0-9a-f]{64})(?:\+(?P<fp>[0-9a-f]{12}))?$")
 FINDINGS_RE = re.compile(r"^findings=\d+$")
 
 
@@ -173,7 +173,7 @@ def build_entry(repo: str, head: str, upstream: str, fields: list[str]) -> str:
         raise StampError("受驗狀態是「非 git」，沒有 commit 可以算 +<n>")
     m = STATE_RE.match(state)
     if not m:
-        raise StampError(f"受驗狀態要是 SHA（7–40 碼小寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
+        raise StampError(f"受驗狀態要是 SHA（小寫 hex，完整或至少 7 碼的縮寫）或 SHA+指紋（12 碼小寫），收到 {state!r}")
     base = resolve_commit(repo, m["sha"])
     n = count_after(repo, start_point(repo, base, m["fp"], head, upstream), head, upstream)
     if n > 0 and close == "無後續":

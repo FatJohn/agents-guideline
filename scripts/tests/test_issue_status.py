@@ -313,6 +313,34 @@ class IssueStatusTests(unittest.TestCase):
         self.assertEqual(r["status"], "unknown")
         self.assertIn("Candidate SHA", r["reason"])
 
+    def test_full_sha256_candidate_is_compared(self):
+        """SHA-256 repo 的 HEAD 是 64 碼（issue #184）：完整與縮寫都比對；其他長度、非 hex 照舊判格式不明。"""
+        self.repo = self.root / "repo256"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main", "--object-format=sha256")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "init")
+        (self.repo / ".git" / "info" / "exclude").write_text(".worktrees/\n.orca/\n")
+        wt = self.add_wt("a")
+        head = git(wt, "rev-parse", "HEAD")
+        self.assertEqual(len(head), 64)
+        for cand, reason in ((head, None), (head.upper(), None), (head[:40], None), (head[:7], None),
+                             ("0" * 64, "Candidate SHA ≠ HEAD"), (head[:41], "格式不明"), (head[:63], "格式不明"),
+                             (head + "0", "格式不明"), (head * 2, "格式不明"), ("g" + head[1:], "格式不明")):
+            with self.subTest(cand):
+                write_result(wt, cand=cand)
+                r = self.rows(gh=[])[self._rel("a")]
+                self.assertEqual(r["status"], "working" if reason is None else "unknown", r["reason"])
+                if reason:
+                    self.assertIn(reason, r["reason"])
+
+    def test_merged_field_accepts_full_sha256(self):
+        wt = self.add_wt("a")
+        for merged, ok in (("a" * 64, True), ("a" * 41, False), ("a" * 63, False), ("a" * 65, False), ("g" * 64, False)):
+            with self.subTest(merged):
+                write_result(wt, status="merged", merged=merged)
+                r = self.rows(gh=[pr(5, "MERGED")])[self._rel("a")]
+                self.assertEqual("Merged 欄不是 SHA" in (r["reason"] or ""), not ok, r["reason"])
+
     def test_dirty_mismatch_is_unknown(self):
         wt = self.add_wt("a")
         write_result(wt, dirty="0")
