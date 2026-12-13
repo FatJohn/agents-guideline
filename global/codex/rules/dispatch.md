@@ -78,6 +78,8 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 - **`handoff` 是 `true`**：不開新的 phase，也不再讀大檔，把手上這一步收到可交接的狀態就寫卡，再照下面「Codex 頂層 session」啟動接手 session（先看第 3 步選容器）。離 `compact_at` 只剩約兩成視窗，做完整個 phase 可能來不及。
 - **接手 session 送達確認後**：用一行告訴使用者新分頁在哪，就結束這一輪。不輪詢它的進度、不等它做完、不替它 read-back，這些都會繼續長 context，拖到 auto compact。
 - `used` 是上一次請求的用量，不含之後才進來的工具輸出，實際值會再高一些。
+- 沒有輸出，或 stderr 有 `jq` 錯誤，都算量不到（後者印出的可能是較早的舊值），改用上面的退化證據判斷。
+- `limit` 與 `compact_at` 的前提是 `~/.codex/config.toml` 沒設 `model_auto_compact_token_limit`。設了更低的值時，以那個值為觸發點，要在它之前換手。
 - Claude 端固定 300K（`<REPO>/docs/dispatch.md` §6「主對話 context 管理」），數字不同是視窗不同。`compact_at` 的算法、各 model 的視窗與每 5 次的依據見 `<REPO>/docs/harness-facts.md`「Codex 的視窗、auto compact 與自己量 context」。
 
 ### Codex 頂層 session
