@@ -76,7 +76,7 @@ controller 自己做實作、修 bug、重構、文件與規劃；subagent 只�
      ```
 
      接手與新 main 是主對話的延續，用同一條但拿掉 `-m` 與 `-c` 兩組參數，沿用 Codex 設定；使用者點名值時才帶。兩處目錄用同一個絕對路徑。外層用雙引號、內層參數用單引號，effort 值的雙引號寫成 `\"`；目錄或路徑含單引號、雙引號、`$` 或反引號時要另外跳脫。不帶 Claude 的模型、effort、`-n` 或 `--next`。
-   - **Codex thread**：在非 Orca 環境且未指定容器，或使用者明示要 Codex thread 時，仍須使用者明確要求另開任務且目標就是工具繼承的 cwd，才可用 `create_thread`。issue 與旁支 thread 在工具有 model／effort 參數時帶上面 Orca 指令的同一組值，沒有就在回報寫明沿用預設。不同目錄不可只靠 prompt 要求換目錄。在非 Orca 環境未指定容器且 thread 不適用時，可在已登記的 Orca 依上列步驟啟動。
+   - **Codex thread**：在非 Orca 環境且未指定容器，或使用者明示要 Codex thread 時，仍須使用者明確要求另開任務且目標就是工具繼承的 cwd，才可用 `create_thread`。issue 與旁支 thread 逐一看工具有沒有 `model` 與 effort 參數：有哪個就帶上面 Orca 指令的那個值，沒有的那個在回報寫明帶不了、沿用預設。不同目錄不可只靠 prompt 要求換目錄。在非 Orca 環境未指定容器且 thread 不適用時，可在已登記的 Orca 依上列步驟啟動。
 4. **確認送達**。按所選容器驗證，分開回報提示送達與讀完檔案。
    - Orca 用 `orca terminal show --terminal <新 handle> --json` 讀回。新 `handle` 與 `tabId` 都須非空，兩者都要與來源及啟動前清單中的對應值不同。`worktreePath` 須與目標 checkout 的實體路徑一致，確認分頁已連線且可互動（`connected`、`writable` 皆為 true）。只有背景 handle、同頁分割、標題或 thread 都不算新分頁。
    - 用 `orca terminal read --terminal <新 handle> --screen --json` 在該分頁的 Codex 對話核對含正確絕對路徑的使用者提示。shell 回顯、未送出的輸入、權限畫面或建立成功都不足以判定。選用 thread 時用 `read_thread` 核對新對話與同一提示，其他容器也要讀回新 session、目標目錄與提示。
