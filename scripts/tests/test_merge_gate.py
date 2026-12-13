@@ -63,6 +63,8 @@ def fake_gh(w):
 
 
 class MergeGateTest(unittest.TestCase):
+    OBJECT_FORMAT = "sha1"
+
     def setUp(self):
         global HEAD
         self.tmp = tempfile.TemporaryDirectory()
@@ -71,7 +73,7 @@ class MergeGateTest(unittest.TestCase):
         self.wt = d / "wt"
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
                "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+        for cmd in (["init", "-q", f"--object-format={self.OBJECT_FORMAT}"], ["commit", "-q", "--allow-empty", "-m", "x"]):
             subprocess.run(["git", "-C", str(self.wt), *cmd], check=True, env=env, capture_output=True)
         HEAD = subprocess.run(["git", "-C", str(self.wt), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
         self.set_verification(f"CONVERGED @{HEAD[:7]}；修正輪數 0")
@@ -254,6 +256,29 @@ class MergeGateTest(unittest.TestCase):
         argv = ["merge-gate.py", "--repo", REPO, "--pr", "7", "--brief", str(self.brief), "--risk", "general", "--worktree", str(self.wt)]
         with mock.patch.object(mg, "gh_json", boom), mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(mg.main(), 3)
+
+
+class Sha256MergeGateTest(MergeGateTest):
+    """同一組 case 在 commit 是 64 碼的 SHA-256 repo 再跑一次（issue #184）。"""
+
+    OBJECT_FORMAT = "sha256"
+
+    def test_full_sha_merges(self):
+        self.assertEqual(len(HEAD), 64)
+        for sha in (HEAD, HEAD[:40], HEAD[:7]):
+            with self.subTest(length=len(sha)):
+                self.set_verification(f"CONVERGED @{sha}；修正輪數 0")
+                self.assert_verdict(world(), 0, f"--match-head-commit {HEAD}")
+
+    def test_other_lengths_and_characters_ask(self):
+        for sha in (HEAD[:41], HEAD[:63], HEAD + "0", HEAD * 2, HEAD[:6], "A" * 64, "g" + HEAD[1:], HEAD + "+abcdef123456"):
+            with self.subTest(sha):
+                self.set_verification(f"CONVERGED @{sha}；修正輪數 0")
+                self.assert_verdict(world(), 1, "ASK  驗收：Verification 不是")
+
+    def test_full_sha_of_another_commit_asks(self):
+        self.set_verification(f"CONVERGED @{'0' * 64}；修正輪數 0")
+        self.assert_verdict(world(), 1, "驗收後的改動要重驗")
 
 
 if __name__ == "__main__":

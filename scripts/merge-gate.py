@@ -103,7 +103,7 @@ def read_result(worktree):
 
 def check_verification(doc, head):
     v = doc.get("Verification", "")
-    m = re.match(r"^(CONVERGED|PROSE-ONLY) @([0-9a-f]{7,40})(?=$|[；;\s])", v) if isinstance(v, str) else None
+    m = re.match(r"^(CONVERGED|PROSE-ONLY) @([0-9a-f]{7,40}|[0-9a-f]{64})(?=$|[；;\s])", v) if isinstance(v, str) else None
     if not m:
         return "ASK", f"Verification 不是「CONVERGED|PROSE-ONLY @<sha>」（未 commit 指紋不算）：{v!r}"
     if not head.startswith(m.group(2)):

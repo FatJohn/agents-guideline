@@ -173,8 +173,8 @@ INLINE = {"Worktree": ("Branch",), "Base SHA": ("Candidate SHA", "Dirty")}
 LINE_START_RE = re.compile(r"^(?:" + "|".join(re.escape(k) for k in KEYS + OPTIONAL) + r"):")
 INVISIBLE_RE = re.compile("[\ufeff\u200b-\u200f\u2060]")
 LOCKED = object()
-HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}")
-FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")  # gh 回的 oid 交給 git 前要是完整 SHA：縮寫會先被當成 ref 名解析
+HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}|[0-9a-fA-F]{64}")
+FULL_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # gh 回的 oid 交給 git 前要是完整 SHA：縮寫會先被當成 ref 名解析
 KEEP_LOOSE_RE = re.compile("[\\W_]*".join("keep") + "[\\W_]*" + "[\\W_]*".join("ignored"))  # 字母之間可夾任何非字母
 # result.md 的字元白名單（2026-11-11 使用者決定）：同形字、組合字元、HTML entity 列舉不完，白名單外一律擋。
 # ASCII、§·×、一般標點（U+2010–2027：破折號、引號、刪節號）、箭頭、CJK 標點與假名、注音、CJK 漢字、全形字與半形片假名
@@ -390,6 +390,11 @@ def worktree_entries(repo):
     return entries or None
 
 
+def is_full_oid(value, head):
+    """gh 回的 oid 是不是這個 repo 的完整 SHA：長度要和 worktree 的 HEAD 相同，另一種長度在這個 repo 只會是縮寫或 ref 名。"""
+    return isinstance(value, str) and len(value) == len(head) and bool(FULL_SHA_RE.fullmatch(value))
+
+
 def parse_slug(url):
     m = re.match(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$", url.strip())
     if not m:
@@ -535,7 +540,7 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
         return ["PR 清單裡有讀不懂 state 的項目，判不出還有沒有開著的 PR"]
     if ctx is not None:
         ctx["heads"].update(p["headRefOid"] for p in prs if p.get("state") == "MERGED"
-                            and isinstance(p.get("headRefOid"), str) and FULL_SHA_RE.fullmatch(p["headRefOid"]))
+                            and is_full_oid(p.get("headRefOid"), head))
     problems = []
     open_prs = [p for p in prs if p.get("state") == "OPEN"]
     if open_prs:
@@ -547,7 +552,7 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
         return problems + ["沒有恰好一個 MERGED 且 head 等於 worktree HEAD 的 PR"]
     pr = merged[0]
     merge_oid = (pr.get("mergeCommit") or {}).get("oid")
-    merge_oid = merge_oid if isinstance(merge_oid, str) and FULL_SHA_RE.fullmatch(merge_oid) else ""
+    merge_oid = merge_oid if is_full_oid(merge_oid, head) else ""
     base_ref = pr.get("baseRefName")
     if not base_ref:
         return problems + ["PR 沒有 baseRefName"]
@@ -572,14 +577,14 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
         if p.get("state") != "MERGED":
             continue
         h = p.get("headRefOid")
-        if isinstance(h, str) and FULL_SHA_RE.fullmatch(h) and git(wt, "merge-base", "--is-ancestor", h, head)[0] == 0:
+        if is_full_oid(h, head) and git(wt, "merge-base", "--is-ancestor", h, head)[0] == 0:
             base_oids.append(p.get("baseRefOid"))
             continue
         more = pr_files(p)
         if more is None:
             return problems + [f"PR #{p.get('number')} 的檔案清單是空的或不完整，算不出交付清單"]
         other_files.update(more)
-    full = all(isinstance(b, str) and FULL_SHA_RE.fullmatch(b) for b in base_oids)
+    full = all(is_full_oid(b, head) for b in base_oids)
     rc, out = git(wt, "merge-base", "--octopus", head, *base_oids) if full else (1, "")
     base = out.strip()
     if rc != 0 or not HEX_RE.fullmatch(base) or base == head:

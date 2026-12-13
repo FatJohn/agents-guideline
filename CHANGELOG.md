@@ -10,6 +10,8 @@
 
 ## 2026-12-13
 
+- **SHA-256 repo（commit 是 64 碼）也能產驗收戳記、跑條件式 merge 判定與 worktree 清理檢查**（#188）：`fresh_stamp.py`、`merge-gate.py`、`worktree-clean-check.py`、`issue-status.py` 與 usage-review 的 `report.py` 認 64 碼完整 SHA；41–63 碼、65 碼以上照舊擋，SHA-1 repo 的判定不變。`worktree-clean-check.py` 另要求 GitHub 回的 oid 和 worktree HEAD 一樣長。Claude 與 Codex 的 verifier 合約算指紋時固定用受驗 repo 的雜湊演算法，不再受當下目錄影響。symlink 安裝 pull 後即生效，正在跑的 `issue-status.py --watch` 要重掛；Codex 要跑 `python3 scripts/sync-codex-agents.py --apply --update` 重裝 agent TOML。
+
 - **Claude 的旁支查詢一律用 `model: sonnet`，不再派 haiku**（#186）：`Explore`（答案在檔案裡）從 haiku 改成 sonnet，`general-purpose`（要歸納推理或落檔）維持 sonnet；controller 只選 agent 類型。Codex 的 `scanner`／`explorer` 不變。symlink 安裝 pull 後開新 session 即生效，不必動手。
 
 - **Codex 另開或接手 issue 與旁支 session 時固定帶 `gpt-5.6-luna`／`max`**（#183），不再沿用主對話的模型設定；使用者當次點名別的值時照點名的。改用 Codex thread 時只帶工具有提供的參數，帶不了的在回報寫明。接手主對話與新 main 仍沿用 Codex 設定。啟動後從新 session 的 rollout 核對實際 model 與 effort。無需額外設定。

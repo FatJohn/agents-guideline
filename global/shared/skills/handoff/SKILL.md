@@ -60,7 +60,7 @@ verifier → controller。前兩行固定：
 探針目錄：<repo 外絕對路徑>
 ```
 
-- 第二行是給量測腳本讀的欄位行，位置與寫法固定：卡片從回報的第一個字元開始、不包在 code fence 裡；第二行照上面的鍵名、順序與 `; ` 分隔，不加粗、不加別的字。取值：`狀態` 是四個狀態之一且與第一行開頭相同；`受驗狀態` 是 40 碼小寫 SHA，有改動時接 `+` 與 12 碼小寫指紋，或 `非 git`（開始前與判定前兩次不同時填判定前那次）；`輪次` 是正整數，照 brief 寫的輪次填，brief 沒寫時首輪 brief 填 `1`、delta brief 填 `?`（量測會把這張卡歸成欄位不合法，不猜）。第一行仍是給 controller 讀的，可以照常寫下一步與引述；兩行的狀態不一致時以第二行為準計數。
+- 第二行是給量測腳本讀的欄位行，位置與寫法固定：卡片從回報的第一個字元開始、不包在 code fence 裡；第二行照上面的鍵名、順序與 `; ` 分隔，不加粗、不加別的字。取值：`狀態` 是四個狀態之一且與第一行開頭相同；`受驗狀態` 是小寫的完整 SHA（照 `git rev-parse HEAD` 的輸出，不縮寫），有改動時接 `+` 與 12 碼小寫指紋，或 `非 git`（開始前與判定前兩次不同時填判定前那次）；`輪次` 是正整數，照 brief 寫的輪次填，brief 沒寫時首輪 brief 填 `1`、delta brief 填 `?`（量測會把這張卡歸成欄位不合法，不猜）。第一行仍是給 controller 讀的，可以照常寫下一步與引述；兩行的狀態不一致時以第二行為準計數。
 - 下一步怎麼寫（四個狀態各自的下一步、低風險與高風險兩側的判準、controller 不得自行降級）以 verifier 合約為準，本卡不另抄：Claude 見 `~/.claude/agents/verifier.md` 規則 6 的「第一行」；Codex 見 `<REPO>/global/codex/agents/verifier.toml` 規則 12 與 `<REPO>/global/codex/agents/sol_verifier.toml` 規則 9 的「第一行」。controller 收到後怎麼走見 `<REPO>/docs/dispatch.md` §2『修正與驗收輪次』（Codex：`<REPO>/global/codex/rules/dispatch.md` §6『驗證語意』）。狀態語意見 `<REPO>/global/shared/rules/judgment.md` 7『驗收的停止端』。
 - PASS 每條一行（條號＋一句證據或指令關鍵行）；FAIL 與 UNSURE 才展開 `檔案:行號` 與一行理由。完整指令輸出寫進探針目錄，不貼全文。
 - 受驗檔案本身是未追蹤檔時，卡片最後加一行 `受驗狀態註記：含未追蹤檔：<路徑>，不在指紋內`。

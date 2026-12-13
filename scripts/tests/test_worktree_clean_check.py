@@ -2436,6 +2436,136 @@ class MultipleBranches(DoneBase):
         self.assertEqual(self.judge({"feat/y": [self.current]}), [])
 
 
+class HeadOidLength(DoneBase):
+    """gh 的 headRefOid 也要和這個 repo 的 SHA 一樣長：另一種長度的值在這裡只會是 ref 名，不能當成已交付的 head。"""
+
+    HASH, OTHER = "sha1", "a" * 64
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"GIT_DEFAULT_HASH": self.HASH})
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
+        self.assertNotEqual(len(self.head), len(self.OTHER))
+
+    def test_merged_then_reset_to_base_passes(self):
+        m = self.merge(self.head, 1)
+        first = self.pr(1, self.head, "MERGED", self.base, m)
+        git(self.wt, "fetch", "-q", "origin")
+        git(self.wt, "reset", "-q", "--hard", "origin/main")
+        self.write(m, Status="done")
+        self.assertEqual(self.judge({"feat/x": [first]}), [])
+
+    def test_ref_named_like_an_oid_does_not_cover_a_dropped_commit(self):
+        self.no_commit()
+        git(self.wt, "checkout", "-q", "--detach")
+        dropped = self.commit("work.txt")
+        git(self.wt, "checkout", "-q", "feat/x2")
+        git(self.repo, "update-ref", f"refs/heads/{self.OTHER}", dropped)
+        self.write(self.base, Status="done")
+        old = dict(self.pr(1, self.head, "MERGED", self.base, self.base), headRefOid=self.OTHER,
+                   files=[{"path": "a.txt"}], changedFiles=1)
+        for authorized in (False, True):
+            problems = self.judge({"feat/x2": [old]}, authorized)
+            self.assertTrue(any("reflog 上有不在預設 branch" in p for p in problems), problems)
+
+    def test_ref_named_like_an_oid_is_not_an_earlier_head(self):
+        """head 不是完整 SHA 的 MERGED PR 要走檔案清單那條：清單不完整就擋。"""
+        m = self.merge(self.head, 1)
+        git(self.repo, "update-ref", f"refs/heads/{self.OTHER}", self.base)
+        self.write(m, Status="done")
+        current = self.pr(2, self.head, "MERGED", self.base, m)
+        self.assertEqual(self.judge({"feat/x": [current]}), [])
+        old = dict(self.pr(1, self.head, "MERGED", self.base, m), headRefOid=self.OTHER, files=[], changedFiles=1)
+        problems = self.judge({"feat/x": [current, old]})
+        self.assertTrue(any("PR #1 的檔案清單" in p for p in problems), problems)
+
+
+class Sha256(HeadOidLength):
+    """SHA-256 repo：git 與 gh 的 oid 都是 64 碼（issue #184）。之前 merge_oid、baseRefOid 與 reflog 都因為不是 40 碼而照擋。"""
+
+    HASH, OTHER = "sha256", "a" * 40
+
+    def test_merged_pr_passes(self):
+        m = self.merge(self.head, 1)
+        self.write(m, Status="done")
+        for authorized in (False, True):
+            self.assertEqual(self.judge({"feat/x": [self.pr(1, self.head, "MERGED", self.base, m)]}, authorized), [])
+
+    def test_no_pr_no_commit_passes_and_dropped_commit_blocks(self):
+        self.no_commit()
+        self.write(self.base, Status="done")
+        self.assertEqual(self.judge({}), [])
+        git(self.wt, "checkout", "-q", "--detach")
+        self.commit("work.txt")
+        git(self.wt, "checkout", "-q", "feat/x2")
+        self.write(self.base, Status="done")
+        self.assertTrue(any("reflog 上有不在預設 branch" in p for p in self.judge({})))
+
+    def test_delivery_reverted_on_base_blocks(self):
+        m = self.merge(self.head, 1)
+        git(self.repo, "rm", "-q", "new.txt")
+        git(self.repo, "commit", "-qm", "revert")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write(m, Status="done")
+        problems = self.judge({"feat/x": [self.pr(1, self.head, "MERGED", self.base, m)]})
+        self.assertTrue(any("交付內容" in p for p in problems), problems)
+
+    def test_old_branch_with_unpushed_commit_blocks(self):
+        """舊 branch 的 tip 也是 64 碼：不能因為長度被當成不存在而漏掉。"""
+        git(self.wt, "switch", "-qc", "feat/y", self.base)
+        self.head = self.commit("y.txt")
+        m = self.merge(self.head, 2)
+        self.write(m, Status="done")
+        problems = self.judge({"feat/y": [self.pr(2, self.head, "MERGED", self.base, m)]})
+        self.assertTrue(any(p.startswith("branch feat/x") and "不在 origin/main" in p for p in problems), problems)
+
+    def test_malformed_oids_block(self):
+        m = self.merge(self.head, 1)
+        self.write(m, Status="done")
+        for make in (lambda s: s[:40], lambda s: s[:41], lambda s: s[:63], lambda s: s + "0", lambda s: s * 2, str.upper,
+                     lambda s: "g" + s[1:]):
+            good = self.pr(1, self.head, "MERGED", self.base, m)
+            for field, needle in (("mergeCommit", "PR 沒有 merge commit"), ("baseRefOid", "baseRefOid")):
+                bad = dict(good, **{field: {"oid": make(m)} if field == "mergeCommit" else make(self.base)})
+                with self.subTest(field=field, value=bad[field]):
+                    problems = self.judge({"feat/x": [bad]}, authorized=True)
+                    self.assertTrue(any(needle in p for p in problems), problems)
+
+
+class ShaShapes(unittest.TestCase):
+    def test_only_full_lengths_and_short_abbreviations(self):
+        h = "0123456789abcdef" * 8
+        for value, hex_ok, full_ok in ((h[:40], True, True), (h[:64], True, True), (h[:7], True, False), (h[:39], True, False),
+                                       (h[:64].upper(), True, False), (h[:6], False, False), (h[:41], False, False),
+                                       (h[:63], False, False), (h[:65], False, False), (h, False, False),
+                                       ("g" + h[:63], False, False), (h[:64] + "\n", False, False)):
+            with self.subTest(value):
+                self.assertEqual((bool(wcc.HEX_RE.fullmatch(value)), bool(wcc.FULL_SHA_RE.fullmatch(value))), (hex_ok, full_ok))
+
+
+class OidLength(DoneBase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"GIT_DEFAULT_HASH": "sha1"})
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
+
+    def test_sha1_repo_rejects_64_hex_even_when_a_ref_has_that_name(self):
+        """64 碼在 SHA-1 repo 只會是 ref 名：真的有這個名字的 branch 指到對的 commit 也照擋。"""
+        m = self.merge(self.head, 1)
+        self.write(m, Status="done")
+        good = self.pr(1, self.head, "MERGED", self.base, m)
+        self.assertEqual(self.judge({"feat/x": [good]}), [])
+        git(self.repo, "branch", "a" * 64, m)
+        git(self.repo, "branch", "b" * 64, self.base)
+        for over, needle in ((dict(mergeCommit={"oid": "a" * 64}), "PR 沒有 merge commit"),
+                             (dict(baseRefOid="b" * 64), "baseRefOid")):
+            with self.subTest(needle):
+                problems = self.judge({"feat/x": [dict(good, **over)]})
+                self.assertTrue(any(needle in p for p in problems), problems)
+
+
 class Selection(Base):
     def test_locked_worktree(self):
         git(self.repo, "worktree", "lock", str(self.wt))

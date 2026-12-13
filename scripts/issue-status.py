@@ -27,10 +27,10 @@ worktree 的 `.worktrees/` 底下者（issue session 自己開給 worker 的切�
   done 不要求有 PR、也不因 PR 狀態降級（merge 了沒由 worktree-clean-check.py 推導）。
   降成 unknown 的情形（每個都附原因與 result.md 的 mtime）：
     無交付檔，或 result.json 與 result.md 同時存在；result.json 格式不對；Status 缺或不是合法值；Status 自報 unknown；
-    Candidate SHA 缺或不是 7-40 位 hex 也不是 uncommitted（無法比對），或與 HEAD 前綴不符
+    Candidate SHA 缺或不是 7-40 位或 64 位（SHA-256 repo）hex 也不是 uncommitted（無法比對），或與 HEAD 前綴不符
       （uncommitted 不比 SHA）；
     Dirty 缺或不是整數，或與 `git status --short` 行數不符；
-    Status=merged 但 Merged 欄不是 7-40 位 hex；
+    Status=merged 但 Merged 欄不是 7-40 位或 64 位（SHA-256 repo）hex；
       （Status=merged 且有 head 等於 HEAD 的 MERGED PR、沒有 OPEN 的 PR 時，上面三項不看：都能從 git 與 PR 算出，
       清理判定也不讀，見 worktree-clean-check.py 的 DERIVED）
     PR 查不到（gh 失敗、無 origin、detached HEAD）且 Status 是 ready for authorization 或 merged；
@@ -83,7 +83,7 @@ CANON = {k.lower(): k for k in FIELD_KEYS}
 FREE_RE = re.compile(r"(?:Open questions|Notes):")
 # 交付檔：result.json 用 worktree-clean-check.py 的 parse_result_json 解析（issue #127），result.md 照舊用下面的 parse_result
 RESULT_NAMES = ("result.json", "result.md")
-HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}")
+HEX_RE = re.compile(r"[0-9a-fA-F]{7,40}|[0-9a-fA-F]{64}")
 GIT_TIMEOUT = 30
 GH_TIMEOUT = 60
 PR_CACHE_TTL = 300
