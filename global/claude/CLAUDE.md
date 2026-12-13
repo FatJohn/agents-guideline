@@ -15,11 +15,13 @@
 
 ## 路由
 
+skill 照寫出的全名叫用：不帶前綴的是本系統或內建，plugin 的寫成 `<plugin>:<name>`（例：`mattpocock-skills:grilling`）。
+
 | 情境 | 用什麼 |
 |---|---|
 | 開工前的 plan、驗收、fresh review、旁支查詢、驗收後修正、卡住要換路 | 先讀 `<REPO>/docs/dispatch.md` |
 | brief、回報、交接、收尾 | `handoff` skill |
-| commit／開 PR／開票或改票的標題、描述 | `git-commit`／`create-pr`／`ticket-format` skill |
+| commit／開 PR、寫 PR 描述／開票或改票的標題、描述 | `git-commit`／`create-pr`（不用 `mattpocock-skills:pr`）／`ticket-format` skill |
 | 開工建 worktree、盤點可做的票與票佇列、多個獨立 issue 分 session、使用者要求開新 session、清 worktree | `worktree-session` skill |
 | 寫或改長存文件 | `writing-principles` skill |
 | 建立或稽核專案的 AGENTS.md／CLAUDE.md 程式碼規則 | `agent-rules` skill |

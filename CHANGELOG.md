@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-13
+
+- **全域規則改用完整名稱指定 skill，第三方開發流程 skill 改由 `mattpocock-skills` plugin 提供**（#181）：不帶前綴的是本系統或內建，plugin 的寫成 `<plugin>:<name>`；程式碼 review 用內建 `code-review`，寫 PR 描述用 `create-pr`。要動手：Claude 跑 `claude plugin install mattpocock-skills@claude-plugins-official --scope user`，刪掉 `~/.claude/skills` 裡指向 `~/.agents/skills` 同名第三方 skill 的 symlink；Codex 已裝該 plugin 的，刪掉 `~/.agents/skills` 裡重複的複本（plugin 沒有的 `resolving-merge-conflicts` 留著）。要硬擋撞名的兩個，在 `~/.claude/settings.json` 的 `permissions.deny` 加 `Skill(mattpocock-skills:code-review)` 與 `Skill(mattpocock-skills:pr)`。
+
 ## 2026-12-12
 
 - **Codex 依工作目錄選擇互動 session 的啟動方式**（#179）：使用者要求另開任務且目錄相符時可用原生工具，獨立 issue 各用自己的 worktree，接手盤點時查交付檔與 PR。一般與高風險驗收模板都列出受驗狀態與輪次，symlink 安裝 pull 後開新 session 即可。
