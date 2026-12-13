@@ -141,6 +141,21 @@ class StartingPoints(GitRepoCase):
                 self.assertEqual(out, f"Fresh-verification: verifier CONVERGED @{head[:12]} +0 無後續")
 
 
+class FingerprintAlgorithm(GitRepoCase):
+    def test_fingerprint_follows_the_verified_repo_not_the_cwd(self):
+        """hash-object uses the object format of the repo it runs in, and the verifier's cwd may be another repo."""
+        self.write("a.txt", "one\ntwo\n")
+        with tempfile.TemporaryDirectory() as other:
+            for fmt in ("sha1", "sha256"):
+                cwd = Path(other, fmt)
+                subprocess.run(["git", "init", "-q", f"--object-format={fmt}", str(cwd)], env=ENV, check=True)
+                for contract in CONTRACTS:
+                    with self.subTest(cwd=fmt, contract=contract.name):
+                        r = subprocess.run(["bash", "-c", state_command(contract)], env={**ENV, "W": self.repo}, cwd=cwd,
+                                           capture_output=True, text=True, check=True)
+                        self.assertEqual(r.stdout.strip(), f"{self.a}+{PrefixConfig.PINNED}")
+
+
 class PrefixConfig(GitRepoCase):
     """The fingerprint must not depend on the user's diff prefix settings (issue #163)."""
 
@@ -177,7 +192,7 @@ class PrefixConfig(GitRepoCase):
         for contract in CONTRACTS:
             with self.subTest(contract=contract.name):
                 self.assertEqual(state_command(contract), state_command(CONTRACTS[0]))
-                self.assertIn(f" diff HEAD {fs.DIFF_FLAGS} | git hash-object", state_command(contract))
+                self.assertIn(f" diff HEAD {fs.DIFF_FLAGS} | git -C \"$W\" hash-object", state_command(contract))
         self.assertIn(f"`{fs.DIFF_FLAGS}`", SKILL.read_text(encoding="utf-8"))
 
 
