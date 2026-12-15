@@ -354,7 +354,7 @@ class Launch(Base):
         self.assertIn("|| fallback: ", p.stdout)
 
     def test_terminal_create_timeout_is_unknown_not_failed(self):
-        def fake(args):
+        def fake(args, timeout=180):
             if args[:2] == ["terminal", "create"]:
                 return None, None
             return 0, {"ok": True, "result": {"worktree": {"path": WT, "branch": "b"}}}
@@ -395,19 +395,60 @@ class BlankTab(Base):
     def tab(handle, title="42", **panes):
         return {"title": title, "panes": dict({"type": "terminal", "handle": handle}, **panes)}
 
-    def closed(self, *tabs):
-        _, calls = self.run_launch({"create": create_ok(), "tabs": list(tabs), "reads": [{"screen": DELIVERED}]})
-        return [c[c.index("--terminal") + 1] for c in calls if c[:2] == ["terminal", "close"]]
+    def closed(self, *tabs, **scenario):
+        self.calls = self.run_launch({"create": create_ok(), "tabs": list(tabs), "reads": [{"screen": DELIVERED}], **scenario})[1]
+        (self.tmp / "log").unlink()
+        return [c[c.index("--terminal") + 1] for c in self.calls if c[:2] == ["terminal", "close"]]
 
     def test_closes_only_the_blank_tab(self):
-        setup = self.tab("setup", title="42", paneTitle="初始設定")
-        self.assertEqual(self.closed(self.tab("blank"), setup, self.tab("term_x")), ["blank"])
+        for setup in (self.tab("setup", title="初始設定"), self.tab("setup", title="42", paneTitle="初始設定")):
+            with self.subTest(setup=setup):
+                self.assertEqual(self.closed(self.tab("blank"), setup), ["blank"])
+
+    def test_title_rewritten_by_the_shell_is_still_the_blank_tab(self):
+        for title in ("../42", "..kspaces/r/42", "~/r/42", "me@host: ~/r/42"):
+            with self.subTest(title=title):
+                self.assertEqual(self.closed(self.tab("blank", title=title), self.tab("setup", title="初始設定")), ["blank"])
+
+    def test_found_before_claude_starts_and_closed_after(self):
+        self.closed(self.tab("blank"))
+        kinds = [c[:2] for c in self.calls]
+        order = [kinds.index(["terminal", k]) for k in ("list", "create", "close")]
+        self.assertEqual(order, sorted(order))
+
+    def test_kept_when_claude_did_not_start(self):
+        self.assertEqual(self.closed(self.tab("blank"), terminal={"ok": False, "error": {"code": "boom"}}), [])
 
     def test_unrecognised_tabs_are_left_alone(self):
-        for tabs in ([self.tab("term_x")], [self.tab("a"), self.tab("b")], [self.tab("a", title="dev")],
-                     [{"title": "42", "panes": {"type": "split", "handle": "a"}}]):
+        for tabs in ([self.tab("a"), self.tab("b")], [self.tab("a", title="dev")], [self.tab("a", title="..")],
+                     [self.tab("a", title="../43")], [{"title": "42", "panes": {"type": "split", "handle": "a"}}], []):
             with self.subTest(tabs=tabs):
-                self.assertEqual(self.closed(*tabs, self.tab("term_x")), [])
+                self.assertEqual(self.closed(*tabs), [])
+
+
+    def test_claude_tab_itself_is_never_closed(self):
+        self.assertEqual(self.closed(self.tab("term_x")), [])
+
+    def find(self, *replies):
+        """replies：每次 terminal list 依序回的分頁；None＝等 orca 逾時。回傳 (結果, 呼叫次數, 用過的 timeout)。"""
+        seen = []
+
+        def fake(args, timeout=180):
+            seen.append(timeout)
+            tabs = replies[min(len(seen), len(replies)) - 1]
+            return (None, None) if tabs is None else (0, {"ok": True, "result": {"visualLayouts": [{"root": {"tabs": tabs}}]}})
+
+        with mock.patch.object(lis, "orca", fake), mock.patch.object(lis, "BOOT_POLL_SECONDS", 0):
+            return lis.find_blank_tab(WT), len(seen), set(seen)
+
+    def test_blank_tab_listed_later_is_found(self):
+        setup = self.tab("setup", title="初始設定")
+        for first in ([], [setup]):
+            with self.subTest(first=first):
+                self.assertEqual(self.find(first, [setup, self.tab("blank")])[:2], ("blank", 2))
+
+    def test_hung_list_gives_up_at_once(self):
+        self.assertEqual(self.find(None), (None, 1, {lis.FIND_TAB_SECONDS}))
 
 
 class Deadline(unittest.TestCase):
@@ -442,7 +483,7 @@ class Batch(Base):
             code = lis.main(argv)
         return code, out.getvalue(), err.getvalue()
 
-    def fake_screen_42(self, args):
+    def fake_screen_42(self, args, timeout=180):
         """兩個 issue 都起成，畫面上都只有 42 的啟動提示：42 送達、43 判不出來。"""
         if args[:2] == ["terminal", "read"]:
             return 0, {"ok": True, "result": {"terminal": {"tail": [f"❯ 請讀 {self.brief} 並照做", "⏺ 好"]}}}
@@ -473,7 +514,7 @@ class Batch(Base):
     def test_same_code_in_two_repos_gets_distinct_names(self):
         names = []
 
-        def fake(args):
+        def fake(args, timeout=180):
             if args[:2] == ["terminal", "create"]:
                 names.append(shlex.split(args[args.index("--command") + 1])[2])
             return self.fake_screen_42(args)
@@ -488,7 +529,7 @@ class Batch(Base):
         # 兩個 create 都到了才放行：依序跑的話第一個會等到逾時，barrier 丟例外
         barrier = threading.Barrier(2, timeout=5)
 
-        def fake(args):
+        def fake(args, timeout=180):
             if args[:2] == ["worktree", "create"]:
                 barrier.wait()
                 return 1, {"ok": False, "error": {"code": "reached"}}
@@ -501,7 +542,7 @@ class Batch(Base):
     def test_unregistered_repo_is_added_once(self):
         added = []
 
-        def fake(args):
+        def fake(args, timeout=180):
             if args[:2] == ["repo", "show"]:
                 if added:
                     return 0, {"ok": True}
@@ -516,7 +557,7 @@ class Batch(Base):
         self.assertEqual(len(added), 1)
 
     def test_crash_in_one_issue_keeps_the_others_line(self):
-        def fake(args):
+        def fake(args, timeout=180):
             if args[:2] == ["worktree", "create"] and "43" in args:
                 raise RuntimeError("boom")
             return self.fake_screen_42(args)

@@ -27,6 +27,8 @@ BOOT_POLL_SECONDS = POLL_SECONDS / 5
 DELIVERY_READS = 30
 DELIVERY_SECONDS = 90  # orca 卡住時單次讀取可以等滿 180 秒，只數次數會等上幾小時
 
+FIND_TAB_SECONDS = 10  # 找空分頁排在起 claude 之前，orca 卡住時不能跟著等滿 180 秒
+
 EXIT_OK, EXIT_USAGE, EXIT_NO_ORCA, EXIT_ORCA_FAILED, EXIT_BRIEF_UNKNOWN = 0, 2, 3, 4, 5
 
 # 同一批裡兩個 issue 在同一個還沒登記的 repo 時，登記只做一次
@@ -37,9 +39,9 @@ class OrcaMissing(Exception):
     pass
 
 
-def orca(args):
+def orca(args, timeout=180):
     try:
-        p = subprocess.run([ORCA, *args], capture_output=True, text=True, timeout=180)
+        p = subprocess.run([ORCA, *args], capture_output=True, text=True, timeout=timeout)
     except OSError:
         raise OrcaMissing()
     except subprocess.TimeoutExpired:
@@ -260,23 +262,31 @@ def prepare(a):
     return None
 
 
-def close_blank_tab(wt, handle):
-    """關掉 Orca 替新 worktree 開的空 shell 分頁；留著它會是作用中的分頁，使用者點進 worktree 只看到空 shell。
-    只關唯一一個「標題是 worktree 名稱、單一窗格、窗格沒標題、不是 claude 那個」的分頁，認不出來就留著：
-    setup 另有自己的分頁（窗格有標題），關錯會把還在跑的 setup 停掉。"""
+def is_worktree_title(title, wt):
+    """空 shell 分頁的標題：剛開時是 worktree 名稱，shell 起來後可能被改成路徑，有的截短（`../42`、`..kspaces/r/42`、`~/r/42`）。"""
+    if not isinstance(title, str):
+        return False
+    name = os.path.basename(wt)
+    return title == name or title.endswith("/" + name) or (len(title) > 2 and title.startswith("..") and wt.endswith(title[2:]))
+
+
+def find_blank_tab(wt):
+    """Orca 替新 worktree 開的空 shell 分頁的 handle；要在起 claude 之前呼叫，那時只有它和 setup 分頁。
+    認不出唯一一個就回 None（留著不關）：setup 分頁有自己的標題，關錯會把還在跑的 setup 停掉。"""
     for i in range(5):
         if i:
             time.sleep(BOOT_POLL_SECONDS / 4)
-        _, listed = orca(["terminal", "list", "--worktree", f"path:{wt}", "--include-visual-layouts", "--json"])
-        layouts = dig(listed, "result", "visualLayouts")
-        tabs = [t for l in layouts or [] for t in dig(l, "root", "tabs") or []]
+        rc, listed = orca(["terminal", "list", "--worktree", f"path:{wt}", "--include-visual-layouts", "--json"],
+                          timeout=FIND_TAB_SECONDS)
+        if rc is None:
+            return None
+        tabs = [t for l in dig(listed, "result", "visualLayouts") or [] for t in dig(l, "root", "tabs") or []]
         blank = [dig(t, "panes", "handle") for t in tabs
-                 if t.get("title") == os.path.basename(wt) and dig(t, "panes", "type") == "terminal"
-                 and not dig(t, "panes", "paneTitle") and dig(t, "panes", "handle") != handle]
+                 if is_worktree_title(t.get("title"), wt) and dig(t, "panes", "type") == "terminal"
+                 and not dig(t, "panes", "paneTitle")]
         if blank:
-            if len(blank) == 1 and blank[0]:
-                orca(["terminal", "close", "--terminal", blank[0], "--tab", "--json"])
-            return
+            return blank[0] if len(blank) == 1 else None
+    return None
 
 
 def launch(a, name):
@@ -305,7 +315,9 @@ def launch(a, name):
             return emit("orca-failed", EXIT_ORCA_FAILED, stage="create", error=err_code(made), session=name,
                         next="建立失敗；先用 orca worktree list 確認沒有建出半個 worktree，再請使用者貼 fallback 那行", fallback=fb)
         branch = (dig(made, "result", "worktree", "branch") or "unknown").removeprefix("refs/heads/")
+        blank = find_blank_tab(wt)
         # 不用 worktree create --agent claude：它不能把 -n 傳給 claude，名稱就得事後送 /rename 補
+        # 也不把指令送進空分頁：那樣起的 claude 少了 Orca 補的 --plugin-dir，側邊欄點不開 subagent
         cmd = claude_cmd(name, a.model, a.effort, prompt)
         rc, term = orca(["terminal", "create", "--worktree", f"path:{wt}", "--command", cmd, "--json"])
         handle = dig(term, "result", "terminal", "handle")
@@ -318,7 +330,8 @@ def launch(a, name):
         if not handle:
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
                         next="回傳沒有終端機代號，請使用者到該分頁確認 session 有沒有起來、brief 有沒有收到；不重跑本腳本")
-        close_blank_tab(wt, handle)
+        if blank and blank != handle:
+            orca(["terminal", "close", "--terminal", blank, "--tab", "--json"])
         brief_state = confirm_delivery(handle, prompt)
         if brief_state == "trust-dialog":
             return emit("brief-unknown", EXIT_BRIEF_UNKNOWN, **common, brief="unknown", rename="at-launch",
