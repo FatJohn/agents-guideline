@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-15
+
+- **Claude 用 Orca 另開 session 時不再留下空分頁**（#191）：接手與旁支 session 改用 `orca terminal create --command "claude -n …"` 啟動（原本用 `orca agent launch`，Orca 1.4.310 偶爾回報失敗卻已開出空的 claude），啟動時就有名稱，不再事後送 `/rename`；啟動回報失敗時先查分頁、確認沒開才重送。`launch-issue-session.py` 也能關掉標題被 shell 主題改成路徑的空 terminal 分頁。symlink 安裝 pull 後即生效；已在跑的 session 若讀過舊規則，要開新 session 才會照新做法。
+
 ## 2026-12-13
 
 - **Codex 主對話的換手門檻改成 300K 與視窗 75% 取小的，並附上自己量 context 的指令**（#189）：原本的 300K 比 `gpt-5.6-luna` 的視窗（258,400）還大，session 會先被 auto compact（244,800）。現在 luna 到 193,800、`gpt-6.1-terra` 到 300K 時，controller 寫交接卡並啟動接手 session。指令在 `global/codex/rules/dispatch.md` §1「量主對話 context」，需要 `jq`。Claude 端的 300K 不變。symlink 安裝 pull 後開新 session 即生效，已在跑的 Codex session 不會自己換規則。

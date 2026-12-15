@@ -43,6 +43,14 @@ cli.md 第 8 行：
 - **shell 回顯**：終端機輸出留著 shell 回顯的啟動指令，裡面就有啟動提示那一句（`--agent claude` 起的也看得到結尾的 `… 並照做'`），停在信任對話框時也在。所以送達改認 `❯` 後面的那一句。
 - **秒數**（同一台機器、同 repo、依序量）：改前一個 15.5 秒、三個依序 55.1 秒（15.5、24.0、15.7）；改後（含關掉空分頁）一個 5.5 秒、三個用 `--next` 並行 7.0 秒。三個 worktree 建在同一個 repo，同時 `orca worktree create` 都成功，沒有互相擋。一批裡有一個停在信任對話框時，兩個 issue 共 4.8 秒各印一行，exit 5（關空分頁之前的版本量的）。
 
+2026-12-15，Orca 1.4.310、Claude Code 2.1.347，空 shell 分頁沒被關掉的原因與改法：
+
+- 當天腳本起的 4 個 worktree 留著空分頁，標題是 `..rt/<worktree 名稱>`：zsh 主題把標題改成截短的路徑，舊版腳本只認標題等於 worktree 名稱，所以沒關。剛建好時讀是 worktree 名稱，4 個並行建的在第一次讀取時已是 `../<名稱>`。
+- 夾具 repo 的 `orca.yaml` 有 `scripts.setup` 時，setup 分頁的 `title` 是「初始設定」、沒有 `paneTitle`（2026-12-12 記的是 `paneTitle`）；`worktree create` 回來時空分頁與 setup 分頁都已列得出來。
+- 不帶 `--agent` 時 Orca 一定會開這個分頁：v1.4.310 原始碼 `src/main/runtime/workspaces/startup/runtime-local-worktree-terminal-startup.ts` 只在有 startup 指令、setup、預設分頁，或由帶 agent 的呼叫端提供畫面時不另開，CLI 沒有對應的旗標。
+- 試過用 `orca terminal send` 把 `claude -n …` 送進這個空分頁：4 個並行都只有一個分頁、約 100 字的中文提示完整送到；但 process 沒有 Orca 補的 `--plugin-dir …/orca-agent-view`（外掛自述是「Open Claude subagents from the Orca sidebar」），所以不採用。
+- 改成起 `claude` 前記下空分頁、起來後關掉，同時起 4 個（3 個在本 repo、1 個在有 setup 的夾具 repo）：本 repo 的 3 個都只剩 `claude` 分頁，含名稱較長、標題會被截短的一個；夾具 repo 剩 setup 與 `claude` 兩個分頁。
+
 ## session 名稱
 
 cli.md 第 13 行：
@@ -100,6 +108,14 @@ cli.md 第 39 行：
 cli.md 第 40 行：
 
 - **read-back**：同上一節 launch 的規則，`orca terminal read --terminal <handle> --json` 的 `result.terminal.tail` 出現接手提示的第一行＝已送到；只有空提示時隔 10 秒再讀，兩次都空才用 `orca terminal send` 補送（送法見上一節「query status／collect」的「送訊息給另一個 session」）。handle 沒取到時用 `orca terminal list --worktree path:<目前 checkout 絕對路徑> --json` 找最新的一個。該路徑第一次開 Claude 時 session 可能停在信任資料夾的對話框（2026-11-06 起 issue session 時遇過一次），read-back 看到就請使用者到分頁回答。
+
+2026-12-15，旁支 session 多開一個空的 `claude`：
+
+- 兩次旁支啟動（02:54Z、06:38Z）的 `orca agent launch … --surface terminal --focus` 第一次都回 `"ok": false`；前一次的錯誤碼是 `agent_launch_pane_already_live`，後一次的輸出被 `jq` 濾掉、沒留下錯誤碼。Orca 的 `daemon.log` 在同一秒各有一個 `sessionId` 帶 `@@serve-` 的 session 建立，`commandLength` 都是 124（06:38Z 重送成功的那次帶提示，是 311）；06:38Z 那次主 session 讀過多出來的分頁，畫面是空提示的 `claude`。兩次之後主 session 各再起一次才成功。
+- `daemon.log` 2026-09-13 起帶 `@@serve-` 的只有這兩筆。本機 transcript 裡 Orca 1.4.310（2026-12-14 18:54 啟動）之前的 `orca agent launch` 約 189 次成功、沒有這個錯誤碼；之後 5 次有 2 次失敗。
+- v1.4.310 原始碼：`agent launch` 先把分頁放進版面（`publishAgentLaunchTabEarly`）再起 agent，起的時候發現該窗格已有 process 就丟這個錯誤；`terminal create` 不經過 `publishAgentLaunchTabEarly`。是誰先把 `claude` 起起來的沒有直接證據，推測是視窗掛上分頁時自己起的。
+- 在本 repo 的主 checkout 重試沒有重現：`agent launch` 不帶 `--focus` 5 次、帶 `--focus` 8 次都成功；`terminal create --command "claude -n … -- '…'"` 同樣 5 次與 8 次，每次都只多一個分頁、提示都在。
+- 當天 stablyai/orca 最新的 release 是 v1.4.310，用錯誤碼搜 issue 與 PR 只找到加入這個檢查的 #22291。
 
 ## 清理
 
