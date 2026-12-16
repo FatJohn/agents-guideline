@@ -130,3 +130,10 @@ cli.md 第 64 行：
 cli.md 第 69 行：
 
 - **匿名 docker volume**：`docker ps -a --filter label=com.docker.compose.project --format '{{.ID}} {{.State}} {{.Label "com.docker.compose.project.working_dir"}}'`，只處理 working_dir 等於 `<wt>` 或在 `<wt>/` 底下、狀態是 `exited` 或 `created` 的 container，逐個 `docker rm -v <id>`；匿名 volume 被 container 佔用時 `docker volume rm` 回 `volume is in use`，所以連已停止的 container 一起刪（2026-11-09 實測 Docker 29.9.2：compose 建的 container，`docker rm -v` 刪掉匿名 volume，具名 volume 留著；`docker compose down` 不帶 `-v` 時匿名 volume 留著）。不加 `-f`，還在跑的 container 不動，回報。沒有這個 label 的 container（`docker run` 起的）與已經沒有 container 的 volume，證明不了屬於該 session，不刪，回報。
+
+2026-12-16，清 worktree 之後主 checkout 留下沒有 shell 的分頁（回報在 stablyai/orca#70988）：
+
+- `workspaceDir` 設為 `.orca/workspaces`。`main.trace.ndjson` 的 `git worktree remove` 從 16:28:47.967 跑了 2.68 秒；分頁紀錄的 `createdAt` 是 16:28:48.147，`daemon.log` 沒有它的 `session-created`。16:29:31 切回該 workspace 也沒有補起，`orca terminal list` 顯示 `ptyId: null`、`connected: false`。
+- 同一時間的 8 個分頁裡，狀態檔沒有 `ptyId` 的有 2 個，建立時間都落在同 repo 的 `worktree.remove` 當下；其餘 6 個有 5 個沒對到，另 1 個建於 12-05，早於現存的 trace，查不到。這 1 個狀態檔有 `ptyId`，`orca terminal list` 卻回 null（Orca 在 12-16 00:01 重啟過），所以只看 list 的 null 分不出這兩種。
+- v1.4.310 原始碼：`watcher-removal-gate.ts` 的 `beginRemovalSensitiveInstall` 對移除中的路徑做雙向重疊比對，主 checkout 包含被刪的 worktree 也會被擋；`run-deferred-connect.ts` 的 `reportError` 把這個錯誤吞掉。v1.4.311 與當天的 main，`watcher-removal-gate.ts` 內容相同。因果由讀碼與時間吻合推得，沒有重現。
+- 同日 17:22 在刪除結束很久之後換掉該分頁：`orca terminal create --worktree path:<主 checkout> --json` 回 `result.terminal.ptyId` 有值，list 裡新分頁 `connected: true`；`orca terminal close --terminal <舊 handle> --tab --json` 回 `ok: true`、`ptyKilled: false`，2 秒後 list 只剩新分頁。刪除剛結束時等 5 秒夠不夠沒有實測。
