@@ -80,9 +80,10 @@ Orca 建的 worktree 依序做：
 
 1. 做完上面兩步；條件 1 的 process 檢查在第 3 步。
 2. 關該 worktree 的所有 terminal：`orca terminal close --worktree path:<wt> --all --json`。同一 worktree 常有多個 terminal（實測 3 個一次關完，回 `closed: 3`、`stopped: 3`）；逐個關用 `--terminal <handle>`，實測對仍在跑的 claude 回 `ptyKilled: true`、2 秒後 process 消失。
-3. 跑「stop」的 process 檢查，回空且 `git -C <wt> status --short` 仍為空才往下。
+3. 跑「stop」的 process 檢查，回空且 `git -C <wt> status --short` 仍為空才往下。往下之前記下主 checkout 現有的分頁，第 6 步要比對：`orca terminal list --worktree path:<repo 主 checkout 絕對路徑> --json | jq -r '.result.terminals[].tabId'`。
 4. `orca worktree rm --worktree path:<wt> --delete-branch --json`。selector 用 `path:`：`orca worktree rm` 沒有 `--repo`，多 repo issue 的同名 worktree 用 `name:<issue>` 會有歧義（`orca terminal list --worktree name:main` 實測回 `selector_ambiguous`；`orca worktree rm` 沒有對歧義名實跑）。不帶 `--force`：工作區有改動時實測回 `ok: false`，不刪。
 5. read-back：`git -C <repo> worktree list` 與 `git -C <repo> branch --list <branch>`。回傳可能帶 `removing: true`（非同步，曾實測回 `{"removed": true, "removing": true}`），等幾秒再查。不帶 `--delete-branch` 時 branch 會留著（紀錄見 `<REPO>/docs/reviews/orca-cli-probes.md`「清理」）。帶了之後，Orca 證得出已合併就刪（實測內容相同、SHA 不同的 branch 被刪），證不出就回 `preservedBranch` 並保留（實測 base 上沒有的 commit）；第 1 步已核對內容在 base 上時，用 `git -C <repo> branch -D <branch>` 刪。`.orca/` 由使用者全域 gitignore 忽略，與 `.worktrees/` 同一機制，見 `worktree.md`「所有權與路徑」。
+6. 第 5 步確認 worktree 已經不在之後，檢查主 checkout 有沒有多出沒有 shell 的分頁：使用者停在被刪的 worktree 時，Orca 會切到別的 workspace，主 checkout 沒有分頁就自動開一個；這時刪除還在跑，worktree 又在主 checkout 底下，shell 會被 Orca 擋掉，之後也不補起（Orca 1.4.310，stablyai/orca#70988，紀錄見 `<REPO>/docs/reviews/orca-cli-probes.md`「清理」）。`orca terminal list --worktree path:<repo 主 checkout 絕對路徑> --json | jq -r '.result.terminals[] | select(.ptyId == null) | [.tabId, .handle] | @tsv'` 列出的分頁，只處理 `tabId` 不在第 3 步清單裡的：先 `orca terminal create --worktree path:<repo 主 checkout 絕對路徑> --json` 開一個新的，成功才 `orca terminal close --terminal <舊分頁的 handle> --tab --json` 關掉舊的；開新的失敗就不關，回報使用者。第 3 步就在的分頁即使 `ptyId` 是 null 也不動：Orca 重啟後還沒點開的分頁也是這樣，裡面可能有使用者的 session。第 3 步漏記清單時不處理，回報使用者。
 
 使用者說「做完」時（SKILL §3），worktree 清完再做這兩項，其中一項做不到不影響另一項，回報原因：
 

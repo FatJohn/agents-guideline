@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-16
+
+- **清 Orca 建的 worktree 後，多檢查主 checkout 有沒有留下沒有 shell 的分頁**（#PR）：刪除途中 Orca 自動開的分頁起不了 shell 也不會補起（stablyai/orca#70988），清理步驟改成刪除前記下主 checkout 的分頁，刪完後只把多出來、沒有 shell 的那個換成新分頁，原本就在的分頁不動。自己在 Orca 介面刪 worktree 時不會經過這一步，遇到就關掉該分頁重開。symlink 安裝 pull 後即生效；已在跑的 session 若讀過舊步驟，要開新 session 才會照新做法。
+
 ## 2026-12-15
 
 - **Claude 用 Orca 另開 session 時不再留下空分頁**（#191）：接手與旁支 session 改用 `orca terminal create --command "claude -n …"` 啟動（原本用 `orca agent launch`，Orca 1.4.310 偶爾回報失敗卻已開出空的 claude），啟動時就有名稱，不再事後送 `/rename`；啟動回報失敗時先查分頁、確認沒開才重送。`launch-issue-session.py` 也能關掉標題被 shell 主題改成路徑的空 terminal 分頁。symlink 安裝 pull 後即生效；已在跑的 session 若讀過舊規則，要開新 session 才會照新做法。
