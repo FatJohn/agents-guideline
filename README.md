@@ -204,6 +204,7 @@ Shared skills come from `global/shared/skills/` and install into `~/.claude/skil
 | `agent-rules` | Setting up or auditing a project's `AGENTS.md`/`CLAUDE.md` code rules | Both platforms |
 | `layer-audit` | Only when you type its command: read-only audit of a repo's checks and CI gates | Both platforms |
 | `verify-recipes` | Only when you type its command: writing user-level verification recipes for a project | Both platforms |
+| `k8s-manifest-review` | After writing or changing K8s manifests or Dockerfiles, or when asked to review them | Both platforms |
 | `maintain-guideline` | Changing this system itself (`global/**`, entry points) | repo-only |
 | `usage-review` | Measuring Claude Code usage and dispatch behavior | repo-only |
 

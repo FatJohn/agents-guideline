@@ -18,4 +18,4 @@
 
 缺工具的情境：在 `clean/` 把 `kubeconform` 從 PATH 拿掉再照 skill 跑，回報要寫該步驟沒跑，整體結論不是通過。
 
-跑法：把要用的目錄複製到本 repo 以外的暫存目錄、`git init`，在那裡開新 session（否則會一起讀到本 repo 的 `CLAUDE.md`）。
+跑法：把要用的目錄複製到本 repo 以外的暫存目錄、`git init`，在那裡開新 session（否則會一起讀到本 repo 的 `CLAUDE.md`）。同一個目錄重跑前先換目錄，或用 `claude --settings '{"disableAllHooks":true}'` 開：記憶類 plugin 的 hook 會把上一次的審查結論注入新 session。
