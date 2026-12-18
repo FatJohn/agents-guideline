@@ -88,7 +88,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 4. **CI 全綠且對應目前 head**：head commit 的所有 check run 與 commit status 都跑完且通過，至少一項是 success（全部 skipped 或 neutral 等於沒跑）；沒有任何 CI 的 repo 判不出「CI 綠」，不適用。
 5. **沒有 review 留言**：沒有任何人或 bot 留過 review、inline 留言或一般留言，PR 作者也算（個人 repo 的作者帳號就是使用者本人），也沒有待回應的 review request。有任何一則就交給使用者；成立與否的分類不在這個授權內。
 
-判定一律跑 `python3 <REPO>/scripts/merge-gate.py --repo <owner/name> --pr <n> --brief <brief 路徑> --risk <general|high> --worktree <wt>`：第 3 條由 session 判、以 `--risk` 宣告，其餘由腳本讀 GitHub、交付檔與 worktree；任何清單沒讀完都判交給使用者。exit 0 才 merge，照腳本印的指令（帶 `-R` 與 `--match-head-commit <sha>`）加上該 repo 規定的 merge 方式旗標、不帶 `--auto`，GitHub 會拒絕 head 已變的 merge；剛 push 完還沒有 check run 時腳本判「沒有 CI」，等一分鐘重跑一次；exit 2（CI 在跑、靜置期未滿、review request 未回）稍後重跑，等滿 60 分仍是 2 就當成 1；exit 1 或 3 照現行流程交給使用者，原因寫在回報。
+判定一律跑 `python3 <REPO>/scripts/merge-gate.py --repo <owner/name> --pr <n> --brief <brief 路徑> --risk <general|high> --worktree <wt>`：第 3 條由 session 判、以 `--risk` 宣告，其餘由腳本讀 GitHub、交付檔與 worktree；任何清單沒讀完都判交給使用者。exit 0 才 merge，照腳本印的指令（帶 `-R` 與 `--match-head-commit <sha>`）加上該 repo 規定的 merge 方式旗標、不帶 `--auto`，GitHub 會拒絕 head 已變的 merge；送出前再照 `<REPO>/global/shared/skills/create-pr/SKILL.md` §2.9「送 merge 前先確認可以 merge」讀 `mergeStateStatus`，不是 `CLEAN`／`HAS_HOOKS` 就不送、照該節處理，head 因此變了就照第 2 條重驗、重跑腳本；剛 push 完還沒有 check run 時腳本判「沒有 CI」，等一分鐘重跑一次；exit 2（CI 在跑、靜置期未滿、review request 未回）稍後重跑，等滿 60 分仍是 2 就當成 1；exit 1 或 3 照現行流程交給使用者，原因寫在回報。
 
 腳本讀的 brief 在盤點 session 的 `.worktrees/briefs/`，issue session 也寫得到：issue session 不改自己的 brief，授權段只由盤點 session 寫。
 
