@@ -180,6 +180,8 @@ class MergeGateTest(unittest.TestCase):
             "英文否定": "## 授權\n使用者原話：「#7 do NOT 條件式 merge」（對象 #7）\n條件式 merge：#7\n",
             "其他行提到": "## 授權\n使用者原話：「#7 條件式 merge」（對象 #7）\n條件式 merge：#7\n條件式 merge 暫不適用發版\n",
             "子標題下才出現": "## 授權\n無。\n### 背景\n使用者原話：「#7 條件式 merge」（對象 #7）\n",
+            "只有預設授權句": "## 授權\n預設授權：push feature branch、開 PR\n",
+            "預設授權句加原話但沒標記": "## 授權\n預設授權：push feature branch、開 PR\n使用者原話：「#7 條件式 merge」（對象 #7）\n",
         }
         for name, text in cases.items():
             with self.subTest(name):
@@ -194,6 +196,7 @@ class MergeGateTest(unittest.TestCase):
             "fence 裡有範本": "```\n## 授權\n無。\n```\n## 授權\n" + q,
             "H1 標題含授權字樣": "# Brief：#7 merge 條件式授權\n## 授權\n" + q,
             "內文行以 #7 開頭": "## 授權\n#7 的授權如下\n" + q,
+            "預設授權句在前": "## 授權\n預設授權：push feature branch、開 PR\n" + q,
         }
         for name, text in cases.items():
             with self.subTest(name):

@@ -116,9 +116,9 @@ Q<n>. <要決定什麼，一句>
 不回答時：<agent 會怎麼做：繼續哪些、哪部分停著、哪個動作不做>
 ```
 
-題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（push、開 PR、merge、留言、刪除）也是一題，建議與不回答時照寫；例外：PR 的 merge 題目照寫在回覆，`result.json` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
+題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（merge、留言、刪除、push 共享分支，以及 brief 授權段沒列的 push feature branch、開 PR）也是一題，建議與不回答時照寫；授權段有預設授權句或原話列了的 push feature branch、開 PR 照做，不出題（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 brief「授權」）；例外：PR 的 merge 題目照寫在回覆，`result.json` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
 
-**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 push branch＋開 PR（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
+**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 在 issue 留言回報結果（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
 
 **正反例**：
 
@@ -131,7 +131,8 @@ Q<n>. <要決定什麼，一句>
 | 建議不加 brief 沒要求的 `--verbose` 選項，不回答時也不加 | 不算待決，列進「已照建議做」 | 改回＝加上；建議與不回答時相同、另一選項是 brief 沒要求的新增、不動到既有行為 |
 | 順手修範圍外的既有 bug（相鄰函式的 off-by-one） | 要問 | 第 2 條；`judgment.md` 15 不順手改 |
 | 會改變票的行為或驗收條件（要不要相容舊設定 key、公開函式的回傳型別要不要改） | 要問 | 第 2 條 |
-| 刪除非自己建立的檔、在 issue／PR 留言、push、merge | 要問 | 第 4 條；brief 授權段列了的照授權做 |
+| 刪除非自己建立的檔、在 issue／PR 留言、push 共享分支、merge | 要問 | 第 4 條；brief 授權段列了的照授權做 |
+| brief 授權段的預設授權句（或原話）列了的 push feature branch、開 PR | 照授權做，不出題 | 已授權的動作不算待決選擇；使用者對該票拿掉、預設句沒列的那項照上一列問 |
 | 改 CI／release 設定 | 要問 | 第 4 條 |
 | migration 刪除既有使用者資料欄位 | 要問 | 第 1、5 條 |
 | 文案語氣、提案方向，說不出可查的依據 | 要問 | 第 3 條 |
