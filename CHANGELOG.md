@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-18
+
+- **接手後由新 session 關掉舊分頁**（#194）：接手 session（context 到門檻自動換手，或使用者說「開新 session 繼續」）在 Orca 裡啟動、讀完交接卡後，由新 session 確認舊 session 閒置、沒有背景工作，再關掉舊分頁；舊 session 要在接手提示多寫一行 `舊分頁：<handle> pid <pid>`，寫卡前先停掉背景工作。旁支 session 不關原分頁，沒有 Orca 時照舊請使用者手動關。Codex 端同步。不必手動做什麼。
+
 ## 2026-12-16
 
 - **清 Orca 建的 worktree 後，多檢查主 checkout 有沒有留下沒有 shell 的分頁**（#192）：刪除途中 Orca 自動開的分頁起不了 shell 也不會補起（stablyai/orca#70988），清理步驟改成刪除前記下主 checkout 的分頁，刪完後只把多出來、沒有 shell 的那個換成新分頁，原本就在的分頁不動。自己在 Orca 介面刪 worktree 時不會經過這一步，遇到就關掉該分頁重開。symlink 安裝 pull 後即生效；已在跑的 session 若讀過舊步驟，要開新 session 才會照新做法。
