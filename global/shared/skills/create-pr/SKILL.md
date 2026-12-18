@@ -198,15 +198,15 @@ gh pr view <n> -R <owner/repo> --json mergeStateStatus,isDraft,headRefOid
 | 值 | GitHub 的定義 | 怎麼做 |
 |---|---|---|
 | `CLEAN`、`HAS_HOOKS` | 可 merge，commit status 通過 | 送 merge |
-| `BLOCKED`、`UNSTABLE` | 被擋；可 merge 但 commit status 沒通過 | `gh pr checks <n> -R <owner/repo> --json name,bucket` 看：有 `pending` 就在背景跑 `gh pr checks <n> -R <owner/repo> --watch`（剛 push 完先確認 check 已註冊；不接 `\| tail`，見 `<REPO>/docs/debug-environment-first.md`「管線之後的 `$?`」），跑完回到本節開頭重讀；有 `fail` 或 `cancel` 不送，回報失敗的 check 名稱；沒有 `pending` 也沒有失敗卻還是這兩個值（例如還缺核准的 review），不送，回報 `mergeStateStatus` 原值 |
+| `BLOCKED`、`UNSTABLE` | 被擋；可 merge 但 commit status 沒通過 | `gh pr checks <n> -R <owner/repo> --json name,bucket` 看：有 `pending` 就在背景跑 `gh pr checks <n> -R <owner/repo> --watch`（剛 push 完先確認 check 已註冊；不接 `\| tail`，見 `<REPO>/docs/debug-environment-first.md`「管線之後的 `$?`」），跑完回到本節開頭重讀，從第一次讀到 pending 起等滿 60 分還沒跑完就回報；印 `no checks reported` 時隔一分鐘再查一次，仍沒有就當作沒有 check、照下一句處理；有 `fail` 或 `cancel` 不送，回報失敗的 check 名稱；沒有 `pending` 也沒有失敗卻還是這兩個值（例如還缺核准的 review），不送，回報 `mergeStateStatus` 原值 |
 | `BEHIND` | head 落後 base | 照 2.10 把 base merge 進來、push，回到本節開頭（新 head 會重跑 CI） |
 | `DIRTY` | 有衝突，產生不了 merge commit | 照 2.10 merge base 並解衝突、跑 repo 的檢查、push；解衝突的內容使用者還沒看過，回報後等使用者再放行，這輪不送 |
 | `UNKNOWN` | GitHub 還在算 | 隔 10 秒重讀，3 次仍是 `UNKNOWN` 就回報 |
 | `DRAFT` 或 `isDraft` 是 `true` | draft | 不送；轉 ready 是另一個動作，回報 |
 
-用 `--rebase` merge 時再查一次能不能 rebase（2.10 解過衝突的 branch 常常不行）：`gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<n>){canBeRebased}}}' --jq .data.repository.pullRequest.canBeRebased`；`false` 時 repo 允許 merge commit 就改用 `--merge`，不允許就照 2.10 最後一段問使用者。
+用 `--rebase` merge 時，讀到 `CLEAN`／`HAS_HOOKS` 之後再查一次能不能 rebase（2.10 解過衝突的 branch 常常不行；`UNKNOWN` 時讀到的值不可靠）：`gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<n>){canBeRebased}}}' --jq .data.repository.pullRequest.canBeRebased`；`false` 時 repo 允許 merge commit 就改用 `--merge`，不允許就照 2.10 最後一段問使用者。
 
-等待只等 check 跑完；check 失敗、缺 review、要改寫歷史都不在使用者放行的 merge 裡，回報交還，不自己修完再送。使用者明說「綠了再 merge」時照本節做就是。
+等待只等 check 跑完；check 失敗、缺 review、要改寫歷史都不在使用者放行的 merge 裡，回報交還，不自己修完再送。使用者明說「綠了再 merge」時照本節做就是。條件式 merge 等過任何東西之後要先重跑 `merge-gate.py`，見 worktree-session「條件式 merge」。
 
 ### 2.10 已 push 的 branch 跟上 base
 
