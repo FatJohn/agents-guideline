@@ -264,6 +264,7 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(c("This session is being continued from a previous conversation"), "compact")
         self.assertEqual(c("[ASK-ANSWER] yes"), "ask_answer")
         self.assertEqual(c("plain words", is_meta=True), "meta")
+        self.assertEqual(c("<artifact-content-authored-by-others/>\nThis session is being continued", is_compact_summary=True), "compact")
         self.assertEqual(c("plain words"), "human")
 
     # -- task-notification ----------------------------------------------------

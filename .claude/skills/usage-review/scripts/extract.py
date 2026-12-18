@@ -362,7 +362,7 @@ class Extractor:
         clean = U.strip_system_reminders(raw).strip()
         if not clean:  # nothing but injected system-reminder text: not a human message
             return
-        kind = U.classify_human(raw, is_meta=bool(d.get("isMeta")))
+        kind = U.classify_human(raw, is_meta=bool(d.get("isMeta")), is_compact_summary=d.get("isCompactSummary") is True)
         turn_text = si["prev_text"]
         # The user answers everything said since they last spoke; notification turns, `!` echoes and Esc do not count.
         if kind == "human" and not clean.startswith(U.HARNESS_PREFIXES):

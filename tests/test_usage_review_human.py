@@ -318,5 +318,63 @@ class HumanTests(unittest.TestCase):
                 report.main(["human", "--data", str(path), "--review-comments", str(path)])  # no --author
 
 
+LAUNCH = "請讀 /abs/path/.worktrees/briefs/x.md 並照做"
+TAKEOVER = "接手 #12。交接卡：/abs/path/handoff/card.md 。下一步：重跑測試。授權不延續，需要時重新問使用者。"
+SUMMARY = "Primary Request and Intent:\n1. 做 A\n2. 改成 B\n" + "摘要內容。" * 100
+
+
+def launch_root(tmp):
+    root = Path(tmp) / "projects"
+    T = H.ts
+    H.write_jsonl(root / SLUG / "sess-l1.jsonl", [
+        u(T("01:00:00"), LAUNCH, sid="sess-l1"),                         # brief: launch prompt
+        u(T("01:10:00"), LAUNCH, sid="sess-l1"),                         # human: same line, not the first message
+        u(T("01:20:00"), SUMMARY, sid="sess-l1", isCompactSummary=True, isVisibleInTranscriptOnly=True),  # compact
+        u(T("01:30:00"), "merge", sid="sess-l1"),                        # human
+        u(T("01:40:00"), "1 ok\n2 改成 C", sid="sess-l1")])               # human; the only decision reply
+    H.write_jsonl(root / SLUG / "sess-l2.jsonl", [u(T("02:00:00"), TAKEOVER, sid="sess-l2")])  # brief: takeover prompt
+    H.write_jsonl(root / SLUG / "sess-l3.jsonl", [u(T("03:00:00"), "請讀 README 再說", sid="sess-l3")])  # human: no .md path
+    return str(root)
+
+
+class LaunchAndSummaryTests(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            cls.data = H.run_extract(launch_root(tmp), "--human-text")
+
+    def total(self, **kw):
+        return next(r for r in tables(report.make_report(self.data, "human", tz="UTC", **kw))["weekly"]["rows"]
+                    if r["week"] == "合計")
+
+    def test_launch_and_takeover_prompts_are_briefs_only_as_the_first_message(self):
+        t = self.total()
+        self.assertEqual((t["briefs"], t["human_msgs"]), (2, 4))
+        sess = self.data["sessions"]["sess-l1"]
+        msgs = [m for m in sess["humans"] if m["kind"] == "human"]
+        self.assertEqual([report.human_class(m, sess, first=i == 0) for i, m in enumerate(msgs)], ["brief", "other", "merge", "other"])
+
+    def test_compact_summary_is_neither_a_human_message_nor_a_decision_reply(self):
+        kinds = [m["kind"] for m in self.data["sessions"]["sess-l1"]["humans"]]
+        self.assertEqual(kinds, ["human", "human", "compact", "human", "human"])
+        row = tables(report.make_report(self.data, "human", tz="UTC"))["decisions"]["rows"][0]
+        self.assertEqual((row["replies"], row["items"]), (1, 2))
+
+    def test_per_pr_columns_need_prs(self):
+        t = self.total()
+        self.assertEqual((t["merged_prs"], t["human_per_pr"]), (None, None))
+        d = tables(report.make_report(self.data, "human", tz="UTC"))["decisions"]["rows"][0]
+        self.assertEqual((d["items_per_pr"], d["rest_per_pr"]), (None, None))
+        prs = [{"repository": {"nameWithOwner": "acme/w"}, "number": 1, "closedAt": H.ts("05:00:00")},
+               {"url": "https://github.com/acme/w/pull/2", "mergedAt": H.ts("06:00:00")},
+               {"url": "https://github.com/acme/w/pull/3", "mergedAt": "2031-03-01T00:00:00Z"}]  # outside the window
+        win = ["W=2031-01-01T00:00:00Z..2031-01-03T00:00:00Z"]
+        t = self.total(prs=prs, windows=win)
+        self.assertEqual((t["merged_prs"], t["human_per_pr"]), (2, 2.0))
+        d = tables(report.make_report(self.data, "human", tz="UTC", prs=prs, windows=win))["decisions"]["rows"][0]
+        self.assertEqual((d["items_per_pr"], d["rest_per_pr"]), (1.0, 1.0))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,7 +49,7 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；判定卡欄位缺漏原因；主對話按 model family 的成本、占比與 session 數；監看叫醒（事件、到期重掛、背景監看結束）的輪數、request、成本、每牆鐘小時與每 PR；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
-| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問，另按題目分授權／範圍外／其餘，報每個 merge 的總項數與扣掉授權題、範圍外題後的項數；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
+| `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行與每個 merge 的 PR 對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問，另按題目分授權／範圍外／其餘，報每個 merge 放行與每個 merge 的 PR 的總項數與扣掉授權題、範圍外題後的項數；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
 歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
@@ -103,7 +103,7 @@ python3 <SK>/scripts/report.py escapes --data "$TMPDIR/ur-data.json" --prs "$TMP
 |---|---|---|
 | `harness` | 開頭是 `<bash-input>`／`<bash-stdout>`／`<bash-stderr>`（`!` 指令回顯）或 `[Request interrupted` | 不算 |
 | `test_prompt` | session 是 `claude -p`（entrypoint `sdk-cli`）或在暫存目錄；或 session 第一則含 `reply with`／`reply only`／`不要用任何工具`、skill 對照測試的兩句固定開場 | 不算 |
-| `brief` | session 第一則（`harness` 不算第一則）且超過 400 字 | 不算 |
+| `brief` | session 第一則（`harness` 不算第一則），且超過 400 字，或是只指向 brief 檔或交接卡的啟動提示：`請讀`／`先讀`／`交接卡`／`brief` 後面（可隔冒號）緊接以 `/` 或 `~/` 開頭的 `.md` 絕對路徑，例如 issue session 的「請讀 <brief 絕對路徑> 並照做」、接手 session 的「接手 X。交接卡：<路徑>。下一步：…」。同一句出現在第二則以後算人工訊息 | 不算 |
 | `relay` | 開頭是「盤點 session：」「使用者原話」「issue-status 判」等盤點轉發前綴；另數其中提到交付檔（`result.md` 或 `result.json` 前面沒連著英數、`_`、`.`、`-` 才算，可帶路徑前綴，`foo-result.md` 這類不算，後面接的字不看；兩種都提到算一則）的，報表欄名沿用 `relays_result_md` | 不算 |
 | `merge`／`merge_conditional` | 80 字以內、含 merge 或「合併」；不是問句（結尾「嗎」「呢」或問號），沒有「不要／先不／暫緩」等否定、緊貼的「不／沒／還沒 merge」、`merge conflict`、`merged`；含「綠」「CI」「review comment」「通過」算條件句 | 算 |
 | `done` | 120 字以內、含「做完」；問句（「這邊做完了？」）也算，同樣是使用者在收尾那一步打的字 | 算 |
@@ -119,6 +119,8 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
   --prs "$TMPDIR/prs.json" --review-comments "$TMPDIR/rc.json" --author "$(gh api user -q .login)"
 ```
 
+- 對話被摘要後的摘要回合（記錄帶 `isCompactSummary: true`）在 extract 就歸 `compact`，不進上表，也不算決策回覆。
+- 每 PR 口徑：一則放行可以涵蓋多個 PR（條件式 merge），放行則數變少時 `human_per_merge`、`items_per_merge`、`rest_per_merge` 會自己變大。給 `--prs`（同 `weekly` 的 merged PR 清單）時，週表多印 `merged_prs`（merge 時間落在該週與窗口內的 PR 數）與 `human_per_pr`，決策表多印 `items_per_pr`、`rest_per_pr`；沒給時這幾欄是空的。`--project` 等篩選不套到 PR 清單上，篩專案時 PR 清單要自己給同範圍。
 - `--human-text` 讓 extract 多存四樣：每則人工訊息的前 2,000 字與它前一筆主對話 assistant 記錄（不含 `<synthetic>`）的時間、上一則人工訊息之後主對話 assistant 的全部文字（`!` 指令回顯與中斷記錄不算人工訊息；末 6,000 字，給題目類別用）、`worktree-clean-check.py` 的 Bash 呼叫（指令帶 `--worktree` 才算，只 grep 或測試它的不算）與輸出前 4,000 字。沒加時 `human` 只印一行提示。
 - 編號決策：每行開頭的編號（至少兩項，`10:30` 這類時間不算）、`<=` 箭頭、或 40 字內的「1 好 2 改」；空項目略過。項目含問號算反問；否則開頭是同意類字眼（ok、好、可以、要、做、跑、補、開、清、關、merge 等，不含「改」）且後面不超過 6 字，或整項 4 字以內，算接受；其餘算有改或補充。「改」單獨回覆算接受，「改成 B 方案」算有改。
 - 題目類別（啟發式）：每個項目先找它回答的題目。編號項目到使用者上一則訊息之後 agent 說過的全部文字裡找同號的題（`Q1` 這種標籤優先；純編號後面要接標點才算題號，「1 個測試失敗」這種狀態行不算；只有純編號時取最後出現的那組，因為自由格式的回覆題目常放最後），`<=` 箭頭取同一行箭頭前的引文。找到題目時，題目第一句有 push、開 PR、merge、留言、開票或改票狀態、CI 設定、刪別人建的頁或檔、真跑 LLM 或花費等字眼，或整題有「（授權）」標籤、`!` 開頭的指令行、美元金額，算授權題（`auth`）；否則整題有另開票、範圍外、起 session、先後順序等字眼，算範圍外題（`out_of_scope`）；其餘算 `rest`。授權字眼只看第一句，因為背景說明常順帶提到 merge 或 release。找不到題目時只看項目本身的字，筆數記在 `no_question`。`rest_per_merge`（`rest` ÷ merge 放行）是扣掉 handoff §5 本來就要問的兩類之後的口徑，用來比決策題分流前後；`items_per_merge` 是原本的總項數口徑，兩個並列報。
