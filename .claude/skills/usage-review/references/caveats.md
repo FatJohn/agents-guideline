@@ -59,9 +59,9 @@
     處理：角色以主對話 `Agent` tool_use 的 `subagent_type` 覆寫（經 meta 的 `toolUseId` 或 `agent_id` 連結），保留 `meta_type`，不同時 `retyped: true`。
 
 11. **不是人類輸入的 user 記錄**
-    現象：`type:"user"` 的記錄裡，有 `<agent-message>`／「Another Claude session sent a message」（其他 session 的訊息，以及 harness 轉交的 `[Subagent hand-back]`）、`<command-*>`／`<local-command*>`、續接摘要（"This session is being continued…"）、`<task-notification>`、`isMeta` 記錄，另有只剩 `<system-reminder>` 的文字。
+    現象：`type:"user"` 的記錄裡，有 `<agent-message>`／「Another Claude session sent a message」（其他 session 的訊息，以及 harness 轉交的 `[Subagent hand-back]`）、`<command-*>`／`<local-command*>`、續接摘要（記錄帶 `isCompactSummary: true`，文字通常以 "This session is being continued…" 開頭，但前面可能先有 `<artifact-content-authored-by-others/>` 標籤）、`<task-notification>`、`isMeta` 記錄，另有只剩 `<system-reminder>` 的文字。
     影響：把它們算成人類輸入會高估人工介入次數。
-    處理：`humans[].kind` 分類（分類以文字前綴判斷，屬啟發式），只有 `human` 與 `ask_answer` 是真人。剝除 `<system-reminder>` 後為空的記錄直接不輸出。
+    處理：`humans[].kind` 分類（續接摘要看 `isCompactSummary` 欄位，其餘以文字前綴判斷，屬啟發式），只有 `human` 與 `ask_answer` 是真人。剝除 `<system-reminder>` 後為空的記錄直接不輸出。
 
 12. **`AskUserQuestion`／`ExitPlanMode` 的回答是真人回覆**
     現象：這兩個工具的 tool_result 其實是使用者的回答，不是工具輸出。另外，背景 Bash 執行期間使用者插話，會在時間軸上被看成「等待結果」。
@@ -164,3 +164,7 @@
     影響：隔幾天重算同一個舊窗口，分子分母都會變小，前後期比較的基線跟著變。
     處理：人工；比較新口徑時，基線與本期用同一份資料重算，報告寫出重算日與跟原報告的差異。
 
+30. **啟動提示、續接摘要與每個 merge 的分母**
+    現象：2026-12-15 起 issue session 的啟動提示從整份 brief 改成一行「請讀 <brief 絕對路徑> 並照做」，接手 session 的提示也只有交接卡路徑加下一步，都不到 400 字，舊判法把它們算成人工訊息。前面帶 `<artifact-content-authored-by-others/>` 的續接摘要沒被前綴認出，連同摘要裡的編號清單被當成人工訊息與決策回覆。條件式 merge 上線後一則放行可涵蓋多個 PR。
+    影響：2026-12-18 週量測時，12-10～12-18 的人工訊息與「每個 merge 放行的人工訊息數」偏高；以放行則數當分母的三個口徑在放行變少時會自己變大，跟人工負擔無關。
+    處理：session 第一則符合啟動提示形狀時歸 `brief`（判法見 `SKILL.md`「人工訊息」）；續接摘要改看 `isCompactSummary`；給 `--prs` 時並列以 merge 的 PR 數為分母的欄。改版前後各用自己版本的 extract 與 report、同樣參數（2026-12-18 下午、`--since 2026-12-04T00:00 --until 2026-12-18T17:05`）比對：窗口 E2（2026-12-04T00:00～12-10T22:50，+08:00）人工訊息 1,132→1,070，差的 62 則全是第一則改歸 `brief`，其中 14 則是 brief 啟動提示、48 則是接手提示；窗口 F（12-10T22:50～12-18T17:05）1,500→1,193，259 則 brief 啟動提示、41 則接手提示、2 則指向 `briefs/` 以外 brief 檔的啟動提示改歸 `brief`，5 則續接摘要改歸 `compact`，F 的決策回覆因此少 4 則、17 項。當期報告手算的 1,120／1,241 只扣 brief 啟動提示（判法是「第一則、不超過 400 字、符合 `請讀(交接卡)? /…briefs/`」），沒扣接手提示與摘要；F 的 259 則兩邊一致，E2 手算扣 12 則、這裡 14 則，差 2 則的原因沒查。舊版 extract 的輸出沒有 `isCompactSummary` 的分類，要重跑 extract 才會套用。

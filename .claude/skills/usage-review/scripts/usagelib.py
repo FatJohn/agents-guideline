@@ -184,16 +184,20 @@ def strip_system_reminders(text: str) -> str:
 HARNESS_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted")  # `!` shell echo, Esc
 
 
-def classify_human(text: str, is_meta: bool = False) -> str:
+def classify_human(text: str, is_meta: bool = False, is_compact_summary: bool = False) -> str:
     """Classify the text of a type:"user" record that is not a tool_result.
 
     human / peer / command / ask_answer / compact / notification / meta.
     A '[Subagent hand-back]' agent-message is the harness delivering a subagent report,
     not another session talking, so it is 'notification' rather than 'peer'.
     Text that is empty once system-reminders are stripped is 'meta' (never 'human').
+    is_compact_summary is the record's isCompactSummary flag: the summary text does not always start with
+    'This session is being continued' (an <artifact-content-authored-by-others/> tag can come first).
     """
     if is_meta:
         return "meta"
+    if is_compact_summary:
+        return "compact"
     clean = strip_system_reminders(text).strip()
     if not clean:
         return "meta"
