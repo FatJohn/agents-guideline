@@ -198,6 +198,7 @@ Claude 與 Codex 的入口是同一組邊界與路由表，只有平台措辭不
 | `agent-rules` | 替專案建立或稽核 `AGENTS.md`／`CLAUDE.md` 的程式碼規則時 | 兩平台共用 |
 | `layer-audit` | 只在你打指令時：唯讀稽核一個 repo 的檢查與 CI 防線 | 兩平台共用 |
 | `verify-recipes` | 只在你打指令時：替專案寫使用者視角的驗證食譜 | 兩平台共用 |
+| `k8s-manifest-review` | 寫或改 K8s manifest、Dockerfile 之後，或被要求審查這兩類檔案時 | 兩平台共用 |
 | `maintain-guideline` | 修改本系統本身（`global/**`、入口、`docs/lessons.md`）時 | repo-only |
 | `usage-review` | 量 Claude Code session 的用量與派工行為時（成本拆帳、context 膨脹） | repo-only |
 
