@@ -1221,8 +1221,10 @@ RELAY_RE = re.compile(r"^(盤點( session)?[：:查通]|使用者原話|使用�
 BRIEF_MIN_CHARS = 400
 # A short first message that only points at a brief or handoff card: "請讀 /abs/.worktrees/briefs/x.md 並照做" (issue / side
 # session launch), "接手 X。交接卡：/abs/card.md。下一步：…" or "請讀 /abs/card.md 接手盤點；…" (takeover). Written by the
-# session that launched it, not typed for this session.
-LAUNCH_RE = re.compile(r"(?:請讀|先讀|交接卡|brief)\s*[：:]?\s*`?(?:/|~/)[^\s`，。、；]+\.md", re.I)
+# session that launched it, not typed for this session. A pointer alone is not enough: "先讀 ~/notes/todo.md，然後幫我想想"
+# is typed by the user, so the message must also carry the launch wording or a briefs/ path.
+LAUNCH_PTR_RE = re.compile(r"(?:請讀|先讀|交接卡|(?<![\w/.\\-])brief)\s*[：:]?\s*`?(?:/|~/|[A-Za-z]:[\\/])[^\s`，。、；]+\.md", re.I)
+LAUNCH_HINT_RE = re.compile(r"並照做|接手|[\\/]briefs[\\/]")
 # Gate classes, first match wins: merge, done, cleanup.
 MERGE_MAX_CHARS, DONE_MAX_CHARS, CLEANUP_MAX_CHARS = 80, 120, 40
 MERGE_RE = re.compile(r"merge|合併", re.I)
@@ -1280,7 +1282,7 @@ def human_class(msg, session, first=False):
     if (TEST_SLUG_RE.search(session.get("slug") or "")
             or session.get("entrypoint") == "sdk-cli" or (first and TEST_FIRST_RE.search(text))):
         return "test_prompt"
-    if first and (n > BRIEF_MIN_CHARS or LAUNCH_RE.search(text)):
+    if first and (n > BRIEF_MIN_CHARS or (LAUNCH_PTR_RE.search(text) and LAUNCH_HINT_RE.search(text))):
         return "brief"
     if RELAY_RE.search(text):
         return "relay"
@@ -1484,10 +1486,14 @@ def cmd_human(ctx, win, args):
     week_prs = None  # merged PRs per week (and 合計) inside the window; None without --prs
     if args.prs is not None:
         week_prs = collections.Counter()
+        # an open window end falls back to the extract range, which bounds the messages too
+        since, until = ((ctx.data.get("args") or {}).get(k) for k in ("since", "until"))
+        since, until = (ul.fmt_ts(ul.parse_ts(x)) if x else None for x in (since, until))
         for p in args.prs:
             t = p.get("mergedAt") or p.get("closedAt") if isinstance(p, dict) else None
-            if t and win.has(ul.fmt_ts(ul.parse_ts(t))):
-                week_prs[week(ul.fmt_ts(ul.parse_ts(t)))] += 1
+            ts = ul.fmt_ts(ul.parse_ts(t)) if t else None
+            if ts and win.has(ts) and (win.lo or not since or ts >= since) and (win.hi or not until or ts < until):
+                week_prs[week(ts)] += 1
                 week_prs["合計"] += 1
     wrows = []
     for key in sorted(k for k in weeks if k != "合計") + (["合計"] if weeks else []):
@@ -1506,7 +1512,7 @@ def cmd_human(ctx, win, args):
                     "分類是啟發式（前綴、長度、關鍵字）。human_msgs 不含 brief（session 第一則且超過 400 字，或只指向 brief 檔或交接卡的啟動提示）、盤點轉發（relays）、"
                     "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。relays_result_md＝relays 裡提到交付檔（result.md 或 result.json 前面沒連著英數、_、.、- 才算，foo-result.md 這類不算）的則數，兩種都提到算一則。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals；"
                     "一則放行可涵蓋多個 PR，放行則數變少時這個口徑會自己變大，所以並列 merged_prs（--prs 裡 merge 時間落在該週與窗口內的 PR 數）"
-                    "與 human_per_pr＝human_msgs ÷ merged_prs；沒給 --prs 時這兩欄為空。--project 等篩選不會套到 PR 清單上。")]
+                    "與 human_per_pr＝human_msgs ÷ merged_prs（窗口沒給的一端用 extract 的 --since／--until）；沒給 --prs 時這兩欄為空。--project 等篩選不會套到 PR 清單上。")]
 
     waits = []
     for t, _, cls, m in msgs:
