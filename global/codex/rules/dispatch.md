@@ -86,7 +86,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 
 沿用 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的票佇列、brief、交付與條件式 merge。命名依該 skill 的 `references/cli.md`「session 名稱」。先查本次工具介面與本機 CLI，以下工具只在可用且符合其授權條件時使用。
 
-1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
+1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入，並停掉自己起的背景程序。在 Orca 裡接手時，交接卡「下一步」第一項寫 `關舊分頁：<來源 handle>`（`ORCA_TERMINAL_HANDLE`）；有停不得的背景程序時不寫這項，改在送達後請使用者等它結束再自己關。旁支不寫。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
 2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。
 3. **互動啟動**。使用者明示容器時優先照指定容器開，不能滿足就回報。未指定且 `ORCA_TERMINAL_HANDLE` 非空時，新 main、接手、旁支與 issue 即使同 cwd 也一律在 Orca 開獨立互動分頁。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。
    - **Orca**：有來源 handle 時先用 `orca terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json` 記下 `result.terminal.handle` 與 `tabId`。用 `orca terminal list --worktree "path:<目錄>" --json` 記下目標 checkout 已有的 handle 與分頁。來源 handle 非空卻查不到來源分頁，或無法確認目標已登記，就停下回報。從 Orca 外啟動且無來源 handle 時只比對目標清單。
@@ -104,7 +104,8 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
    - 用 `orca terminal read --terminal <新 handle> --screen --json` 在該分頁的 Codex 對話核對含正確絕對路徑的使用者提示。shell 回顯、未送出的輸入、權限畫面或建立成功都不足以判定。選用 thread 時用 `read_thread` 核對新對話與同一提示，其他容器也要讀回新 session、目標目錄與提示。
    - **核對 model／effort**：提示送出後讀新 session 的 rollout，取 `turn_context` 的 `model` 與 `effort`，與啟動指令帶的值（接手主對話與新 main 為 Codex 設定值）比對。rollout 在 `~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`，挑啟動後新增、`session_meta` 的 `cwd` 是目標目錄且使用者提示含該絕對路徑的那一個，不只憑最新時間挑：`jq -c 'select(.type=="turn_context").payload | {cwd, model, effort}' <rollout 檔>`。分頁底部狀態列也可能顯示，但被對話框蓋住時讀不到，啟動畫面的 header 不印這兩個值。值不符或讀不到就回報，不重開分頁。
    - 啟動失敗、逾時或狀態不明時先查原分頁或原 thread，不重開、不重送、不改用其他容器。Orca 沒拿到 handle 就比對啟動前後清單，逐一查候選分頁，不憑最新時間猜。列出已有識別碼與卡點，只有確認尚未啟動且無法開互動分頁時才提供可貼上的指令與建議名稱，明說未啟動。
-5. **收結果**。接手盤點或查進度時跑 `python3 <REPO>/scripts/issue-status.py --repo <主 checkout>`，多個 repo 重複帶 `--repo`。交接卡列未清 worktree 與查詢指令。使用者要求持續監看時，依本次工具提供的等待方式持續查詢，不能把單次查詢說成已掛監看。依交付檔、git 與 PR 判定，不能從 thread 狀態、看板或終端靜默推定完成。交付後照 skill §3 跑清理檢查，Codex issue session 還開著就先問，不以閒置推定可清。
+5. **接手後關舊分頁**（接手的新 session 做；交接卡有 `關舊分頁` 那一項才做）。讀完交接卡、做下一步之前：舊 handle 不等於自己的 `ORCA_TERMINAL_HANDLE`，`orca terminal show --terminal <舊 handle> --json` 的 `worktreePath` 是目前 checkout；查不到 handle 就當作已關。再跑 `orca terminal wait --terminal <舊 handle> --for tui-idle --timeout-ms 120000 --json`，`ok` 為 true 才 `orca terminal close --terminal <舊 handle> --tab --json`；逾時就不關，告訴使用者舊分頁的 handle，請他確認後自己關。read-back：`orca terminal list --worktree "path:<目錄>" --json` 裡沒有舊 handle。與 Claude 端（`<REPO>/global/shared/skills/worktree-session/references/cli.md`「接手後關舊分頁」）的差異：Claude 用 `stall-check.py` 判閒置，它也看得出背景 Bash 還在跑；Codex 沒有對應的狀態檔，`tui-idle` 看不出背景程序，所以靠原 session 交棒前停掉；也不核對舊 process 是否結束，因為沒查過 Codex 的 shell 工具拿得到自己 process 的 pid。沒有 Orca 時請使用者自己關舊 session。
+6. **收結果**。接手盤點或查進度時跑 `python3 <REPO>/scripts/issue-status.py --repo <主 checkout>`，多個 repo 重複帶 `--repo`。交接卡列未清 worktree 與查詢指令。使用者要求持續監看時，依本次工具提供的等待方式持續查詢，不能把單次查詢說成已掛監看。依交付檔、git 與 PR 判定，不能從 thread 狀態、看板或終端靜默推定完成。交付後照 skill §3 跑清理檢查，Codex issue session 還開著就先問，不以閒置推定可清。
 
 ## 2. 工作目錄與執行安全
 
