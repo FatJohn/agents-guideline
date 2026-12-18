@@ -1219,6 +1219,12 @@ TEST_SLUG_RE = re.compile(r"-private-tmp-|-var-folders-")                       
 HARNESS_PREFIXES = ul.HARNESS_PREFIXES
 RELAY_RE = re.compile(r"^(盤點( session)?[：:查通]|使用者原話|使用者說|issue-status 判|主 session[：:]|\[盤點)")
 BRIEF_MIN_CHARS = 400
+# A short first message that only points at a brief or handoff card: "請讀 /abs/.worktrees/briefs/x.md 並照做" (issue / side
+# session launch), "接手 X。交接卡：/abs/card.md。下一步：…" or "請讀 /abs/card.md 接手盤點；…" (takeover). Written by the
+# session that launched it, not typed for this session. A pointer alone is not enough: "先讀 ~/notes/todo.md，然後幫我想想"
+# is typed by the user, so the message must also carry the launch wording or a briefs/ path.
+LAUNCH_PTR_RE = re.compile(r"(?:請讀|先讀|交接卡|(?<![\w/.\\-])brief)\s*[：:]?\s*`?(?:/|~/|[A-Za-z]:[\\/])[^\s`，。、；]+\.md", re.I)
+LAUNCH_HINT_RE = re.compile(r"並照做|接手|[\\/]briefs[\\/]")
 # Gate classes, first match wins: merge, done, cleanup.
 MERGE_MAX_CHARS, DONE_MAX_CHARS, CLEANUP_MAX_CHARS = 80, 120, 40
 MERGE_RE = re.compile(r"merge|合併", re.I)
@@ -1276,7 +1282,7 @@ def human_class(msg, session, first=False):
     if (TEST_SLUG_RE.search(session.get("slug") or "")
             or session.get("entrypoint") == "sdk-cli" or (first and TEST_FIRST_RE.search(text))):
         return "test_prompt"
-    if first and n > BRIEF_MIN_CHARS:
+    if first and (n > BRIEF_MIN_CHARS or (LAUNCH_PTR_RE.search(text) and LAUNCH_HINT_RE.search(text))):
         return "brief"
     if RELAY_RE.search(text):
         return "relay"
@@ -1477,19 +1483,36 @@ def cmd_human(ctx, win, args):
             c[cls] += 1
             if cls == "relay" and RESULT_FILE_RE.search(m.get("text") or ""):
                 c["relay_result_file"] += 1
+    week_prs = None  # merged PRs per week (and 合計) inside the window; None without --prs
+    if args.prs is not None:
+        week_prs = collections.Counter()
+        # an open window end falls back to the extract range, which bounds the messages too
+        since, until = ((ctx.data.get("args") or {}).get(k) for k in ("since", "until"))
+        since, until = (ul.fmt_ts(ul.parse_ts(x)) if x else None for x in (since, until))
+        for p in args.prs:
+            t = p.get("mergedAt") or p.get("closedAt") if isinstance(p, dict) else None
+            ts = ul.fmt_ts(ul.parse_ts(t)) if t else None
+            if ts and win.has(ts) and (win.lo or not since or ts >= since) and (win.hi or not until or ts < until):
+                week_prs[week(ts)] += 1
+                week_prs["合計"] += 1
     wrows = []
     for key in sorted(k for k in weeks if k != "合計") + (["合計"] if weeks else []):
         c = weeks[key]
         human = sum(c[k] for k in ("merge", "merge_conditional", "done", "cleanup", "other"))
         merges = c["merge"] + c["merge_conditional"]
         gate = merges + c["done"] + c["cleanup"]
+        npr = week_prs[key] if week_prs is not None else None
         wrows.append([key, human, merges, c["merge_conditional"], c["done"], c["cleanup"], gate, ratio(gate, human),
-                      ratio(human, merges), c["brief"], c["relay"], c["relay_result_file"], c["test_prompt"], c["harness"]])
+                      ratio(human, merges), npr, ratio(human, npr) if npr is not None else None,
+                      c["brief"], c["relay"], c["relay_result_file"], c["test_prompt"], c["harness"]])
     tables = [table("weekly", "人工訊息按週（週一起算，顯示時區）",
                     ["week", "human_msgs", "merge_approvals", "merge_conditional", "done", "cleanup", "gate_msgs", "gate_share",
-                     "human_per_merge", "briefs", "relays", "relays_result_md", "test_prompts", "harness_msgs"], wrows,
-                    "分類是啟發式（前綴、長度、關鍵字）。human_msgs 不含 brief（session 第一則且超過 400 字）、盤點轉發（relays）、"
-                    "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。relays_result_md＝relays 裡提到交付檔（result.md 或 result.json 前面沒連著英數、_、.、- 才算，foo-result.md 這類不算）的則數，兩種都提到算一則。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals。")]
+                     "human_per_merge", "merged_prs", "human_per_pr", "briefs", "relays", "relays_result_md", "test_prompts",
+                     "harness_msgs"], wrows,
+                    "分類是啟發式（前綴、長度、關鍵字）。human_msgs 不含 brief（session 第一則且超過 400 字，或只指向 brief 檔或交接卡的啟動提示）、盤點轉發（relays）、"
+                    "測試／自動化提示（test_prompts：含測試字眼、claude -p 或暫存目錄的 session）、`!` 指令回顯與中斷記錄（harness_msgs）。relays_result_md＝relays 裡提到交付檔（result.md 或 result.json 前面沒連著英數、_、.、- 才算，foo-result.md 這類不算）的則數，兩種都提到算一則。merge_approvals 含條件句；gate＝merge＋做完＋清或關；human_per_merge＝human_msgs ÷ merge_approvals；"
+                    "一則放行可涵蓋多個 PR，放行則數變少時這個口徑會自己變大，所以並列 merged_prs（--prs 裡 merge 時間落在該週與窗口內的 PR 數）"
+                    "與 human_per_pr＝human_msgs ÷ merged_prs（窗口沒給的一端用 extract 的 --since／--until）；沒給 --prs 時這兩欄為空。--project 等篩選不會套到 PR 清單上。")]
 
     waits = []
     for t, _, cls, m in msgs:
@@ -1522,19 +1545,23 @@ def cmd_human(ctx, win, args):
     dc = collections.Counter(k for k, _, _, _, _ in dec_items)
     tc = collections.Counter(x[3] for x in dec_items)
     n_merges = weeks["合計"]["merge"] + weeks["合計"]["merge_conditional"] if weeks else 0
+    n_prs = week_prs["合計"] if week_prs is not None else None
     tables.append(table("decisions", "編號決策回覆",
                         ["replies", "all_accept_replies", "items", "accept", "accept_share", "modified", "modified_share",
                          "question", "question_share", "auth", "out_of_scope", "rest", "no_question", "items_per_merge",
-                         "rest_per_merge"],
+                         "rest_per_merge", "items_per_pr", "rest_per_pr"],
                         [[n_replies, all_accept, len(dec_items), dc["accept"], ratio(dc["accept"], len(dec_items)),
                           dc["modified"], ratio(dc["modified"], len(dec_items)), dc["question"],
                           ratio(dc["question"], len(dec_items)), tc["auth"], tc["out_of_scope"], tc["rest"], no_question,
-                          ratio(len(dec_items), n_merges), ratio(tc["rest"], n_merges)]] if n_replies else [],
+                          ratio(len(dec_items), n_merges), ratio(tc["rest"], n_merges),
+                          ratio(len(dec_items), n_prs) if n_prs is not None else None,
+                          ratio(tc["rest"], n_prs) if n_prs is not None else None]] if n_replies else [],
                         "項目來自每行開頭的編號、`<=` 箭頭或一行內的「1 好 2 改」；accept＝同意類字眼或 4 字以內，question＝含問號，其餘算 modified（有改或補充）。"
                         "auth／out_of_scope／rest 是題目類別：從使用者上一則訊息之後 agent 說過的文字找同號的題目（`<=` 箭頭取同一行箭頭前的引文），"
                         "照關鍵字判授權題（題目第一句有 push、PR、merge、留言、開票改票、CI 設定、發佈、刪別人建的頁或檔、真跑 LLM 或花費；或整題有（授權）標籤、! 指令行、美元金額）"
                         "與範圍外題（另開票、起 session、先後），兩者都中算 auth；no_question＝找不到題目、只看回覆項目本身判的項數。"
-                        "items_per_merge＝items ÷ merge_approvals；rest_per_merge＝rest ÷ merge_approvals（扣掉授權題與範圍外題後的口徑）。全部啟發式。"))
+                        "items_per_merge＝items ÷ merge_approvals；rest_per_merge＝rest ÷ merge_approvals（扣掉授權題與範圍外題後的口徑）；"
+                        "items_per_pr、rest_per_pr 是同樣的分子除以窗口內 merge 的 PR 數（--prs），沒給 --prs 時為空。全部啟發式。"))
 
     runs = []
     for sid in sorted(ctx.sessions):
@@ -1687,7 +1714,8 @@ def build_parser():
     e.add_argument("--author", action="append", default=[], metavar="LOGIN", help="only PRs by LOGIN count as originals (repeatable)")
     h = subs["human"]
     h.add_argument("--samples", type=int, default=0, metavar="N", help="list up to N message texts per class (default 0)")
-    h.add_argument("--prs", metavar="PATH", help="JSON list of PRs (repository+number or url) that the review comments are counted on")
+    h.add_argument("--prs", metavar="PATH",
+                   help="JSON list of merged PRs (gh search prs --json closedAt,...): the per-PR columns, and the PRs the review comments are counted on")
     h.add_argument("--review-comments", metavar="PATH",
                    help="GitHub pulls/comments objects (gh api repos/O/R/pulls/comments --paginate), a list or concatenated JSON")
     h.add_argument("--author", action="append", default=[], metavar="LOGIN",
