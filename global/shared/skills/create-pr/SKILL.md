@@ -167,7 +167,7 @@ gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "$PR_
 rm -f "$PR_BODY_FILE"
 ```
 
-3. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8 merge；明說「綠了再 merge」「等 review 處理完」才等。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
+3. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
 
 ### 2.8 merge 時的標題覆寫
 
@@ -183,7 +183,45 @@ gh pr merge <n> -R <owner/repo> --squash -t "type(scope): 英文描述 (#<n>)"
 
 不加 `--delete-branch`：stacked 在其上的 PR 會被自動關閉且無法 reopen（`<REPO>/docs/lessons-archive.md` 2026-07-08）；遠端分支留給 repo 的自動清理或使用者自己刪。merge 指令單獨一個 Bash 呼叫、`-R` 放子命令之後（`<REPO>/docs/debug-environment-first.md`「gh 指令的 permission 形狀」）。
 
-merge 時不等 CI：branch protection 擋下就回報 `gh` 錯誤原文，不自行等綠重試；merge 後 `gh pr view <n> -R <owner/repo> --json state,mergeCommit` read-back 一次即結束，不等 main 上的 run。只有使用者明說「綠了再 merge」才用 CI 閘門：先確認 check 已註冊再 `gh pr checks --watch`（或 `gh run watch <run-id> --exit-status`），不接 `| tail`（`<REPO>/docs/debug-environment-first.md`「管線之後的 `$?`」）。
+送 merge 前照 2.9 確認 PR 當下可以 merge，不先送一次讓 branch policy 拒絕。merge 後 `gh pr view <n> -R <owner/repo> --json state,mergeCommit` read-back 一次即結束，不等 main 上的 run。
+
+### 2.9 送 merge 前先確認可以 merge
+
+使用者放行 merge 後（或 worktree-session「條件式 merge」的 `merge-gate.py` exit 0 後），先單獨跑一次：
+
+```bash
+gh pr view <n> -R <owner/repo> --json mergeStateStatus,isDraft,headRefOid
+```
+
+依 `mergeStateStatus` 決定，merge 指令一律帶 `--match-head-commit <headRefOid>`，head 在這之後變了 GitHub 會拒絕：
+
+| 值 | GitHub 的定義 | 怎麼做 |
+|---|---|---|
+| `CLEAN`、`HAS_HOOKS` | 可 merge，commit status 通過 | 送 merge |
+| `BLOCKED`、`UNSTABLE` | 被擋；可 merge 但 commit status 沒通過 | `gh pr checks <n> -R <owner/repo> --json name,bucket` 看：有 `pending` 就在背景跑 `gh pr checks <n> -R <owner/repo> --watch`（剛 push 完先確認 check 已註冊；不接 `\| tail`，見 `<REPO>/docs/debug-environment-first.md`「管線之後的 `$?`」），跑完回到本節開頭重讀，從第一次讀到 pending 起等滿 60 分還沒跑完就回報；印 `no checks reported` 時隔一分鐘再查一次，仍沒有就當作沒有 check、照「沒有 `pending` 也沒有失敗」那句處理；有 `fail` 或 `cancel` 不送，回報失敗的 check 名稱；沒有 `pending` 也沒有失敗卻還是這兩個值（例如還缺核准的 review），不送，回報 `mergeStateStatus` 原值 |
+| `BEHIND` | head 落後 base | 照 2.10 把 base merge 進來、push，回到本節開頭（新 head 會重跑 CI） |
+| `DIRTY` | 有衝突，產生不了 merge commit | 照 2.10 merge base 並解衝突、跑 repo 的檢查、push；解衝突的內容使用者還沒看過，回報後等使用者再放行，這輪不送 |
+| `UNKNOWN` | GitHub 還在算 | 隔 10 秒重讀，3 次仍是 `UNKNOWN` 就回報 |
+| `DRAFT` 或 `isDraft` 是 `true` | draft | 不送；轉 ready 是另一個動作，回報 |
+
+用 `--rebase` merge 時，讀到 `CLEAN`／`HAS_HOOKS` 之後再查一次能不能 rebase（2.10 解過衝突的 branch 常常不行；`UNKNOWN` 時讀到的值不可靠）：`gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<n>){canBeRebased}}}' --jq .data.repository.pullRequest.canBeRebased`；`false` 時 repo 允許 merge commit 就改用 `--merge`，不允許就照 2.10 最後一段問使用者。
+
+等待只等 check 跑完；check 失敗、缺 review、要改寫歷史都不在使用者放行的 merge 裡，回報交還，不自己修完再送。使用者明說「綠了再 merge」時照本節做就是。條件式 merge 等過任何東西之後要先重跑 `merge-gate.py`，見 worktree-session「條件式 merge」。
+
+### 2.10 已 push 的 branch 跟上 base
+
+branch 已經 push 過（不論 PR 開了沒）要跟上 base 時，把 base merge 進 branch，不 rebase、不 force push；branch 上留下 merge commit 可以接受：
+
+```bash
+git fetch origin
+git merge origin/<base>      # 有衝突就解（resolving-merge-conflicts），git add 後 git commit --no-edit
+# 跑 repo 規定的檢查
+git push                     # 新 tip 的祖先含舊 tip，一般 push 就收得下，不用 --force
+```
+
+還沒 push 的 branch 照舊可以 rebase。merge 進來的 commit 算受驗後的改動：解過衝突或 base 的改動碰到本 PR 的檔時，照 `<REPO>/docs/dispatch.md` §2「修正與驗收輪次」處理。
+
+只有下列情況才需要改寫已 push 的歷史：repo 只允許 rebase merge（或 branch 規則要求 linear history）而 `canBeRebased` 是 `false`；已 push 的 commit 含祕密或不能公開的內容、必須從歷史拿掉。這時不自己 force push：停下，在回報最前面出授權題，寫明哪條 branch、為什麼非改寫不可、要跑的整行指令（`git push --force-with-lease=<branch>:<目前遠端 sha> origin <branch>`）；使用者的權限設定通常擋 force push，同意後請使用者自己執行。
 
 ## 3. 完整輸出範例
 

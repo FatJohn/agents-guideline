@@ -42,7 +42,7 @@
     另外 push 後立刻 `gh pr checks <n> --watch`，check 尚未註冊時回「no checks reported」且 exit 0，`&&` 接的
     merge 就在 CI 跑完前按下去了（project-c 2026-09-04 事故觀察值，未在乾淨環境重現；gh help 只記載
     pending 為 exit 8）——先確認 check 已註冊再 watch，或改用 `gh run watch <run-id> --exit-status`。
-    `<REPO>/global/shared/skills/create-pr/SKILL.md` §2.8 只留一句指向這裡。
+    `<REPO>/global/shared/skills/create-pr/SKILL.md` §2.9 只留一句指向這裡。
   - **拿歷史資料列去推「現行設定會怎麼跑」**：那批列反映的是**寫入當時**的設定。要先查現行設定，
     設定換過的來源必須實打一次現行的那條路徑才算數。
   - **沿用別處量出來的門檻而不重量**：窗、cap、firing rate 都與該 pipeline 的節奏綁死。
