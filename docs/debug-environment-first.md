@@ -12,6 +12,8 @@
 - `git status --short && git log --oneline -3` 用新指令重新確認分支與 merge 狀態——不從舊的 scrollback 推斷。
 - **per-file lint hook 會在多步編輯的中間態報假 error**：有 PostToolUse per-file lint hook 時，把「加 import」與「加使用處」拆成兩次 Edit，中間那次必被判 `unused-imports`。兩者併在同一次 Edit（或先改使用處再加 import）；真假存疑一律補跑一次完整 lint 確認，不要照著假 error 改程式。
 - 輸出像亂碼或被截斷時，先懷疑 shell quoting（zsh 會展開 `===`、吃掉 backtick），多行或含特殊字元的內容改用 quoted heredoc（`<<'EOF'`）重跑一次，再解讀結果。
+  - **zsh 的 glob 比對不到檔，那條指令整條不跑**：參數裡沒加引號的 `*`、`?`、`[` 會被當成檔名樣式，比對不到時 zsh 報 `no matches found`、exit 1，指令本身沒有執行。`ls *.md *.txt`（目錄裡只有 `a.txt`）回 `(eval):2: no matches found: *.md`；`grep -r --include=*.tsx foo .` 回 `no matches found: --include=*.tsx`。同一次 Bash 呼叫後面的指令有時照跑、有時整串中止：實測 `ls` 失敗後下一行照跑，`grep`（Claude Code 包成 shell 函式）失敗後整串都沒跑。給工具的樣式（`--include`、`find -name`、`--jq`）一律加單引號：`grep -r --include='*.tsx' foo .` 回 `b.tsx:foo`、exit 0。要讓 shell 展開但可能比對不到時，先 `setopt null_glob`（比對不到就展開成空）：`setopt null_glob; ls -d *.md *.txt` 回 `a.txt`、exit 0；`*.md(N)` 在 Bash 工具裡不能用（它設了 `nobareglobqual`，實測照樣 `no matches found: *.md(N)`）。（2026-12-18 zsh 5.9，Bash 工具內實跑）
+  - **指令裡臨時定義的函式撞到 alias 會 parse error**：Bash 工具載入使用者 profile 的 alias，函式名與 alias 同名時 `g(){ echo hi; }; g` 回 `(eval):1: defining function based on alias `g'` 與 `parse error near `()'`、exit 1，整條沒跑。函式取不會撞 alias 的描述性名字：`show_rev(){ echo hi; }; show_rev` 印 `hi`、exit 0。改寫成 `function g { … }` 不報錯，但呼叫 `g` 時仍先展開成 alias（實測跑成 `git`），不算修好（`function g { echo hi; }; g --version` 印出 `git version …`）。哪些名字是 alias 看本機事實，或 `alias` 列出來。（2026-12-18 zsh 5.9，Bash 工具內實跑）
 - **量測方法要先自證，再拿它的結果下結論**——「壞了」與「我量錯了」長得一樣。
   這是 `<REPO>/global/shared/rules/judgment.md` 第 8 條「可證偽宣稱」的細節 canonical：
   常駐區只留判準，**新增的陷阱一律寫進這裡**，不要在兩邊各記一份。
