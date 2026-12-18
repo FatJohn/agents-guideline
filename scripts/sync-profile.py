@@ -61,6 +61,7 @@ SHARED_SKILLS = (
     "layer-audit",
     "verify-recipes",
     "ticket-format",
+    "k8s-manifest-review",
 )
 
 # Files a v1 install put in ~/.claude/rules.
