@@ -10,6 +10,7 @@
 
 ## 2026-12-18
 
+- **PR 收尾先讀 `mergeStateStatus` 再送 merge，已 push 的 branch 用 merge 跟上 base**（#202）：`create-pr` 新增 §2.9，使用者放行 merge 後先讀 `mergeStateStatus`，`CLEAN`／`HAS_HOOKS` 才送，check 還在跑就等完再送，失敗或缺 review 回報；取代原本「merge 時不等 CI、被擋就回報」。§2.10 規定已 push 的 branch 跟上 base 時 merge base、一般 push，不 rebase、不 force push，需要改寫歷史時出授權題由使用者自己執行。條件式 merge 在 `merge-gate.py` exit 0 後也多讀這一次。不用動手。
 - **remember 交接檔改走 `write-handoff.sh`，zsh glob 與 alias 撞名寫進環境陷阱**（#200）：handoff skill 的 session 交接卡寫明不要對 SessionStart hook 印的 `Write next handoff to:` 路徑直接 Write／Edit（會被「未讀先寫」擋下），照 `remember:remember` skill 把卡餵給 `write-handoff.sh`。`docs/debug-environment-first.md` 補上含 `*` 的參數要加單引號、可能比對不到時用 `setopt null_glob`，以及指令裡的暫時函式不取撞 alias 的名字；主力 Mac 的本機事實列出短 alias 名。不必手動做什麼。
 - **usage-review `human` 不再把啟動提示與對話摘要算成人工訊息，並加每 PR 口徑**（#201）：session 第一則若只指向 brief 檔或交接卡（issue session 的「請讀 <路徑> 並照做」、接手提示）歸 `brief`；對話摘要改看 `isCompactSummary` 欄位，不算人工訊息也不算決策回覆；給 `--prs` 時週表與決策表並列以 merge 的 PR 數為分母的欄。舊的 extract 輸出要重跑 extract 才會套用摘要判法。
 - **brief 的授權段預設含 push feature branch 與開 PR**（#197）：盤點 session 寫 brief 時授權段固定加一行 `預設授權：push feature branch、開 PR`，issue session 做到這一步直接做、不再出授權題；使用者對某張票說不要其中一項時，那行只留沒拿掉的那項，兩項都不要就不寫。merge（含條件式 merge）、留言、開票、發版照舊要問。兩平台共用。不必手動做什麼；這之前寫的 brief 沒有這行，照舊會問。
