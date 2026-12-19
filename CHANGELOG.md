@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-19
+
+- **接手提示自己帶關舊分頁的指示**（#206）：被起的 issue session 接手後不會去讀 `cli.md`，原本提示只帶舊分頁的 handle 與 pid，新 session 不知道要關。Claude 端接手提示的「舊分頁」那一行加上指向 `cli.md`「接手後關舊分頁」的後半句；Codex 端交接卡的 `關舊分頁` 項目加上步驟位置。不必動手；改動前已起的接手 session 不會補關，舊分頁自己關。
+
 ## 2026-12-18
 
 - **新增共用 skill `k8s-manifest-review`：寫或改 K8s manifest、Dockerfile 之後，或被要求審查時照它做**（#204）：先讀被審 repo 的 `AGENTS.md`／`CLAUDE.md`（讀不到要寫明），對 `kustomize build` 的結果跑 `kubeconform -strict`（加 CRD schema）、`kube-linter`（預設規則）、`hadolint`，工具沒跑不算通過；再由沒參與撰寫的 reviewer 照判斷清單看 probe、resource、selector、secret 與 Dockerfile 和 manifest 之間的 uid、port、寫入路徑，每條附出處。要動手：symlink 安裝的機器重跑 `docs/install.md` 的連結指令，把新 skill 連進 `~/.claude/skills/`、`~/.agents/skills/`（已存在的連結會略過）；工具要另外裝（`brew install kustomize kubeconform kube-linter hadolint`）。
