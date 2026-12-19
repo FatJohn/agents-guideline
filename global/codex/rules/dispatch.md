@@ -86,7 +86,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 
 沿用 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的票佇列、brief、交付與條件式 merge。命名依該 skill 的 `references/cli.md`「session 名稱」。先查本次工具介面與本機 CLI，以下工具只在可用且符合其授權條件時使用。
 
-1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入，並停掉自己起的背景程序。在 Orca 裡接手時，交接卡「下一步」第一項寫 `關舊分頁：<來源 handle>`（`ORCA_TERMINAL_HANDLE`）；有停不得的背景程序時不寫這項，改在送達後請使用者等它結束再自己關。旁支不寫。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
+1. **先定目錄與寫入者**。接手沿用原 checkout 與名稱，原 session 在交棒前停止寫入，並停掉自己起的背景程序。在 Orca 裡接手時，交接卡「下一步」第一項寫 `關舊分頁：<來源 handle>。照 <REPO 絕對路徑>/global/codex/rules/dispatch.md「Codex 頂層 session」第 5 點做，不直接關`（handle 取 `ORCA_TERMINAL_HANDLE`；後半句照抄，新 session 只讀交接卡，不會自己來讀本檔）；有停不得的背景程序時不寫這項，改在送達後請使用者等它結束再自己關。旁支不寫。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
 2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。brief 寫 `Report to`，另記 thread ID 或 terminal handle 與 worktree 的對照。
 3. **互動啟動**。使用者明示容器時優先照指定容器開，不能滿足就回報。未指定且 `ORCA_TERMINAL_HANDLE` 非空時，新 main、接手、旁支與 issue 即使同 cwd 也一律在 Orca 開獨立互動分頁。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。
    - **Orca**：有來源 handle 時先用 `orca terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json` 記下 `result.terminal.handle` 與 `tabId`。用 `orca terminal list --worktree "path:<目錄>" --json` 記下目標 checkout 已有的 handle 與分頁。來源 handle 非空卻查不到來源分頁，或無法確認目標已登記，就停下回報。從 Orca 外啟動且無來源 handle 時只比對目標清單。
