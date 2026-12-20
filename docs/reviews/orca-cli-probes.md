@@ -117,14 +117,6 @@ cli.md 第 40 行：
 - 在本 repo 的主 checkout 重試沒有重現：`agent launch` 不帶 `--focus` 5 次、帶 `--focus` 8 次都成功；`terminal create --command "claude -n … -- '…'"` 同樣 5 次與 8 次，每次都只多一個分頁、提示都在。
 - 當天 stablyai/orca 最新的 release 是 v1.4.310，用錯誤碼搜 issue 與 PR 只找到加入這個檢查的 #22291。
 
-2026-12-18，接手後由新 session 關舊分頁（issue #193；Orca CLI 1.4.312、Claude Code 2.1.352、Codex CLI 0.178.0）。夾具都是在 issue worktree 自己開的分頁，用 `claude --settings <夾具 settings>` 掛一個寫 marker 的 SessionEnd hook，不動 `~/.claude/settings.json`：
-
-- 對閒置中的 `claude` 分頁跑 `orca terminal close --terminal <handle> --tab --json`：回 `ptyKilled: false`，2 秒後 process 已消失；SessionEnd hook 在 1 秒內跑了，收到的 `reason` 是 `other`。換成先寫 start、`sleep 6`、再寫 done 的 hook（timeout 20）：start 與 done 相差 6 秒都寫進去，關分頁不會把跑到一半的 hook 砍掉。
-- 閒置判定：`orca terminal wait --terminal <handle> --for tui-idle` 對閒置的 `claude` 立即回 `satisfied: true`，對正在跑 `sleep 25` 的回 `timeout`，跑完後回 `satisfied: true`；`stall-check.py` 同時是 `working`→`idle`。叫 `claude` 用 `run_in_background` 跑 `sleep 90` 並結束這一輪後，`tui-idle` 與 `stall-check.py` 的 `state` 都說閒置，只有 `harness` 欄是 `shell@…`（`~/.claude/sessions/<pid>.json` 的 `status` 是 `shell`），背景 sleep 結束後回到 `idle@…`。
-- Codex：`tui-idle` 對閒置的 `codex` 分頁立即回 `satisfied: true`，跑 `sleep 25` 時回 `timeout`，跑完後回 true；`orca terminal close --tab` 一樣回 `ok: true`。沒找 Codex 的 process pid。
-- Claude Code Bash 工具裡的 `$CLAUDE_PID` 與 `$PPID` 同值，是該 session 的 `claude` process（`ps -p $PPID -o comm=` 回 `claude`），`ORCA_TERMINAL_HANDLE` 與 `orca terminal list` 列的 handle 相同。
-- 端到端（照改過的 cli.md）：起一個閒置的舊 `claude` 分頁，再用 `orca terminal create --command "claude -n <同名> … -- '<帶「舊分頁：<handle> pid <pid>」的提示>'"` 起新 session 讀夾具交接卡。新 session 照「接手後關舊分頁」四步做：`stall-check.py` 第一次查就是 `idle`／`idle@…`，close 回 `ok: true`，read-back 時 list 裡沒有舊 handle、舊 pid 2 秒內消失，舊 session 的 SessionEnd marker 寫了 `reason: other`。對照組：新 session 用 `cd <沒信任過的夾具目錄> && claude …` 起，60 秒後畫面停在信任資料夾的對話框，舊分頁還在 list、舊 pid 還在；`cd` 到不存在的目錄讓 `claude` 沒起來，舊分頁也還在；用沒有「舊分頁」那行的旁支提示起的 session 寫完結果後，原本的分頁還在。
-
 ## 清理
 
 cli.md 第 51 行：
