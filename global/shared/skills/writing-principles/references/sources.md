@@ -17,7 +17,7 @@
 | 7 未發版行為用固定字樣 | A2 timeless（時間詞加版本錨點）、A4 版本標示區塊的固定位置與格式、B3 AppAuth（"introduced in 0.8.0" 就地短句） | 三種位置形式為自訂，目的是讓 CI 可機械檢查 |
 | 8 證據等級兩個固定值 | 自訂；外部旁證 A6 "incorrect documentation is worse than missing documentation"（摘要） | |
 | 9 引用用章節名稱 | A2 link text、A4 link text、A3 "Link instead" | |
-| 10 ADR、CHANGELOG 例外 | A1 explanation（設計決策與歷史原因有專屬位置）、A4 版本歷史是獨立區塊 | ADR 不改寫為常見慣例 |
+| 10 ADR、CHANGELOG 例外 | A1 explanation（設計決策與歷史原因有專屬位置）、A4 版本歷史是獨立區塊 | 常見慣例是 ADR 寫成後不改寫、以新 ADR 取代；本 skill 只在決策結論被推翻（整份或部分）時開新 ADR，事實錯誤、外部現況變動與局部調整直接改正文（改前寫法由 git 歷史保存），為自訂 |
 | 11 共用說明單一權威 | A6 Unique／ARID、A4 "Do not duplicate entries on multiple pages"、B1 Firebase（共用概念放不分平台頁面）、B5 Sentry | 副本頁首格式為自訂 |
 | 12 清單與表格 | A2 lists、A5 相似資訊用相同句型 | |
 
