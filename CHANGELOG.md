@@ -10,6 +10,7 @@
 
 ## 2026-12-21
 
+- **清 issue worktree 時一併刪除交付檔宣告的 repo 外暫存副本**（#214）：`result.json` 多一個必填欄 `Scratch copies`（「無」，或一行一個絕對路徑，含 verifier 的探針目錄），缺了格式檢查與清理檢查都擋。盤點 session 在清理檢查通過、關掉 session 後跑新的 `scripts/scratch-clean.py`，只刪宣告的、通過路徑檢查的目錄，其餘保留並印原因；全域邊界 3 的例外同步加上這一項。要動手：pull 之前就開著的 issue session，交付檔沒有這一欄會被清理檢查擋下，請它補一行；`result.md` 不受影響。沒有 worktree 的 session 留下的暫存目錄仍要自己清。
 - **隔離驗證後清理本次建立的暫存副本**（#211）：Claude 和 Codex 會先保留證據，再清理已用完的副本。歸屬不明或仍需使用的資料會保留並交接。既有暫存目錄不會自動清除，使用者無須額外設定。
 - **Graphify 路由句限制跨 repo 讀取範圍，接入指南補 Claude Code 權限規則**（#210）：[專案接入指南](docs/graphify-local.md)的路由句加一句「跨 repo 只逐檔讀候選列出的路徑，不對集合根或其他 checkout 搜尋或列目錄」，並新增 `.claude/settings.local.json` 的放行範例（查詢指令與 read 列出的 checkout）。已照舊版接入的專案要動手：把路由句換成新版；用 Claude Code 的再加上權限規則，否則 `-p` 模式讀不到跨 repo 的候選檔。設計文件的試辦門檻分成節省成本與提高完整度兩種採用理由。未使用 Graphify 的專案無須操作。
 - **專案可選用本機 Graphify 查詢**（#209）：查詢工具會把候選檔案對應到當前 Git 工作樹，跨 repo 只列出明確指定的讀取位置。採用者依[專案接入指南](docs/graphify-local.md)設定，未使用 Graphify 的專案無須操作。
