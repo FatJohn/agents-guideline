@@ -186,7 +186,10 @@ ENTITY_RE = re.compile(r"&#?\w+;")
 # 不等於「無」或 done，照擋），所以不需要 result.md 的字元白名單、HTML entity 與 Keep ignored 次數檢查；Notes 等自由文字
 # 寫什麼都不影響判定。重複的 key、模板外的 key、缺必要欄位、值不是字串都擋。
 JSON_REQUIRED = tuple(k for k in KEYS if k not in DERIVED) + ("Open questions",)
-JSON_OPTIONAL = DERIVED + OPTIONAL + ("Notes",)
+# session 在 repo 外建的暫存副本（issue #213）：「無」，或一行一個絕對路徑。必填，但缺了由 scratch_problems 判、不由 parse_result_json
+# 判：issue-status.py 用同一個解析，缺欄的交付檔（例如改版前起的 session）要照樣報交付，再由清理檢查擋下、指出缺哪一欄。
+SCRATCH_KEY = "Scratch copies"
+JSON_OPTIONAL = DERIVED + OPTIONAL + ("Notes", SCRATCH_KEY)
 # 兩份同時存在時判不出哪份是這一輪的自報：一律擋，不挑一份用。
 RESULT_NAMES = ("result.json", "result.md")
 
@@ -276,6 +279,27 @@ def value_problems(fields, wt=None):
     if fields.get("Open questions") not in (None, "無") and fields.get("Pending authorization") == fields.get("Blocker") == "無":
         problems.append("Open questions 還有題目，但 Pending authorization 與 Blocker 都是「無」：有待答題就把對應欄填「有」")
     return problems
+
+
+def scratch_paths(value):
+    """Scratch copies 欄的值 -> 宣告的路徑，原樣不去空白。"""
+    return [] if value == "無" else value.split("\n")
+
+
+def scratch_path_ok(path):
+    """絕對路徑、前後沒有空白、沒有不可見字元。多一個空白就是另一個路徑，會被當成已不存在，真的那份留在磁碟上。"""
+    return os.path.isabs(path) and path == path.strip() and path.isprintable()
+
+
+def scratch_problems(fields, name):
+    """Scratch copies 有沒有宣告、寫法對不對。路徑能不能刪由 scratch-clean.py 判，不影響 worktree 能不能清。
+    result.md 沒有這一欄（過渡期照舊判定，宣告不了也不刪任何暫存副本）。"""
+    if name != "result.json":
+        return []
+    if SCRATCH_KEY not in fields:
+        return [f"result.json 缺必要欄位：['{SCRATCH_KEY}']；填這個 session 用過的 repo 外暫存副本與探針目錄，沒有寫「無」"]
+    bad = [p for p in scratch_paths(fields[SCRATCH_KEY]) if not scratch_path_ok(p)]
+    return [f"{SCRATCH_KEY} 只能填「無」或一行一個絕對路徑（前後不留空白、沒有不可見字元），不對的行：{bad[:5]}"] if bad else []
 
 
 def run(cmd, cwd=None, env=None):
@@ -1135,6 +1159,7 @@ def evaluate(repo, wt, fetch=True, authorized=False):
     if any(p != wt and p.startswith(wt + "/") for p, _ in entries):
         return ["這個 worktree 底下還有巢狀 worktree"], {}
     result, fields, problems = read_result(wt)
+    well_formed = not problems
     if authorized:
         # 這個模式下 result.md 只能讓判定更嚴。會讓判定變鬆的宣告（Disposable secrets）只在整份檔寫法合格（下面丟掉前
         # 沒有任何寫法問題）、且 Worktree 欄就是這個 worktree 時採用：被丟掉的寫法問題因此影響不到它。
@@ -1151,6 +1176,8 @@ def evaluate(repo, wt, fetch=True, authorized=False):
     else:
         if fields.get("Worktree") != wt:
             problems.append(f"{result.name} 的 Worktree 欄不等於這個 worktree")
+        if well_formed:
+            problems += scratch_problems(fields, result.name)
     rc, head = git(wt, "rev-parse", "HEAD")
     if rc != 0:
         return problems + ["讀不到 HEAD"], fields or {}
