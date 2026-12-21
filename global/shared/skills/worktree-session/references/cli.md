@@ -76,9 +76,11 @@
 1. `python3 <REPO>/scripts/worktree-clean-check.py --repo <repo> --worktree <wt>`，exit 0 才繼續。使用者當次對這個 worktree 說做完或授權清時加 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）。exit 1 時把腳本列的原因回報給使用者（SKILL §3「要先問」）。使用者看過原因仍說清時，`worktree.md`「清理的證據條件」照樣要成立才往下做：第 1 條沒有例外，工作區不乾淨或還有 session、process 在用就不清，回報未提交的檔等使用者決定，下面的步驟不帶 `--force`；第 2 條只在使用者明確撤銷該交付時略過。原因是 `Keep ignored` 或憑證形狀的檔時，先把腳本列出的檔轉述給使用者，講明它們會跟著刪（`Keep ignored` 那條列的是會一起刪的 ignored 項目，不含 `.worktrees/`；`/` 結尾代表整個目錄，總數算項目不算檔，最多列 20 個）。
 2. 讀 `<wt>/.worktrees/` 底下的交付檔（`result.json` 或過渡期的 `result.md`），把後續事項帶進下一個相關 brief 或 handoff；檔案隨 worktree 一起刪。帶 `--user-authorized` 且 worktree 沒有交付檔時略過這一步。
 
+session 關掉、確認沒有殘留 process 之後，刪 worktree 之前（交付檔會跟著 worktree 消失），再跑 `python3 <REPO>/scripts/scratch-clean.py --repo <repo> --worktree <wt>`，刪交付檔宣告的暫存副本（SKILL §3「暫存副本」）；第 1 步帶了 `--user-authorized` 這裡也帶。它的輸出每行一條路徑，記下來寫進事後回報，不自己補刪它保留的。exit 0（含有保留的）與 exit 3（讀不出可信的宣告，一份都沒刪）都往下清 worktree。exit 1 是重跑的清理檢查沒過，一份都沒刪：停下，照第 1 步的 exit 1 處理；使用者看過原因仍說清時照清 worktree，暫存副本留著，回報寫明路徑。
+
 Orca 建的 worktree 依序做：
 
-1. 做完上面兩步；條件 1 的 process 檢查在第 3 步。
+1. 做完上面兩步；條件 1 的 process 檢查在第 3 步，`scratch-clean.py` 在第 3 步之後、第 4 步之前。
 2. 關該 worktree 的所有 terminal：`orca terminal close --worktree path:<wt> --all --json`。同一 worktree 常有多個 terminal（實測 3 個一次關完，回 `closed: 3`、`stopped: 3`）；逐個關用 `--terminal <handle>`，實測對仍在跑的 claude 回 `ptyKilled: true`、2 秒後 process 消失。
 3. 跑「stop」的 process 檢查，回空且 `git -C <wt> status --short` 仍為空才往下。往下之前記下主 checkout 現有的分頁，第 6 步要比對：`orca terminal list --worktree path:<repo 主 checkout 絕對路徑> --json | jq -r '.result.terminals[].tabId'`。
 4. `orca worktree rm --worktree path:<wt> --delete-branch --json`。selector 用 `path:`：`orca worktree rm` 沒有 `--repo`，多 repo issue 的同名 worktree 用 `name:<issue>` 會有歧義（`orca terminal list --worktree name:main` 實測回 `selector_ambiguous`；`orca worktree rm` 沒有對歧義名實跑）。不帶 `--force`：工作區有改動時實測回 `ok: false`，不刪。

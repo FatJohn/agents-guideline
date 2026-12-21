@@ -94,7 +94,7 @@ class Base(unittest.TestCase):
         """result.json（issue #127）；over 的值為 None 時拿掉那個 key，raw 直接寫進檔。"""
         doc = {"Issue": "1", "Status": "done", "Worktree": str(self.wt), "Files changed": "new.txt", "Keep ignored": "無",
                "Verification": "CONVERGED @x", "PR / CI": "x", "Cross-issue risk": "無", "Pending authorization": "無",
-               "Blocker": "無", "Open questions": "無", "Notes": ""}
+               "Blocker": "無", "Open questions": "無", "Scratch copies": "無", "Notes": ""}
         doc.update(over)
         d = self.wt / ".worktrees"
         d.mkdir(exist_ok=True)
@@ -1305,9 +1305,41 @@ class ResultJson(Base):
         doc = json.loads(block)
         self.assertEqual(set(doc), set(wcc.JSON_REQUIRED + wcc.JSON_OPTIONAL) - {"Disposable secrets", "Merged"})
         doc.update({"Issue": "1", "Status": "done", "Worktree": str(self.wt), "Keep ignored": "無",
-                    "Pending authorization": "無", "Blocker": "無", "Open questions": "無"})
+                    "Pending authorization": "無", "Blocker": "無", "Open questions": "無", "Scratch copies": "無"})
         self.write_json(raw=json.dumps(doc, ensure_ascii=False))
         self.assertEqual(self.check(self.m), [])
+
+
+class ScratchDeclaration(Base):
+    """issue #213：result.json 要宣告暫存副本；宣告的路徑能不能刪不影響 worktree 能不能清。"""
+
+    def setUp(self):
+        super().setUp()
+        self.m = self.rebase_merge()
+
+    def test_missing_or_malformed_blocks_only_self_report_mode(self):
+        for value, want in ((None, "缺必要欄位：['Scratch copies']"), ("", "只能填「無」"), ("unknown", "只能填「無」")):
+            with self.subTest(value):
+                self.write_json(**{"Scratch copies": value})
+                self.assertEqual([want in p for p in self.check(self.m)], [True])
+                self.assertEqual(self.check(self.m, authorized=True), [])
+
+    def test_undeletable_path_does_not_block(self):
+        self.write_json(**{"Scratch copies": f"/etc\n{self.root}/../x"})
+        self.assertEqual(self.check(self.m), [])
+
+    def test_result_md_is_not_asked(self):
+        self.write(self.m)
+        self.assertEqual(self.check(self.m), [])
+
+    def test_missing_key_is_not_a_parse_problem(self):
+        """issue-status.py 用 parse_result_json：缺欄的舊交付檔要照樣報交付，由清理檢查擋。"""
+        self.write_json(**{"Scratch copies": None})
+        self.assertEqual(wcc.read_result(self.wt)[2], [])
+
+    def test_unparsable_json_prints_no_extra_reason(self):
+        self.write_json(raw="{")
+        self.assertFalse(any("Scratch copies" in p for p in self.check(self.m)))
 
 
 class ResultCheckScript(Base):
@@ -1337,6 +1369,9 @@ class ResultCheckScript(Base):
             ({"Worktree": "/elsewhere"}, "Worktree 要是這個 worktree 的絕對路徑"),
             ({"Issue": ""}, "Issue 是空的或 unknown"),
             ({"Open questions": "Q1 x"}, "Open questions 還有題目"),
+            ({"Scratch copies": None}, "缺必要欄位：['Scratch copies']"),
+            ({"Scratch copies": ""}, "Scratch copies 只能填「無」或一行一個絕對路徑，不對的行：['']"),
+            ({"Scratch copies": "/tmp/a\ntmp/b"}, "不對的行：['tmp/b']"),
         ]
         for over, want in cases:
             with self.subTest(want):
