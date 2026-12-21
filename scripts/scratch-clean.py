@@ -6,11 +6,12 @@
 獨有的 commit 不檢查。`--user-authorized` 只影響清理檢查，路徑檢查一條都不少。
 
 一條路徑要全部成立才刪，不成立或判不出來就保留並印原因（path_problem、scan、in_use）：
-  - 絕對路徑、沒有 `.`／`..`，在 ROOTS 列的暫存根目錄底下（不能是根目錄本身，也不能是 Claude Code 各 session 共用的上層目錄）；
-  - 根目錄以下每一段都和磁碟上的名稱逐字相同、是目錄、不是 symlink、擁有者是自己；
+  - 絕對路徑、沒有 `.`／`..`、前後沒有空白、沒有不可見字元，在 ROOTS 列的暫存根目錄底下（不能是根目錄本身，也不能是 Claude Code 各 session 共用的上層目錄）；
+  - 根目錄以下每一段都和磁碟上的名稱逐字相同、是目錄、不是 symlink、擁有者是自己、和根目錄在同一個檔案系統；
   - 它的上層、它自己、它底下，都不是：家目錄、這個 repo 或開著的 session 所在 repo 的主 checkout 與登記中的 worktree、開著的
-    session 的暫存目錄。以 device＋inode 比對，不比字串；
-  - 底下沒有指到外面的 gitfile（別的 repo 登記的 worktree），也沒有在外面還有 worktree 的 repo（那個 repo 的主 checkout）；
+    session 的暫存目錄。以 device＋inode 比對，不比字串；讀不到其中一個 repo 的 worktree 清單時全部保留；
+  - 它的上層、它自己、它底下，都沒有指到它外面的 gitfile（別的 repo 登記的 worktree），也沒有在它外面還有 worktree 的 repo（那個
+    repo 的主 checkout）；
   - 底下沒有掛載點、讀不到的目錄；
   - 沒有 process 的 cwd 或開啟的檔案在裡面。
 
@@ -20,6 +21,8 @@
 已知判不到的形狀：
   - 別的使用者的 process（lsof 不用 root 列不到）；用相對路徑 bind 的 unix socket；只在參數裡提到這個路徑、沒開著檔的 process；
   - 開著的 Codex session：它沒有登記暫存目錄，只靠 process 的 cwd 與開啟的檔案判；
+  - 外面的 checkout 靠它底下的 git 資料：`--separate-git-dir` 放在這裡的 git 目錄，或外面的 clone 用 alternates（`--shared`、
+    `--reference`）借這裡的物件。從裡面看不出外面有人在用，照刪，外面那份會壞；
   - 宣告錯：寫成別的、已經結束的 session 的暫存目錄時照刪。
 exit code：宣告的都處理完（含保留的）0；清理檢查沒過 1；清理檢查過了但交付檔讀不出可信的宣告 3；參數錯 2。1 與 3 都一份沒刪，差在 1 代表
 worktree 也不能清，3 不影響。"""
@@ -62,6 +65,15 @@ def split_root(path):
     return None
 
 
+def exists(path):
+    """symlink 本身也算。只有確定不存在才回 False；沒權限這類讀不到的照丟 OSError，不能當成不存在。"""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def key(path):
     st = os.stat(path)
     return st.st_dev, st.st_ino
@@ -83,16 +95,22 @@ def live_sessions():
             continue
         except PermissionError:
             pass
+        except OverflowError:
+            unknown.append(f.name)
+            continue
         seen.add(pid)
         cwds.append(str(info.get("cwd") or ""))
-        found = set()
+        found, readable = set(), True
         if re.fullmatch(r"[0-9a-fA-F-]+", sid):
             for log in stall.PROJECTS.glob(f"*/{sid}.jsonl"):
-                with open(log, "rb") as lines:
-                    for line in lines:
-                        found.update(json.loads(m) for m in SCRATCH_RE.findall(line))
+                try:
+                    with open(log, "rb") as lines:
+                        for line in lines:
+                            found.update(json.loads(m) for m in SCRATCH_RE.findall(line))
+                except (OSError, ValueError):
+                    readable = False
         dirs += sorted(found)
-        if not found:
+        if not found or not readable:
             unknown.append(str(pid))
     for pid, cwd, _started in stall.running_claude_processes():
         if pid not in seen:
@@ -101,26 +119,47 @@ def live_sessions():
     return cwds, dirs, unknown
 
 
+def repo_checkouts(where):
+    """where 所在 repo 的 checkout，主 checkout 在前。確定不在任何 repo 裡回 []；讀不到清單丟 OSError。"""
+    if not os.path.isabs(where):
+        raise OSError(f"不知道 session 的 cwd：{where!r}")
+    while not exists(where):  # session 的 cwd 可能已經被刪掉
+        where = os.path.dirname(where)
+    entries = wcc.worktree_entries(where)
+    if entries:
+        return [path for path, _branch in entries]
+    d = os.path.realpath(where)
+    while True:
+        if exists(os.path.join(d, ".git")) or {"HEAD", "objects"} <= set(os.listdir(d)):
+            raise OSError(f"讀不到 {d} 的 worktree 清單")
+        if d == os.path.dirname(d):
+            return []
+        d = os.path.dirname(d)
+
+
 def protected_dirs(repo, cwds, dirs):
-    """不能刪的目錄：{(device, inode): 說明}。"""
-    found = {}
+    """回 (不能刪的目錄 {(device, inode): 說明}, 有哪個查不到)。後者不是 None 時每一條宣告都判不出來。"""
+    found, problem = {}, None
 
     def add(path, why):
         try:
             found.setdefault(key(path), f"{why}（{path}）")
-        except OSError:  # 不存在的不用保護
+        except (FileNotFoundError, NotADirectoryError):  # 不存在的不用保護
             pass
 
-    add(os.path.expanduser("~"), "家目錄")
-    for d in dirs:
-        add(d, "還開著的 session 的暫存目錄")
-        parent = os.path.dirname(d)
-        if os.path.basename(parent).isdigit():  # …/s/<數字>/scratchpad：整個 <數字> 目錄都屬於那個 session
-            add(parent, "還開著的 session 的暫存目錄")
-    for where in [repo, *(c for c in cwds if c)]:
-        for i, (path, _branch) in enumerate(wcc.worktree_entries(where) or []):
-            add(path, "登記中的 worktree" if i else "repo 的主 checkout")
-    return found
+    try:
+        add(os.path.expanduser("~"), "家目錄")
+        for d in dirs:
+            add(d, "還開著的 session 的暫存目錄")
+            parent = os.path.dirname(d)
+            if os.path.basename(parent).isdigit():  # …/s/<數字>/scratchpad：整個 <數字> 目錄都屬於那個 session
+                add(parent, "還開著的 session 的暫存目錄")
+        for where in dict.fromkeys([os.path.abspath(repo), *cwds]):
+            for i, path in enumerate(repo_checkouts(where)):
+                add(path, "登記中的 worktree" if i else "repo 的主 checkout")
+    except (OSError, ValueError) as e:
+        problem = f"查不到要保護哪些目錄，判不出來：{e}"
+    return found, problem
 
 
 def path_problem(path, protected, unknown):
@@ -129,6 +168,8 @@ def path_problem(path, protected, unknown):
         return None, "空字串"
     if not os.path.isabs(path):
         return None, "不是絕對路徑"
+    if not wcc.scratch_path_ok(path):
+        return None, "前後有空白，或含不可見字元"
     if {".", ".."} & set(path.split("/")):
         return None, "路徑含 . 或 .."
     where = split_root(path)
@@ -147,9 +188,10 @@ def path_problem(path, protected, unknown):
         try:
             exact = part in os.listdir(cur)
             cur = os.path.join(cur, part)
-            if not os.path.lexists(cur):
+            if not exists(cur):
                 return None, None
             st = os.lstat(cur)
+            root_dev = os.lstat(root).st_dev
         except (OSError, ValueError) as e:
             return None, f"讀不到 {cur}：{e}"
         if not exact:
@@ -160,6 +202,8 @@ def path_problem(path, protected, unknown):
             return None, f"不是目錄：{cur}"
         if st.st_uid != os.getuid():
             return None, f"擁有者不是自己：{cur}"
+        if st.st_dev != root_dev:
+            return None, f"在掛載點裡，或就是掛載點：{cur}"
         if (st.st_dev, st.st_ino) in protected:
             return None, f"在{protected[st.st_dev, st.st_ino]}裡，或就是它"
     return cur, None
@@ -169,8 +213,26 @@ def inside(path, top):
     return wcc.under(os.path.realpath(path), top)
 
 
+def linked_outside(gitdir, top):
+    """git 目錄 gitdir 登記的 worktree 裡，第一個在 top 外面而且還在的；沒有回 None。"""
+    try:
+        ids = os.listdir(os.path.join(gitdir, "worktrees"))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    for name in ids:
+        base = os.path.join(gitdir, "worktrees", name)
+        try:
+            text = Path(base, "gitdir").read_text(encoding="utf-8", errors="surrogateescape").strip()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        linked = os.path.join(base, text)
+        if not inside(linked, top) and exists(linked):
+            return os.path.dirname(linked)
+    return None
+
+
 def git_problem(d, names, top):
-    """d 裡的 git 資料有沒有牽連 top 外面的 checkout。"""
+    """d（top 自己、它的上層或底下）裡的 git 資料有沒有牽連 top 外面的 checkout。"""
     for name in names:
         if name.casefold() != ".git":
             continue
@@ -181,11 +243,24 @@ def git_problem(d, names, top):
             text = Path(p).read_text(encoding="utf-8", errors="surrogateescape").strip()
             if not text.startswith("gitdir: ") or not inside(os.path.join(d, text[len("gitdir: "):]), top):
                 return f"{d} 是別的 repo 登記的 worktree（或 git 目錄在外面）"
-    if {"HEAD", "objects", "worktrees"} <= names:
-        for f in glob.glob(os.path.join(glob.escape(d), "worktrees", "*", "gitdir")):
-            linked = os.path.join(os.path.dirname(f), Path(f).read_text(encoding="utf-8", errors="surrogateescape").strip())
-            if os.path.lexists(linked) and not inside(linked, top):
-                return f"{d} 是主 repo，外面還有登記中的 worktree：{os.path.dirname(linked)}"
+        elif linked := linked_outside(p, top):
+            return f"{d} 是主 repo，外面還有登記中的 worktree：{linked}"
+    if {"HEAD", "objects", "worktrees"} <= names and (linked := linked_outside(d, top)):
+        return f"{d} 是主 repo，外面還有登記中的 worktree：{linked}"
+    return None
+
+
+def above_problem(top):
+    """top 是不是在別的 repo 的 checkout 或 git 目錄裡面：從上一層一路看到暫存根目錄。"""
+    root, d = split_root(top)[0], top
+    try:
+        while d != root:
+            d = os.path.dirname(d)
+            why = git_problem(d, set(os.listdir(d)), top)
+            if why:
+                return why
+    except (OSError, ValueError) as e:
+        return f"讀不到上層的內容：{e}"
     return None
 
 
@@ -253,12 +328,55 @@ def in_use(top):
     return None
 
 
-def clean_one(path, protected, unknown):
+def open_dir(path):
+    """從暫存根目錄逐層開到 path，任何一層是 symlink 就丟 OSError。"""
+    root = split_root(path)[0]
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    for part in os.path.relpath(path, root).split("/"):
+        try:
+            deeper = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = deeper
+    return fd
+
+
+def delete(real, checked, locked):
+    """刪掉 real。檢查到這裡之間路徑可能被換掉：全程用逐層開出來的 fd，並核對還是檢查過的那個目錄（checked 是它的 device＋inode）。"""
+    for d, mode in locked:
+        fd = open_dir(d)
+        try:
+            os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+    parent, name = os.path.split(real)
+    fd, back = open_dir(parent), os.open(".", os.O_RDONLY)
+    try:
+        st = os.lstat(name, dir_fd=fd)
+        if (st.st_dev, st.st_ino) != checked:
+            raise OSError("檢查之後被換成別的目錄")
+        os.fchdir(fd)
+        shutil.rmtree(name)
+    finally:
+        os.fchdir(back)
+        os.close(back)
+        os.close(fd)
+
+
+def clean_one(path, protected, unknown, blocked):
     """回一行結果。"""
     real, why = path_problem(path, protected, unknown)
     if real is None and why is None:
         return f"已不存在：{path}"
-    locked = []
+    locked, checked = [], None
+    why = why or blocked
+    if why is None:
+        try:
+            checked = key(real)
+        except OSError as e:
+            why = f"讀不到：{e}"
+    if why is None:
+        why = above_problem(real)
     if why is None:
         why, locked = scan(real, protected)
     if why is None:
@@ -266,11 +384,9 @@ def clean_one(path, protected, unknown):
     if why is not None:
         return f"保留：{path!r}：{why}"
     try:
-        for d, mode in locked:
-            os.chmod(d, mode)
-        shutil.rmtree(real)
+        delete(real, checked, locked)
     except OSError as e:
-        return f"保留：{path!r}：刪到一半失敗，可能只剩部分內容：{e}"
+        return f"保留：{path!r}：刪除失敗，可能只剩部分內容：{e}"
     return f"保留：{path!r}：刪除後路徑還在" if os.path.lexists(real) else f"已刪除：{path}"
 
 
@@ -300,9 +416,9 @@ def main():
         print("交付檔宣告沒有暫存副本")
         return 0
     cwds, dirs, unknown = live_sessions()
-    protected = protected_dirs(a.repo, cwds, dirs)
+    protected, blocked = protected_dirs(a.repo, cwds, dirs)
     for path in paths:
-        print(clean_one(path, protected, unknown))
+        print(clean_one(path, protected, unknown, blocked))
     return 0
 
 

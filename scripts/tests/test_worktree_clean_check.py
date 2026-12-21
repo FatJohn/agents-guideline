@@ -1370,8 +1370,11 @@ class ResultCheckScript(Base):
             ({"Issue": ""}, "Issue 是空的或 unknown"),
             ({"Open questions": "Q1 x"}, "Open questions 還有題目"),
             ({"Scratch copies": None}, "缺必要欄位：['Scratch copies']"),
-            ({"Scratch copies": ""}, "Scratch copies 只能填「無」或一行一個絕對路徑，不對的行：['']"),
+            ({"Scratch copies": ""}, "Scratch copies 只能填「無」或一行一個絕對路徑（前後不留空白、沒有不可見字元），不對的行：['']"),
             ({"Scratch copies": "/tmp/a\ntmp/b"}, "不對的行：['tmp/b']"),
+            ({"Scratch copies": "/tmp/a \n/tmp/b"}, "不對的行：['/tmp/a ']"),
+            ({"Scratch copies": "/tmp/a\r\n/tmp/b"}, "不對的行：['/tmp/a\\r']"),
+            ({"Scratch copies": "/tmp/a\u200b"}, "不對的行：['/tmp/a\\u200b']"),
         ]
         for over, want in cases:
             with self.subTest(want):

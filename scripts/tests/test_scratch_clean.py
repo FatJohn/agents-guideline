@@ -76,9 +76,9 @@ class ScratchClean(base.Base):
             self.assertIn(why, out)
             self.assertTrue(os.path.lexists(survivor or declared))
 
-    def live(self, scratch, pid=None):
+    def live(self, scratch, pid=None, cwd=None):
         """登記一個開著的 session（pid 用測試自己的）；scratch 是 None 時它的 jsonl 沒有暫存目錄。"""
-        (self.sessions / "1.json").write_text(json.dumps({"pid": pid or os.getpid(), "sessionId": "abc-1", "cwd": str(self.root)}))
+        (self.sessions / "1.json").write_text(json.dumps({"pid": pid or os.getpid(), "sessionId": "abc-1", "cwd": str(self.root if cwd is None else cwd)}))
         (self.projects / "p").mkdir(exist_ok=True)
         line = {"type": "attachment", "x": {"scratchpadDirectory": str(scratch)}} if scratch else {"type": "user"}
         (self.projects / "p" / "abc-1.jsonl").write_text(json.dumps(line, separators=(",", ":"), ensure_ascii=False) + "\n")
@@ -169,6 +169,48 @@ class ScratchClean(base.Base):
         git(away, "worktree", "add", "-q", "-b", "u", str(e / "linked"))
         self.assert_kept(e, "是別的 repo 登記的 worktree")
 
+    def test_inside_a_checkout_of_another_repo(self):
+        """宣告的是別的 repo 的 checkout 或 git 目錄裡面的一層。"""
+        main, away = self.tmpdir / "main2", self.root / "away"
+        subprocess.run(["git", "clone", "-q", str(self.root / "o.git"), str(main)], check=True, capture_output=True)
+        (main / "src").mkdir()
+        self.assertIn("已刪除", self.clean(main / "src")[1])  # 外面沒有 worktree 的獨立 clone
+        (main / "src").mkdir()
+        git(main, "worktree", "add", "-q", "-b", "t", str(away))
+        for d in (main / "src", main / ".git", main / ".git" / "objects"):
+            self.assert_kept(d, "外面還有登記中的 worktree")
+        linked = self.tmpdir / "linked"
+        git(away, "worktree", "add", "-q", "-b", "u", str(linked))
+        (linked / "src").mkdir()
+        self.assert_kept(linked / "src", "是別的 repo 登記的 worktree")
+
+    def test_bare_repo_with_worktree_outside(self):
+        bare = self.tmpdir / "bare"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.root / "o.git"), str(bare)], check=True, capture_output=True)
+        git(bare, "worktree", "add", "-q", "-b", "t", str(self.root / "away"))
+        for d in (bare, bare / "objects"):
+            self.assert_kept(d, "外面還有登記中的 worktree")
+
+    def test_unreadable_git_data_above(self):
+        d = self.copy("main2/src")
+        (self.tmpdir / "main2" / ".git" / "worktrees").mkdir(parents=True)
+        os.chmod(self.tmpdir / "main2" / ".git" / "worktrees", 0)
+        self.addCleanup(os.chmod, self.tmpdir / "main2" / ".git" / "worktrees", 0o700)
+        self.assert_kept(d, "讀不到上層的內容")
+
+    def test_worktree_list_of_a_live_session_unreadable(self):
+        """開著的 session 在外面的 worktree、主 checkout 在暫存根目錄：git 失敗時不能當成沒有要保護的。"""
+        d, main, away = self.copy(), self.tmpdir / "main2", self.root / "away"
+        subprocess.run(["git", "clone", "-q", str(self.root / "o.git"), str(main)], check=True, capture_output=True)
+        git(main, "worktree", "add", "-q", "-b", "t", str(away))
+        self.live(self.tmpdir / "none", cwd=away / "deleted" / "deeper")
+        self.assert_kept(main, "repo 的主 checkout")
+        real = sc.wcc.run
+        with mock.patch.object(sc.wcc, "run", side_effect=lambda cmd, **k: (124, "") if str(away) in cmd else real(cmd, **k)):
+            self.assert_kept(d, "讀不到")
+        self.live(self.tmpdir / "none", cwd="")
+        self.assert_kept(d, "不知道 session 的 cwd")
+
     def test_symlink_to_outside(self):
         outside = self.root / "outside"
         (outside / "deep").mkdir(parents=True)
@@ -249,6 +291,20 @@ class ScratchClean(base.Base):
         self.assert_kept(d, "查不到暫存目錄")
         self.assertIn("已刪除", self.clean(plain)[1])
 
+    def test_unreadable_session_records(self):
+        """讀不到或寫壞的 session 紀錄算查不到暫存目錄，不是整支失敗。"""
+        d, log = self.copy("claude-501/s/123456789012/scratchpad"), self.projects / "p" / "abc-1.jsonl"
+        self.live(self.tmpdir / "other")
+        good = log.read_bytes()
+        for bad in (b'{"scratchpadDirectory":"\\x41"}\n', b'{"scratchpadDirectory":"/a\xff"}\n'):
+            log.write_bytes(good + bad)
+            self.assert_kept(d, "查不到暫存目錄")
+        os.chmod(log, 0)
+        self.assert_kept(d, "查不到暫存目錄")
+        os.chmod(log, 0o600)
+        self.live(self.tmpdir / "other", pid=10 ** 30)
+        self.assert_kept(d, "查不到暫存目錄")
+
     def test_claude_process_without_session_file(self):
         d = self.copy("claude-501/s/123456789012/scratchpad")
         with mock.patch.object(sc.stall, "running_claude_processes", lambda: [(4242, str(self.root), None)]):
@@ -284,10 +340,59 @@ class ScratchClean(base.Base):
         with mock.patch.object(sc.os, "lstat", fake):
             self.assert_kept(d, "裡面有掛載點")
 
+    def test_mount_point_itself_or_above(self):
+        d, real = self.copy(), os.lstat
+
+        def fake(path, *a, **k):
+            st = real(path, *a, **k)
+            if not str(path).startswith(str(d)):
+                return st
+            return os.stat_result(st[:2] + (st.st_dev + 1,) + st[3:])
+
+        with mock.patch.object(sc.os, "lstat", fake):
+            self.assert_kept(d, "就是掛載點")
+            self.assert_kept(d / "sub", "在掛載點裡")
+
+    def test_path_swapped_after_checks(self):
+        """檢查完、刪除前，上層被換成 symlink 或本身被換成別的目錄。"""
+        victim, real = self.root / "victim", sc.in_use
+        (victim / "leaf" / "sub").mkdir(parents=True)
+        os.chmod(victim / "leaf" / "sub", 0o500)
+
+        def swap_parent(top):
+            why, par = real(top), os.path.dirname(top)
+            os.rename(par, par + ".bak")
+            os.symlink(victim, par)
+            return why
+
+        def swap_self(top):
+            why = real(top)
+            os.rename(top, top + ".bak")
+            os.mkdir(top)
+            return why
+
+        for i, swap in enumerate((swap_parent, swap_self)):
+            for locked in (False, True):
+                d = self.copy(f"p{i}{locked}/leaf")
+                if locked:
+                    os.chmod(d / "sub", 0o500)
+                with mock.patch.object(sc, "in_use", swap):
+                    out = self.clean(d)[1]
+                self.assertIn("刪除失敗", out)
+                self.assertTrue(d.exists())
+                self.assertEqual(os.stat(victim / "leaf" / "sub").st_mode & 0o777, 0o500)
+
+    def test_declared_with_invisible_characters(self):
+        d = self.copy()
+        for tail in (" ", "\r", "\u200b"):
+            self.assertEqual(self.clean(f"{d}{tail}")[0], 1)
+            self.assertIn("前後有空白，或含不可見字元", self.clean(f"{d}{tail}", authorized=True)[1])
+        self.assertTrue(d.exists())
+
     def test_failed_delete_is_reported(self):
         d = self.copy()
         with mock.patch.object(sc.shutil, "rmtree", side_effect=PermissionError("x")):
-            self.assert_kept(d, "刪到一半失敗")
+            self.assert_kept(d, "刪除失敗")
         with mock.patch.object(sc.shutil, "rmtree"):
             self.assert_kept(d, "刪除後路徑還在")
 

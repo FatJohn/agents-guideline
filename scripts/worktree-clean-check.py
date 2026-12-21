@@ -286,6 +286,11 @@ def scratch_paths(value):
     return [] if value == "無" else value.split("\n")
 
 
+def scratch_path_ok(path):
+    """絕對路徑、前後沒有空白、沒有不可見字元。多一個空白就是另一個路徑，會被當成已不存在，真的那份留在磁碟上。"""
+    return os.path.isabs(path) and path == path.strip() and path.isprintable()
+
+
 def scratch_problems(fields, name):
     """Scratch copies 有沒有宣告、寫法對不對。路徑能不能刪由 scratch-clean.py 判，不影響 worktree 能不能清。
     result.md 沒有這一欄（過渡期照舊判定，宣告不了也不刪任何暫存副本）。"""
@@ -293,8 +298,8 @@ def scratch_problems(fields, name):
         return []
     if SCRATCH_KEY not in fields:
         return [f"result.json 缺必要欄位：['{SCRATCH_KEY}']；填這個 session 用過的 repo 外暫存副本與探針目錄，沒有寫「無」"]
-    bad = [p for p in scratch_paths(fields[SCRATCH_KEY]) if not os.path.isabs(p)]
-    return [f"{SCRATCH_KEY} 只能填「無」或一行一個絕對路徑，不對的行：{bad[:5]}"] if bad else []
+    bad = [p for p in scratch_paths(fields[SCRATCH_KEY]) if not scratch_path_ok(p)]
+    return [f"{SCRATCH_KEY} 只能填「無」或一行一個絕對路徑（前後不留空白、沒有不可見字元），不對的行：{bad[:5]}"] if bad else []
 
 
 def run(cmd, cwd=None, env=None):

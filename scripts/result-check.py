@@ -5,7 +5,7 @@
 讀 `<worktree>/.worktrees/` 底下的 result.json（或過渡期的 result.md），用 worktree-clean-check.py 同一套解析
 （read_result）加上值的檢查（value_problems）：解析失敗、重複的 key、模板外的 key、缺必要欄位、值不是字串、
 Pending authorization／Blocker 不是「無」或「有」、Status 不是模板的值、Worktree 不是這個 worktree、Issue 空的、
-Open questions 有題但兩個旗標都是「無」、result.json 缺 Scratch copies 或它不是「無」也不是絕對路徑、兩份交付檔同時存在。不判做完沒（Status 是不是 done、PR、閒置、工作區）：
+Open questions 有題但兩個旗標都是「無」、result.json 缺 Scratch copies 或它不是「無」也不是一行一個絕對路徑、兩份交付檔同時存在。不判做完沒（Status 是不是 done、PR、閒置、工作區）：
 那些由盤點 session 的 worktree-clean-check.py 判。
 
 唯讀。exit code：合格 0；有問題 1（逐條印出原因）；找不到 worktree 2。"""
