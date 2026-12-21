@@ -78,13 +78,14 @@ freshness 為 unknown 時，先看分支差異。若有 needs_update 旗標，�
 
 > 未知流程、呼叫鏈或跨服務影響，廣搜前執行一次 `python3 -I /opt/agents-guideline/scripts/graph-explore.py SYMBOL`，用入口符號替換 SYMBOL。只把結果當候選，回到當前工作樹及明列的跨 repo 位置核對。跨 repo 只逐檔讀候選列出的路徑，不對集合根或其他 checkout 搜尋或列目錄。未登錄、失敗或無命中直接一般搜尋，禁止更新圖譜。已知位置的文案、格式、測試與交付略過。
 
-Claude Code 會拒絕或詢問未放行的查詢指令，以及工作目錄以外的讀檔。在該專案的 .claude/settings.local.json 放行查詢指令與 read 列出的每個 checkout，路徑換成本機值。Read 規則的絕對路徑以兩個斜線開頭。
+使用 Claude Code 時，在該專案的 .claude/settings.local.json 放行查詢指令與 read 列出的每個 checkout，路徑換成本機值。Read 規則的絕對路徑以兩個斜線開頭。
 
 ```json
 {
   "permissions": {
     "allow": [
       "Bash(python3 -I /opt/agents-guideline/scripts/graph-explore.py *)",
+      "Read(//dev/group/orders/**)",
       "Read(//dev/group/stock/**)"
     ]
   }
@@ -93,7 +94,7 @@ Claude Code 會拒絕或詢問未放行的查詢指令，以及工作目錄以�
 
 | 平台 | 驗證 |
 |---|---|
-| Claude Code 2.1.353 的 -p 模式 | 已實測（2026-12-21，macOS 合成案例）：兩條規則都在時查詢與跨 repo 讀檔獲准，拿掉 Read 規則時跨 repo 讀檔被拒 |
+| Claude Code 2.1.353 的 -p 模式 | 已實測（2026-12-21，macOS 合成案例）：查詢指令與 Read 規則都在時查詢與跨 repo 讀檔獲准，拿掉 Read 規則時跨 repo 讀檔被拒 |
 | Claude Code 互動模式 | 未實測 |
 | Codex | 未實測 |
 
