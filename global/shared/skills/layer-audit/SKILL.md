@@ -36,7 +36,7 @@ python3 <SK>/scripts/layer_audit.py --repo <路徑> --github         # 另用 gh
 ## 跑完之後
 
 1. **`unknown` 列逐一看**：備註寫了為什麼判不出來。「測試是不是只測 mock」與「一件事是不是只有一種寫法」一定是 `unknown`，讀測試與程式碼判斷；mock import 的檔數只是線索。
-2. **至少一項機器擋用實跑佐證**：在 `git clone --local --no-hardlinks <repo> <暫存目錄>` 的副本裡故意加一個違規，跑 CI 用的同一條指令，看到它失敗。不在使用者的 checkout 裡跑，因為安裝依賴與 lint 會產生檔案。
+2. **至少一項機器擋用實跑佐證**：在 `git clone --local --no-hardlinks <repo> <暫存目錄>` 的副本裡故意加一個違規，跑 CI 用的同一條指令，看到它失敗。不在使用者的 checkout 裡跑，因為安裝依賴與 lint 會產生檔案。 暫存副本的登記、證據保留與清理依 `handoff` §6「暫存驗證副本」。
 3. **列出啟用中的規則**用 `agent-rules` 的語言頁與腳本，本 skill 不重寫：`agent-rules/references/typescript-eslint.md`、`dart-flutter.md`、`swift-ios.md`、`kotlin-android.md`（路徑相對 `agent-rules` 的安裝目錄）。
 4. **文字規則有沒有機器擋**交給 `agent-rules` 第 2 步。
 5. **回報**：照層分組，先寫基本盤沒達到的，再寫其他層的現況；每項附腳本的證據欄，自己看過的 `unknown` 寫結論與讀了哪些檔。
