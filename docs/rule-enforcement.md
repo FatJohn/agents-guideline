@@ -69,6 +69,7 @@
 | `global/claude/CLAUDE.md`「邊界」4：驗證不自驗 | 注入文字 | — | 不派 verifier 沒有東西會失敗 |
 | `global/claude/CLAUDE.md`「邊界」5：同一 working tree 一個寫入者 | 注入文字 | — | |
 | `global/claude/CLAUDE.md`「邊界」6：長任務留可恢復脈絡 | 注入文字 | — | `context-size-nudge.sh` 只在 context 跨門檻時提醒交接，不檢查有沒有留 |
+| `handoff` §6「暫存驗證副本」 | 按需文字 | — | 入口路由要求建立與收尾時核對副本，沒有自動刪除機制 |
 
 ## hook（`global/claude/hooks/`）
 
@@ -135,6 +136,7 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/AGENTS.md`「邊界」4：驗證不自驗 | 注入文字 | — | 與 Claude 端相同：不派驗收角色沒有東西會失敗。fallback 的身份標記規則在 `dispatch.md` §0 |
 | `global/codex/AGENTS.md`「邊界」5：同一 working tree 一個寫入者 | 注入文字 | — | 與 Claude 端相同 |
 | `global/codex/AGENTS.md`「邊界」6：長任務留可恢復脈絡 | 注入文字 | — | Claude 端另有 `context-size-nudge.sh` 跨門檻提醒；Codex 端只有文字：本條、`handoff` skill §4「session 交接卡」的何時寫，以及 `dispatch.md` §1「量主對話 context」的換手門檻 |
+| `handoff` §6「暫存驗證副本」 | 按需文字 | — | 入口路由要求建立與收尾時核對副本，沒有自動刪除機制 |
 | `global/codex/AGENTS.md`「路由」：各情境先讀哪份檔 | 注入文字 | — | 路由表本身隨入口注入；指過去的檔是按需文字 |
 | `global/codex/AGENTS.md`「Codex 注意」1：不把本 repo 的 `.md` 連進 `~/.codex/rules/` | 注入文字 | — | `docs/install.md` 與 `scripts/sync-profile.py` 都不寫 `~/.codex/rules/`，照安裝步驟不會做錯；手動連結不擋 |
 | `global/codex/AGENTS.md`「Codex 注意」2：派工揭露與 fallback 標記 | 注入文字 | — | 細則在 `dispatch.md` §3「派工三件套」 |
