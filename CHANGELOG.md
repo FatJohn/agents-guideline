@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-21
+
+- **專案可選用本機 Graphify 查詢**（#209）：查詢工具會把候選檔案對應到當前 Git 工作樹，跨 repo 只列出明確指定的讀取位置。採用者依[專案接入指南](docs/graphify-local.md)設定，未使用 Graphify 的專案無須操作。
+
 ## 2026-12-20
 
 - **ADR 的事實錯誤與局部調整直接改正文，推翻決策才開新 ADR**（#208）：writing-principles 原則 10 原本要求 ADR 不改寫，過期或寫錯的事實只能在〈狀態〉疊註記。改成引用的事實寫錯或外部現況（路徑、狀態碼、數字、端點）變了、或決策結論不變只改細節時，直接改正文；決策結論改變（整份或部分）才開新 ADR，舊 ADR〈狀態〉寫明被哪份取代、取代範圍並連過去；〈狀態〉不放事實更正。CHANGELOG 仍只追加。不必動手；專案 repo 裡照舊規則寫的副本（`docs/development.md`、`.gemini/styleguide.md` 這類）要各自改。
