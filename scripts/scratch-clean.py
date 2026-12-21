@@ -5,7 +5,7 @@
 `.worktrees/result.json` 的 `Scratch copies`，逐條檢查、通過的刪掉並回查。宣告代表 session 說這份可以丟：裡面沒 commit 的改動與
 獨有的 commit 不檢查。`--user-authorized` 只影響清理檢查，路徑檢查一條都不少。
 
-一條路徑要全部成立才刪，不成立或判不出來就保留並印原因（path_problem、scan、in_use）：
+一條路徑要全部成立才刪，不成立或判不出來就保留並印原因（path_problem、above_problem、scan、in_use）：
   - 絕對路徑、沒有 `.`／`..`、前後沒有空白、沒有不可見字元，在 ROOTS 列的暫存根目錄底下（不能是根目錄本身，也不能是 Claude Code 各 session 共用的上層目錄）；
   - 根目錄以下每一段都和磁碟上的名稱逐字相同、是目錄、不是 symlink、擁有者是自己、和根目錄在同一個檔案系統；
   - 它的上層、它自己、它底下，都不是：家目錄、這個 repo 或開著的 session 所在 repo 的主 checkout 與登記中的 worktree、開著的
@@ -23,6 +23,7 @@
   - 開著的 Codex session：它沒有登記暫存目錄，只靠 process 的 cwd 與開啟的檔案判；
   - 外面的 checkout 靠它底下的 git 資料：`--separate-git-dir` 放在這裡的 git 目錄，或外面的 clone 用 alternates（`--shared`、
     `--reference`）借這裡的物件。從裡面看不出外面有人在用，照刪，外面那份會壞；
+  - 開著的 session 的 worktree 整個被刪掉、往上也不在任何 repo 裡：查不出它原本屬於哪個 repo，那個 repo 不會列入保護；
   - 宣告錯：寫成別的、已經結束的 session 的暫存目錄時照刪。
 exit code：宣告的都處理完（含保留的）0；清理檢查沒過 1；清理檢查過了但交付檔讀不出可信的宣告 3；參數錯 2。1 與 3 都一份沒刪，差在 1 代表
 worktree 也不能清，3 不影響。"""
