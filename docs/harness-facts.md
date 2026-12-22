@@ -29,8 +29,8 @@
 | 參數值 | 實際型號 | 用途定位 |
 |--------|----------|----------|
 | `haiku` | claude-haiku-4-5 | 平台可用模型；不列入本制度 active routing |
-| `sonnet` | claude-sonnet-5-5（2026-09-29 由 `claude -p --model sonnet --output-format json` 的 `modelUsage` 現查；原為 claude-sonnet-5） | 掃描、總結、查網頁的讀取車道主力；`worker` 標準實作車道（frontmatter 鎖完整 ID） |
-| `opus` | claude-opus-5-5（2026-09-23 由 verifier transcript 的 `"model":"claude-opus-5-5"` 現查；2026-08-30 原為 claude-opus-5） | 難題升級、高風險判斷 |
+| `sonnet` | claude-sonnet-5-6（2026-12-22 由 `claude -p --model sonnet --output-format json` 的 `modelUsage` 現查；2026-09-29 為 claude-sonnet-5-5，更早為 claude-sonnet-5） | 掃描、總結、查網頁的讀取車道主力；`worker` 標準實作車道（frontmatter 鎖完整 ID） |
+| `opus` | claude-opus-5-6（2026-12-22 由 `claude -p --model opus --output-format json` 的 `modelUsage` 現查；2026-09-23 為 claude-opus-5-5，2026-08-30 為 claude-opus-5） | 主對話、issue session、`verifier`、fresh `code-review` |
 | `fable` | claude-fable-5-2（2026-11-10 由 `claude -p --model fable --output-format json` 的 `modelUsage` 現查，是 CLI 的 alias；同日派 `Explore`（`model: fable`），subagent transcript 記為 `"model":"claude-fable-5-2"`。2026-09-29 為 claude-fable-5-1，更早為 claude-fable-5） | 最高階；高風險程式碼與使用者回報 bug 的 fresh `code-review`（同檔 §1、§3）；verifier 不自動走這條（同檔 §1「驗證不自驗」） |
 
 alias 會隨平台改版重新指向新一代同層模型——要宣稱某次派工實際跑在哪個型號，以當場自報的 model ID 為準，不引用本表。

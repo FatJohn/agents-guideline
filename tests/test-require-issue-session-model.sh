@@ -9,9 +9,9 @@ t(){ # name expected_exit json
   if [ "$got" = "$2" ]; then echo "PASS exit=$got  $1"; else echo "FAIL exit=$got (want $2)  $1"; fail=$((fail+1)); fi
 }
 j(){ jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
-FULL='orca worktree create --repo path:/r --name member-1 --no-parent --base-branch origin/main --agent claude --model claude-opus-5-5 --effort medium --prompt "$(cat /r/b.md)" --json'
+FULL='orca worktree create --repo path:/r --name member-1 --no-parent --base-branch origin/main --agent claude --model opus --effort medium --prompt "$(cat /r/b.md)" --json'
 t "worktree create, no flags -> deny"        2 "$(j 'orca worktree create --repo path:/r --name m --no-parent --agent claude --prompt "x" --json')"
-t "worktree create, only --model -> deny"    2 "$(j 'orca worktree create --name m --agent claude --model claude-opus-5-5 --prompt "x"')"
+t "worktree create, only --model -> deny"    2 "$(j 'orca worktree create --name m --agent claude --model opus --prompt "x"')"
 t "worktree create, only --effort -> deny"   2 "$(j 'orca worktree create --name m --agent claude --effort medium --prompt "x"')"
 t "agent launch, no flags -> deny"           2 "$(j 'orca agent launch --worktree m --agent claude --prompt "x"')"
 t "--model with empty next flag -> deny"     2 "$(j 'orca worktree create --name m --agent claude --model --effort medium --prompt "x"')"
@@ -20,10 +20,10 @@ t "chained &&, launch lacks flags -> deny"   2 "$(j 'git -C /r fetch -q origin &
 t "quoted --agent \"claude\" no flags -> deny"  2 "$(j 'orca worktree create --name m --agent "claude" --prompt "x"')"
 t "quoted --agent='"'"'claude'"'"' no flags -> deny" 2 "$(j "orca worktree create --name m --agent='claude' --prompt x")"
 t "full documented command -> allow"         0 "$(j "$FULL")"
-t "equals form -> allow"                     0 "$(j 'orca worktree create --name m --agent=claude --model=claude-opus-5-5 --effort=medium --prompt "x"')"
-t "agent launch with flags -> allow"         0 "$(j 'orca agent launch --worktree m --agent claude --model claude-opus-5-5 --effort medium --prompt "x"')"
+t "equals form -> allow"                     0 "$(j 'orca worktree create --name m --agent=claude --model=opus --effort=medium --prompt "x"')"
+t "agent launch with flags -> allow"         0 "$(j 'orca agent launch --worktree m --agent claude --model opus --effort medium --prompt "x"')"
 t "chained &&, launch has flags -> allow"    0 "$(j "git -C /r fetch -q origin && $FULL")"
-t "prompt text containing && -> allow"       0 "$(j 'orca worktree create --name m --agent claude --model claude-opus-5-5 --effort medium --prompt "run a && b; then c" --json')"
+t "prompt text containing && -> allow"       0 "$(j 'orca worktree create --name m --agent claude --model opus --effort medium --prompt "run a && b; then c" --json')"
 t "codex agent without flags -> allow"       0 "$(j 'orca worktree create --name m --agent codex --prompt "x"')"
 t "no --agent (plain worktree) -> allow"     0 "$(j 'orca worktree create --name m --no-parent --json')"
 t "orca terminal create -> allow"            0 "$(j 'orca terminal create --worktree m --command "claude"')"
@@ -36,7 +36,7 @@ t "claude --worktree= only --effort -> deny" 2 "$(j 'claude --worktree=x --effor
 t "indented claude -w -> deny"               2 "$(j '   claude -w x "y"')"
 t "terminal create --command claude -w -> deny" 2 "$(j 'orca terminal create --worktree m --command "claude -w x"')"
 t "terminal create --command single-quoted -> deny" 2 "$(j "orca terminal create --worktree m --command 'claude --worktree x'")"
-t "documented claude -w fallback -> allow"   0 "$(j 'cd /r && claude -w 12 -n issue-12 --model claude-opus-5-5 --effort medium --permission-mode auto "$(cat /r/b.md)"')"
+t "documented claude -w fallback -> allow"   0 "$(j 'cd /r && claude -w 12 -n issue-12 --model opus --effort medium --permission-mode auto "$(cat /r/b.md)"')"
 t "claude -w equals flags -> allow"          0 "$(j 'claude -w x --model=m --effort=e "y"')"
 t "terminal create claude -w with flags -> allow" 0 "$(j 'orca terminal create --worktree m --command "claude -w x --model m --effort e"')"
 t "claude -p -> allow"                       0 "$(j 'claude -p --model sonnet "hi" </dev/null')"
@@ -65,7 +65,7 @@ m(){ # name command wanted-first-line-fragment ; the fragment is the whole list 
   case "$got" in *"指令缺 $3。"*launch-issue-session.py*) echo "PASS message  $1" ;; *) echo "FAIL message (want 缺 $3)  $1"; fail=$((fail+1)) ;; esac
 }
 TC='orca terminal create --worktree path:/r/wt --command'
-MF='--model claude-opus-5-5 --effort medium'
+MF='--model opus --effort medium'
 t "terminal create claude -n, no flags -> deny" 2 "$(j "$TC \"claude -n sub-ag-42 -- 'hi'\" --json")"
 t "terminal create claude -n, only --model -> deny" 2 "$(j "$TC \"claude -n x --model m -- 'hi'\"")"
 t "terminal create claude -n, only --effort -> deny" 2 "$(j "$TC \"claude -n x --effort e -- 'hi'\"")"

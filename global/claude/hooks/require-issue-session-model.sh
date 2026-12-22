@@ -6,7 +6,7 @@
 # an issue session is a controller and must not inherit the main conversation's
 # default model, so `orca worktree create ... --agent claude` and
 # `orca agent launch ... --agent claude` always pass
-# `--model claude-opus-5-5 --effort medium`. Without flags the new `claude`
+# `--model opus --effort medium`. Without flags the new `claude`
 # process takes whatever ~/.claude/settings.json "model" is at that moment
 # (2026-10-27: four issue sessions came up as Sonnet/high and Fable because the
 # controller copied an example without the flags). This hook makes the rule
@@ -265,7 +265,7 @@ if [ "$decision" = "deny" ]; then
 BLOCKED by hook require-issue-session-model: 起 Claude issue session 的指令缺${missing}。
 issue session 是 controller，不隨主對話的預設 model；沒帶旗標的 \`claude\` 會吃啟動當下 ~/.claude/settings.json 的 model。
 起 issue session 用啟動腳本，它固定帶這兩個旗標：\`python3 <REPO>/scripts/launch-issue-session.py --repo <repo 主 checkout> --brief <brief 絕對路徑> --issue <issue>\`（<REPO> 是 agents-guideline 的本機路徑）。
-起接手或旁支 session、或腳本不能用時，在原指令補上 \`--model claude-opus-5-5 --effort medium\` 後重送，旗標寫在 prompt 之前；不要換一種寫法繞過。
+起接手或旁支 session、或腳本不能用時，在原指令補上 \`--model opus --effort medium\` 後重送，旗標寫在 prompt 之前；不要換一種寫法繞過。
 規則見 ~/.claude/skills/worktree-session/references/cli.md「盤點 session 與 issue session」。
 MSG
   exit 2
