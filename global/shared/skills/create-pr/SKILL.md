@@ -152,8 +152,9 @@ Summary 幾句話讓 reviewer 知道做了什麼、為什麼；Title 照 2.2。
 
 ### 2.7 確認並建立 PR
 
-1. 展示 Title、Base Branch、PR Body 完整預覽。
-2. 取得使用者明確同意後才執行。repo 規定一律先開 draft 時加 `--draft`；沒規定時預設 ready。
+1. 已授權開這個 PR 時（使用者在本 session 明說，或 brief 授權段列了開 PR，見 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「授權」），不預覽、不再問，直接執行。
+2. 其餘情況展示 Title、Base Branch、PR Body 完整預覽，取得使用者明確同意後才執行。
+3. repo 規定一律先開 draft 時加 `--draft`；沒規定時預設 ready。
 
 ```bash
 git push -u origin HEAD
@@ -167,7 +168,7 @@ gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "$PR_
 rm -f "$PR_BODY_FILE"
 ```
 
-3. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
+4. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
 
 ### 2.8 merge 時的標題覆寫
 
