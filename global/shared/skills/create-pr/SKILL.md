@@ -152,8 +152,9 @@ Summary 幾句話讓 reviewer 知道做了什麼、為什麼；Title 照 2.2。
 
 ### 2.7 確認並建立 PR
 
-1. 展示 Title、Base Branch、PR Body 完整預覽。
-2. 取得使用者明確同意後才執行。repo 規定一律先開 draft 時加 `--draft`；沒規定時預設 ready。
+1. 已授權開這個 PR 時（使用者在本 session 明說，或 brief 授權段列了開 PR，見 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「授權」），不預覽、不再問，直接執行。例外：授權只列開 PR、沒列 push feature branch，而 branch 有還沒推上去的 commit 時，先照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5「決策題分流」出 push 的授權題，同意前不跑下面的 `git push`。
+2. 其餘情況展示 Title、Base Branch、PR Body 完整預覽，取得使用者明確同意後才執行。
+3. repo 規定一律先開 draft 時加 `--draft`；沒規定時預設 ready。
 
 ```bash
 git push -u origin HEAD
@@ -167,7 +168,7 @@ gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "$PR_
 rm -f "$PR_BODY_FILE"
 ```
 
-3. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
+4. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
 
 ### 2.8 merge 時的標題覆寫
 
@@ -221,7 +222,7 @@ git push                     # 新 tip 的祖先含舊 tip，一般 push 就收�
 
 還沒 push 的 branch 照舊可以 rebase。merge 進來的 commit 算受驗後的改動：解過衝突或 base 的改動碰到本 PR 的檔時，照 `<REPO>/docs/dispatch.md` §2「修正與驗收輪次」處理。
 
-只有下列情況才需要改寫已 push 的歷史：repo 只允許 rebase merge（或 branch 規則要求 linear history）而 `canBeRebased` 是 `false`；已 push 的 commit 含祕密或不能公開的內容、必須從歷史拿掉。這時不自己 force push：停下，在回報最前面出授權題，寫明哪條 branch、為什麼非改寫不可、要跑的整行指令（`git push --force-with-lease=<branch>:<目前遠端 sha> origin <branch>`）；使用者的權限設定通常擋 force push，同意後請使用者自己執行。
+只有下列情況才需要改寫已 push 的歷史：repo 只允許 rebase merge（或 branch 規則要求 linear history）而 `canBeRebased` 是 `false`；已 push 的 commit 含祕密或不能公開的內容、必須從歷史拿掉。這時不自己 force push：停下，在回報最後出授權題，寫明哪條 branch、為什麼非改寫不可、要跑的整行指令（`git push --force-with-lease=<branch>:<目前遠端 sha> origin <branch>`）；使用者的權限設定通常擋 force push，同意後請使用者自己執行。
 
 ## 3. 完整輸出範例
 

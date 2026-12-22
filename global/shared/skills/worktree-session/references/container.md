@@ -4,7 +4,7 @@
 
 ## 不隨容器變的東西
 
-- **單位**：issue session 是一個獨立的 coding agent CLI process（`claude` 或 `codex`），在自己的 worktree 裡當該 issue 的 controller。容器負責把固定的 argv 起起來並把 brief 送進 session（Claude：`claude --model claude-opus-5-5 --effort medium`，值的政策在 cli.md「盤點 session 與 issue session」；brief 可以在 argv 尾端，也可以在 session 起來後送進 terminal，送到沒有以 cli.md「launch」的 read-back 判定），其餘不管。
+- **單位**：issue session 是一個獨立的 coding agent CLI process（`claude` 或 `codex`），在自己的 worktree 裡當該 issue 的 controller。容器負責把固定的 argv 起起來並把 brief 送進 session（Claude：`claude --model opus --effort medium`，值的政策在 cli.md「盤點 session 與 issue session」；brief 可以在 argv 尾端，也可以在 session 起來後送進 terminal，送到沒有以 cli.md「launch」的 read-back 判定），其餘不管。
 - **交接檔**：brief 在 `<repo>/.worktrees/briefs/<issue>.md`，交付檔在 `<wt>/.worktrees/result.json`（過渡期 `result.md`），欄位依 SKILL §2；兩者都是純檔案，任何容器、任何 agent 都讀得到。
 - **worktree 由 git 管**：容器建的 worktree 必須出現在 `git -C <repo> worktree list --porcelain`，位置與忽略方式依 `worktree.md`「所有權與路徑」；清理條件依 `worktree.md`「清理的證據條件」，直接清的閘門是 `<REPO>/scripts/worktree-clean-check.py`。
 - **三支腳本只讀 git、gh、process 與 session jsonl**：`issue-status.py`（進度板）、`stall-check.py`（Claude session 在做什麼）、`worktree-clean-check.py`（能不能清）。容器資訊只能當可選加值（`issue-status.py` 讀 `orca worktree list` 補 linkedIssue，orca 不在就略過），不能是判定輸入。

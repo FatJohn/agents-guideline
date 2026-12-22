@@ -73,14 +73,14 @@ FAKE_ORCA = textwrap.dedent(r'''
 BRIEF = "# Brief：#42 做一件很長很長的事情好讓第一行夠長\n\nReport to: main-ag-1211-1\nBase ref：origin/main（abc1234）\n"
 WT = "/r/.orca/workspaces/r/42"
 EMPTY = ["╭─ Claude Code ─╮", "", "────────", "❯", "────────", "  ⏵⏵ auto mode on"]
-BOOTING = ["Last login: today", "$ claude --model claude-opus-5-5 --effort medium"]
+BOOTING = ["Last login: today", "$ claude --model opus --effort medium"]
 DELIVERED = ["❯ 請讀 {brief} 並照做", "", "⏺ Read(42.md)"]
 BUSY_NO_BRIEF = ["⏺ Running tests…", "  ⎿  ok", "❯"]
 RESENT = ["❯ 請讀 {brief} 並照做", "⏺ 好"]
 
 
 # 信任對話框：畫面上方還留著 shell 回顯的啟動指令，裡面也有啟動提示那一句（2026-12-12 實跑的形狀）
-TRUST = ["~/r JohnShu/42 claude -n sub-ag-42 --model claude-opus-5-5 --effort medium -- '請讀 {brief} 並照做'",
+TRUST = ["~/r JohnShu/42 claude -n sub-ag-42 --model opus --effort medium -- '請讀 {brief} 並照做'",
          " Accessing workspace:", " ❯ No, exit", "   Yes, I trust this folder and its repository"]
 
 
@@ -289,7 +289,7 @@ class Names(Base):
 class Launch(Base):
     def test_model_and_effort_always_passed(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
-        self.assertEqual(self.claude_argv(calls), [["claude", "-n", "sub-ag-42", "--model", "claude-opus-5-5", "--effort", "medium",
+        self.assertEqual(self.claude_argv(calls), [["claude", "-n", "sub-ag-42", "--model", "opus", "--effort", "medium",
                                                     "--", f"請讀 {self.brief} 並照做"]])
         t = next(c for c in calls if c[:2] == ["terminal", "create"])
         self.assertEqual(t[t.index("--worktree") + 1], f"path:{WT}")
@@ -316,7 +316,7 @@ class Launch(Base):
         plain, _ = self.run_launch({"create": create_ok(), "terminal": "error: unknown option --command", "reads": [{}]})
         self.assertEqual(plain.returncode, lis.EXIT_ORCA_FAILED, plain.stdout)
         self.assertIn("stage=terminal error=no-json", plain.stdout)
-        self.assertIn(f"|| fallback: cd {WT} && claude -n sub-ag-42 --model claude-opus-5-5 --effort medium -- ", p.stdout)
+        self.assertIn(f"|| fallback: cd {WT} && claude -n sub-ag-42 --model opus --effort medium -- ", p.stdout)
 
     def test_unregistered_repo_is_added_before_create_without_retry(self):
         p, calls = self.run_launch({"registered": False, "create": create_ok(), "reads": [{"screen": DELIVERED}]})
@@ -336,14 +336,14 @@ class Launch(Base):
         p, calls = self.run_launch({"create": {"ok": False, "error": {"code": "boom"}}, "reads": [{}]})
         self.assertEqual(p.returncode, lis.EXIT_ORCA_FAILED, p.stdout)
         self.assertIn("stage=create error=boom", p.stdout)
-        self.assertIn("|| fallback: cd /r && claude -w 42 -n sub-ag-42 --model claude-opus-5-5 --effort medium", p.stdout)
+        self.assertIn("|| fallback: cd /r && claude -w 42 -n sub-ag-42 --model opus --effort medium", p.stdout)
         self.assertEqual(len(self.creates(calls)), 1)
 
     def test_orca_missing_prints_fallback(self):
         p, _ = self.run_launch({"create": create_ok(), "reads": [{}]}, orca=self.tmp / "no-such-orca")
         self.assertEqual(p.returncode, lis.EXIT_NO_ORCA, p.stdout)
         self.assertTrue(p.stdout.startswith("orca-missing: "))
-        self.assertIn("--model claude-opus-5-5 --effort medium --permission-mode auto", p.stdout)
+        self.assertIn("--model opus --effort medium --permission-mode auto", p.stdout)
         self.assertIn(f"'請讀 {self.brief} 並照做'", p.stdout)
         self.assertNotIn("$(cat", p.stdout)
 

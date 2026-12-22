@@ -118,7 +118,7 @@ Q<n>. <要決定什麼，一句>
 
 題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（merge、留言、刪除、push 共享分支，以及 brief 授權段沒列的 push feature branch、開 PR）也是一題，建議與不回答時照寫；授權段有預設授權句或原話列了的 push feature branch、開 PR 照做，不出題（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 brief「授權」）；例外：PR 的 merge 題目照寫在回覆，`result.json` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
 
-**版面**：回合結束的回覆依序是「等你決定」（所有待答題；沒有寫「無」）、「已照建議做，可改」（沒有寫「無」）、其餘內容（完成狀態、證據、分級）。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 在 issue 留言回報結果（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
+**版面**：回合結束的回覆依序是其餘內容（完成狀態、證據、分級）、「已照建議做，可改」（沒有寫「無」）、「等你決定」（所有待答題；沒有寫「無」），待答題放在回覆最後。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 在 issue 留言回報結果（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
 
 **正反例**：
 

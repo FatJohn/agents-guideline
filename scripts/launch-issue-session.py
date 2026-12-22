@@ -18,7 +18,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "medium"
 ORCA = os.environ.get("LAUNCH_ISSUE_SESSION_ORCA", "orca")
 SESSIONS_DIR = Path(os.environ.get("LAUNCH_ISSUE_SESSION_SESSIONS_DIR", str(Path.home() / ".claude" / "sessions")))

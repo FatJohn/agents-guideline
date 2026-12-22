@@ -8,6 +8,12 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-22
+
+- **工作流換成 Opus 5.6，啟動 session 改用 `opus` alias**（#215）：issue session、接手與旁支 session 不再寫死 `claude-opus-5-5`；高風險程式碼與使用者回報 bug 的 fresh code review 由 Fable medium 改成 Opus high。要動手：每台機器把 Claude Code 更新到 2.1.354 以上，舊版的 `opus` 仍是 5.5 且不會報錯；`~/.claude/settings.json` 的 `modelSettings` 若有逐版 effort，5.6 要自己補一筆。
+- **usage-review 計價表補上 Opus 5.6 與 Sonnet 5.6，更正 Sonnet 5.5 的 cache read**（#215）：Opus 5.6 原本會套到較貴的 Opus 5；Sonnet 5.5 的 cache read 由 $0.20 改為 $0.10，舊期間重算時 Sonnet 成本會變低。不用動手。
+- **待決題放在回覆最後，已授權開 PR 時不再預覽**（#215）：`handoff` 與 `worktree-session` 的「等你決定」由回覆最前面移到最後；`create-pr` 在使用者或 brief 已授權開 PR 時直接開，沒授權時照舊預覽並取得同意，只授權開 PR 時 push 仍要先問；`maintain-guideline` 的「不自行 commit」只在沒有授權時適用。不用動手。
+
 ## 2026-12-21
 
 - **清 issue worktree 時一併刪除交付檔宣告的 repo 外暫存副本**（#214）：`result.json` 多一個必填欄 `Scratch copies`（「無」，或一行一個絕對路徑，含 verifier 的探針目錄），缺了格式檢查與清理檢查都擋。盤點 session 在清理檢查通過、關掉 session 後跑新的 `scripts/scratch-clean.py`，只刪宣告的、通過路徑檢查的目錄，其餘保留並印原因；全域邊界 3 的例外同步加上這一項。要動手：pull 之前就開著的 issue session，交付檔沒有這一欄會被清理檢查擋下，請它補一行；`result.md` 不受影響。沒有 worktree 的 session 留下的暫存目錄仍要自己清。

@@ -46,7 +46,7 @@ description: 修改本工作系統本身時使用——`global/**`（入口、ju
 1. 確認回退路徑：`git status --short` 應為乾淨，或至少未提交變更是你自己的。**本 repo 有 git 版控，不要 `cp` 出 `.bak` 檔**，回退用 `git diff`。
 2. 修改（優先新增段落，少動既有文字）。
 3. 驗證：派 fresh-context `verifier` 做 read-back。Claude 端不因高風險升檔，一律顯式帶 `model: opus`（升 `model: fable` 見 `<REPO>/docs/dispatch.md` §1『驗證不自驗』）；Codex 端高風險仍派 `sol_verifier`。驗收條件至少含「與其他 global 檔無矛盾」「引用的路徑與指令存在」「兩平台對照組語意對齊」。
-4. 提醒使用者 repo 有未 commit 的變更（不要自行 commit）。
+4. 沒有 commit 授權時不自行 commit，提醒使用者 repo 有未 commit 的變更；使用者在本 session 說了 commit、push 或開 PR，或 brief 授權段列了 push 或開 PR，就算有授權。
 
 **新增或修改 skill／agent／rubric 檔時多一步**：在 repo 加檔不等於任何機器已安裝。新 skill 要補進 `<REPO>/docs/install.md` 的安裝清單與 `<REPO>/scripts/sync-profile.py` 的 `SHARED_SKILLS`；Codex agent TOML 跑 `sync-codex-agents.py --apply`（既有差異加 `--update`），read-back 實體檔 bytes。漏掉這步，規則會指向一個叫不出來的名字。
 **新增或修改 skill 的 `description` 時再多一步**：用 `claude -p` 各跑 2 句該觸發、2 句近似但不該觸發的任務描述，以 `--output-format stream-json` 的輸出有無 `Skill` 工具呼叫判定載入，不憑回覆內容猜（Claude Code 容易 under-trigger，該用沒用比誤觸發常見）；只改說明正文不改 description 的不必跑。
