@@ -75,7 +75,7 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 | 座位 | model／effort | 設定點 | 選法 |
 |---|---|---|---|
 | 主對話（controller） | `settings.json` 的 `model`／`effortLevel`，可被專案 `.claude/settings.local.json` 與 `/model` 蓋過 | 本機 settings，使用者自選 | v4 起 controller 自己實作，預設 opus／medium（2026-10-29 設定）；簡單任務 `/model sonnet` 當次切，不改 settings |
-| issue session（獨立 controller） | `opus`／medium | `orca worktree create` 的 `--model`／`--effort` 旗標，`require-issue-session-model.sh` 保證帶齊 | 固定值，寫在 worktree-session `references/cli.md`；要換值改 cli.md 與 `scripts/launch-issue-session.py` 的 `DEFAULT_MODEL`，hook 只檢查有沒有帶；`opus` 是 alias，跟著平台指向最新的 Opus |
+| issue session（獨立 controller） | `opus`／medium | `orca worktree create` 的 `--model`／`--effort` 旗標，`require-issue-session-model.sh` 保證帶齊 | 固定值，寫在 worktree-session `references/cli.md`；要換值改 `scripts/launch-issue-session.py` 的 `DEFAULT_MODEL`，以及 cli.md、container.md、`docs/install.md` 與 hook 訊息裡的同一個值，hook 只檢查有沒有帶；`opus` 是 alias，解析成哪一版由本機 Claude Code 版本決定（見 `docs/harness-facts.md`「Agent 工具 `model` 參數的 alias 對照」） |
 | `verifier` | opus／high（2026-11-18 由 medium 調高） | `global/claude/agents/verifier.md` frontmatter | 派工顯式 `model: opus`、不帶 `effort`；升 fable 要使用者當次同意 |
 | `Explore`／`general-purpose` | sonnet／opus | Agent 工具的 `model` 參數，依路由卡 | 查詢型一律 sonnet，controller 當次只判 agent 類型：答案在檔案裡用 `Explore`，要歸納推理或落檔用 `general-purpose`；fresh code-review 一律 opus high（2026-11-18 由 medium 調高；高風險程式碼與使用者回報 bug 2026-12-22 由 fable medium 改過來）；skill 等級參數是 `/code-review medium`，與 agent effort 分開（`docs/dispatch.md` §3） |
 

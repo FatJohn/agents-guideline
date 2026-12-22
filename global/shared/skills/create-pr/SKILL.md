@@ -152,7 +152,7 @@ Summary 幾句話讓 reviewer 知道做了什麼、為什麼；Title 照 2.2。
 
 ### 2.7 確認並建立 PR
 
-1. 已授權開這個 PR 時（使用者在本 session 明說，或 brief 授權段列了開 PR，見 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「授權」），不預覽、不再問，直接執行。
+1. 已授權開這個 PR 時（使用者在本 session 明說，或 brief 授權段列了開 PR，見 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「授權」），不預覽、不再問，直接執行。例外：授權只列開 PR、沒列 push feature branch，而 branch 有還沒推上去的 commit 時，先照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5「決策題分流」出 push 的授權題，同意前不跑下面的 `git push`。
 2. 其餘情況展示 Title、Base Branch、PR Body 完整預覽，取得使用者明確同意後才執行。
 3. repo 規定一律先開 draft 時加 `--draft`；沒規定時預設 ready。
 
