@@ -45,9 +45,9 @@ SLUG_A, SLUG_B = "-home-user-proj-alpha", "-home-user-proj-beta"
 SID_A, SID_B = "sess-aaaaaaaa-0001", "sess-bbbbbbbb-0002"
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 
-# hand-computed from pricing.json (opus 4/20/0.2, sonnet 2/10/0.2 per M; cache write 1.25x / 2x input)
-TOTAL_RAW = 0.93039      # sum of every cost_raw literal in the fixture
-TOTAL_EST = 1.05279      # TOTAL_RAW + 9 opus requests x 680 extra output tokens x $20/M
+# hand-computed from pricing.json (opus 4/20/0.2, sonnet 2/10/0.1 per M; cache write 1.25x / 2x input)
+TOTAL_RAW = 0.93032      # sum of every cost_raw literal in the fixture
+TOTAL_EST = 1.05272      # TOTAL_RAW + 9 opus requests x 680 extra output tokens x $20/M
 
 
 def ts(hms: str, day: str = "02") -> str:
@@ -102,8 +102,8 @@ def make_data():
         req("20:00:00", SID_A, None, "main", OPUS, 0.1, cr=500000),
         # alpha worker ag1: s2 follows a 10 minute gap with a mostly-write request; s3 has no 1h/5m breakdown
         req("00:10:00", SID_A, "ag1", "worker", SONNET, 0.00195, inp=100, cw5m=500, out=50),
-        req("00:20:00", SID_A, "ag1", "worker", SONNET, 0.00202, cw5m=800, cr=100),
-        req("00:20:30", SID_A, "ag1", "worker", SONNET, 0.00142, cw=300, cw1h=300, known=False, cr=600, out=10),
+        req("00:20:00", SID_A, "ag1", "worker", SONNET, 0.00201, cw5m=800, cr=100),
+        req("00:20:30", SID_A, "ag1", "worker", SONNET, 0.00136, cw=300, cw1h=300, known=False, cr=600, out=10),
         # alpha verifiers
         req("00:12:00", SID_A, "ag2", "verifier", OPUS, 0.0026, inp=100, cr=1000, out=100),
         req("00:50:00", SID_A, "ag3", "verifier", OPUS, 0.0026, inp=100, cr=1000, out=100),
@@ -180,6 +180,13 @@ class ReportTests(unittest.TestCase):
 
     # -- fixture sanity ---------------------------------------------------------
 
+    def test_current_models_have_their_own_price_entry(self):
+        # without an own entry claude-opus-5-6 falls back to the pricier claude-opus-5
+        pricing = usagelib.load_pricing(None)
+        for model, want in (("claude-opus-5-6", (4, 20, 0.20)), ("claude-sonnet-5-6", (2, 10, 0.10))):
+            e = usagelib.price_for(model, pricing)
+            self.assertEqual((e["match"], e["input"], e["output"], e["cache_read"]), (model, *want))
+
     def test_fixture_costs_match_pricing_formula(self):
         pricing = usagelib.load_pricing(None)
         for r in self.data["reqs"]:
@@ -198,9 +205,9 @@ class ReportTests(unittest.TestCase):
         self.assertAlmostEqual(s["cost_usd"], TOTAL_RAW, places=9)
         by_model = {r["model"]: r for r in rows(rep, "by_model")}
         self.assertAlmostEqual(by_model[OPUS]["cost_usd"], 0.9116 + 4 * 0.0026, places=9)
-        self.assertAlmostEqual(by_model[SONNET]["cost_usd"], 0.00539 + 0.003, places=9)
+        self.assertAlmostEqual(by_model[SONNET]["cost_usd"], 0.00532 + 0.003, places=9)
         by_role = {(r["role"], r["family"]): r["cost_usd"] for r in rows(rep, "by_role_family")}
-        self.assertAlmostEqual(by_role[("worker", "sonnet")], 0.00539, places=9)
+        self.assertAlmostEqual(by_role[("worker", "sonnet")], 0.00532, places=9)
         self.assertAlmostEqual(by_role[("verifier", "opus")], 4 * 0.0026, places=9)
         by_slug = {r["slug"]: r for r in rows(rep, "by_slug")}
         self.assertAlmostEqual(by_slug[SLUG_B]["cost_usd"], 0.003, places=9)
@@ -240,7 +247,7 @@ class ReportTests(unittest.TestCase):
         self.assertAlmostEqual(local["2031-01-03"]["cost_usd"], 0.1, places=9)
         self.assertAlmostEqual(local["2031-01-03"]["main_usd"], 0.1, places=9)
         self.assertAlmostEqual(local["2031-01-02"]["main_usd"], 0.0372 + 0.0104 + 0.742 + 0.022 + 0.003, places=9)
-        self.assertAlmostEqual(local["2031-01-02"]["subagent_usd"], 0.00539 + 4 * 0.0026, places=9)
+        self.assertAlmostEqual(local["2031-01-02"]["subagent_usd"], 0.00532 + 4 * 0.0026, places=9)
         utc = rows(self.rep("cost", tz="UTC"), "by_day")
         self.assertEqual([r["day"] for r in utc], ["2031-01-02"])
 
@@ -354,7 +361,7 @@ class ReportTests(unittest.TestCase):
         w = rows_["worker"]
         self.assertEqual((w["agents"], w["reqs_median"], w["tools_median"]), (1, 3, 5))
         self.assertAlmostEqual(w["wall_min_median"], 10.5)          # 00:10:00 -> 00:20:30
-        self.assertAlmostEqual(w["cost_usd"], 0.00539, places=9)
+        self.assertAlmostEqual(w["cost_usd"], 0.00532, places=9)
         self.assertEqual(w["notif_tokens_median"], 5000)
         v = rows_["verifier"]
         self.assertEqual(v["agents"], 4)
