@@ -221,7 +221,7 @@ git push                     # 新 tip 的祖先含舊 tip，一般 push 就收�
 
 還沒 push 的 branch 照舊可以 rebase。merge 進來的 commit 算受驗後的改動：解過衝突或 base 的改動碰到本 PR 的檔時，照 `<REPO>/docs/dispatch.md` §2「修正與驗收輪次」處理。
 
-只有下列情況才需要改寫已 push 的歷史：repo 只允許 rebase merge（或 branch 規則要求 linear history）而 `canBeRebased` 是 `false`；已 push 的 commit 含祕密或不能公開的內容、必須從歷史拿掉。這時不自己 force push：停下，在回報最前面出授權題，寫明哪條 branch、為什麼非改寫不可、要跑的整行指令（`git push --force-with-lease=<branch>:<目前遠端 sha> origin <branch>`）；使用者的權限設定通常擋 force push，同意後請使用者自己執行。
+只有下列情況才需要改寫已 push 的歷史：repo 只允許 rebase merge（或 branch 規則要求 linear history）而 `canBeRebased` 是 `false`；已 push 的 commit 含祕密或不能公開的內容、必須從歷史拿掉。這時不自己 force push：停下，在回報最後出授權題，寫明哪條 branch、為什麼非改寫不可、要跑的整行指令（`git push --force-with-lease=<branch>:<目前遠端 sha> origin <branch>`）；使用者的權限設定通常擋 force push，同意後請使用者自己執行。
 
 ## 3. 完整輸出範例
 
