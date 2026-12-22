@@ -1,6 +1,6 @@
 ---
 name: worktree-session
-description: 開工前把工作放進自己的 worktree（`git worktree` 或 `orca worktree`）、把互相獨立的多個 issue 各開成一個頂層 session、盤點 session 怎麼起 issue session 與收結果、怎麼從票佇列檔回答接下來可以做什麼、使用者要求另開 session 時怎麼啟動（接手同一件工作，或另開一個做旁支調查／別的事）、worktree 怎麼清。要開工或建工作環境（「開工前建 worktree」「先把環境準備好」）、要同時處理幾個 issue（「這幾個 issue 一起處理」、"split this into sessions"）、要盤點可以做的票（「接下來可以做什麼」「哪些票可以做」「盤點一下」）、使用者要你開新 session（「開新 session 繼續」「開新的 session 做 X」「開新 session 幫我查」「開 orca session」、"open a new session"）、要清 worktree 時使用。Use when starting work in a worktree, fanning independent issues out to their own sessions, taking stock of which tickets are ready, opening a new session the user asked for (takeover or side task), or cleaning worktrees up.
+description: 管 worktree 與頂層 session：開工前建立 worktree 或準備工作環境、同時處理多個 issue、盤點接下來可以做哪些票、使用者要求開新 session（接手同一件工作，或另做旁支調查；含 orca session）、清 worktree 時使用，中英措辭皆可。Use when starting work in a worktree, fanning independent issues out to their own sessions, taking stock of which tickets are ready, opening a new session the user asked for (takeover or side task), or cleaning worktrees up.
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 ---
 
