@@ -13,6 +13,7 @@
 - **工作流換成 Opus 5.6，啟動 session 改用 `opus` alias**（#215）：issue session、接手與旁支 session 不再寫死 `claude-opus-5-5`；高風險程式碼與使用者回報 bug 的 fresh code review 由 Fable medium 改成 Opus high。要動手：每台機器把 Claude Code 更新到 2.1.354 以上，舊版的 `opus` 仍是 5.5 且不會報錯；`~/.claude/settings.json` 的 `modelSettings` 若有逐版 effort，5.6 要自己補一筆。
 - **usage-review 計價表補上 Opus 5.6 與 Sonnet 5.6，更正 Sonnet 5.5 的 cache read**（#215）：Opus 5.6 原本會套到較貴的 Opus 5；Sonnet 5.5 的 cache read 由 $0.20 改為 $0.10，舊期間重算時 Sonnet 成本會變低。不用動手。
 - **待決題放在回覆最後，已授權開 PR 時不再預覽**（#215）：`handoff` 與 `worktree-session` 的「等你決定」由回覆最前面移到最後；`create-pr` 在使用者或 brief 已授權開 PR 時直接開，沒授權時照舊預覽並取得同意，只授權開 PR 時 push 仍要先問；`maintain-guideline` 的「不自行 commit」只在沒有授權時適用。不用動手。
+- **`worktree-session` 的 description 縮短**（#216）：中文觸發語由逐句例子改成一句情境清單，每次請求少約 220 tokens；在 Opus 5.6 上新舊版對照實跑 54 次沒有看到觸發變差，其他 model 與 Codex 沒測。不用動手；要是發現該載入時沒載入，直接說「用 worktree-session」，並回報那句話。
 
 ## 2026-12-21
 
