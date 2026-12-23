@@ -545,6 +545,11 @@ class SkillsReportTests(unittest.TestCase):
         self.assertAlmostEqual(r["reread_usd"], self.READ)
         self.assertAlmostEqual(r["total_share"], (self.WRITE + self.READ) / TOTAL_RAW)
 
+    def test_reinjection_at_the_boundary_belongs_to_the_new_context(self):
+        r = rows(self.rep([self.load("01:30:00"), self.load("03:00:00", via="compact")]), "skills")[0]
+        self.assertEqual(r["repeats"], 0)
+        self.assertAlmostEqual(r["write_usd"], 2 * self.WRITE)   # m3, then m5 after the compact
+
     def test_expired_cache_is_written_again(self):
         # written by m2 (00:01), whose cache write is 0 so the position is its cache read of 2,000; m3 reads 10,000
         data = make_data()

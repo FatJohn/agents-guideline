@@ -42,11 +42,18 @@ BASH_WRITE_RE = re.compile(
 # A Bash call that runs scripts/worktree-clean-check.py (not one that only greps or tests it).
 CLEAN_CHECK_RE = re.compile(r"worktree-clean-check\.py\b.*--worktree", re.S)
 SKILL_BODY_PREFIX = "Base directory for this skill:"
-SKILL_FILE_RE = re.compile(r"(?:plugins/cache/[^/\s]+/(?P<plugin>[^/\s]+)/[^/\s]+/)?(?:\bskills/|bundled-skills/[^/\s]+/[^/\s]+/)(?P<name>[\w.-]+)/(?P<file>(?:[\w.-]+/)*[\w.-]+\.md)\b")
-SHELL_SPLIT_RE = re.compile(r"&&|\|\||[;\n]")
-SHELL_SILENT_RE = re.compile(r"(?:cd|echo|printf|export|set|true)\b|\w+=\S*$|#|$")
-SHELL_READ_RE = re.compile(r"(?:cat|sed\s+-n|head|tail|nl|less|bat)\b(?!.*(?<![2&])>(?!&))")
-SHELL_PARTIAL_RE = re.compile(r"(?:sed|head|tail)\b|.*\|")
+SKILL_FILE_RE = re.compile(
+    r"(?:plugins/cache/[^/\s]+/(?P<plugin>[^/\s]+)/[^/\s]+/)?(?:(?<![\w.-])skills/|bundled-skills/[^/\s]+/[^/\s]+/)"
+    r"(?P<path>(?:[\w.-]+/)+[\w.-]+\.md)\b")
+SKILL_SUPPORT_DIRS = {"references", "reference", "shared", "scripts", "assets", "examples", "docs", "templates", "rules", "agents"}
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2\b", re.S)
+SHELL_TOKEN_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\\n|(&&|\|\||[;\n])", re.S)
+SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+SHELL_LEAD_RE = re.compile(r"(?:(?:do|then|else)\s+|[({]\s*)+")
+SHELL_SILENT_RE = re.compile(r"(?:cd|echo|printf|export|set|true|for|while|if|done|fi)\b|\w+=\S*$|[#)}]|$")
+SHELL_READ_RE = re.compile(r"(?:cat|sed\s+-n|head|tail|nl|less|bat|awk)\b")
+SHELL_WRITE_RE = re.compile(r"(?<![2&])>(?!&)")
+SHELL_PARTIAL_RE = re.compile(r"(?:sed|head|tail|awk)\b|.*\|", re.S)
 HUMAN_TEXT_CHARS = 2000   # --human-text: stored head of each human message
 CLEAN_OUT_CHARS = 4000    # --human-text: stored head of a clean-check output
 PREV_TEXT_CHARS = 6000    # --human-text: stored tail of the main-thread agent text since the previous user turn
@@ -88,23 +95,50 @@ def has_tool_result(content) -> bool:
     return isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
 
 
+def skill_of(m: re.Match) -> tuple[str, str]:
+    """(skill, file inside it) of a SKILL_FILE_RE match. Skills may sit in category folders (skills/<category>/<skill>/):
+    SKILL.md marks the skill folder; for other files of a plugin a second folder that is not a usual support folder does."""
+    *dirs, file = m["path"].split("/")
+    if file == "SKILL.md":
+        depth = len(dirs)
+    else:
+        depth = 2 if m["plugin"] and len(dirs) > 1 and dirs[1] not in SKILL_SUPPORT_DIRS else 1
+    name = dirs[depth - 1]
+    return (f"{m['plugin']}:{name}" if m["plugin"] else name), "/".join([*dirs[depth:], file])
+
+
+def shell_parts(cmd: str) -> list[str]:
+    """The commands of a shell line that print something: split on ; && || and newlines outside quotes, heredoc bodies dropped."""
+    cmd = HEREDOC_RE.sub(r"\3", cmd)
+    parts, start = [], 0
+    for m in SHELL_TOKEN_RE.finditer(cmd):
+        if m.group(1):
+            parts.append(cmd[start:m.start()])
+            start = m.end()
+    parts.append(cmd[start:])
+    parts = [SHELL_LEAD_RE.sub("", p.strip(), count=1) for p in parts]
+    return [p for p in parts if not SHELL_SILENT_RE.match(p)]
+
+
 def skill_files(name: str, inp: dict) -> list[tuple[str, str, bool, float]]:
     """Skill documents a Read / Bash call prints: [(skill, file, partial, share of the output)]. Heuristic for Bash:
     the output is split evenly between the commands of the call that print something."""
-    def parse(m):
-        return (f"{m['plugin']}:{m['name']}" if m["plugin"] else m["name"]), m["file"]
-
     if name == "Read":
-        m = SKILL_FILE_RE.search(str(inp.get("file_path") or ""))
-        return [(*parse(m), bool(inp.get("offset") or inp.get("limit")), 1.0)] if m else []
+        m = SKILL_FILE_RE.search(str(inp.get("file_path") or "").replace("\\", "/"))
+        return [(*skill_of(m), bool(inp.get("offset") or inp.get("limit")), 1.0)] if m else []
     if name != "Bash" or "skills/" not in str(inp.get("command") or ""):
         return []
-    parts = [p for p in (x.strip() for x in SHELL_SPLIT_RE.split(inp["command"])) if not SHELL_SILENT_RE.match(p)]
-    found = []
+    parts = shell_parts(inp["command"])
+    found: dict[tuple, list] = {}
     for part in parts:
-        files = [parse(m) for m in SKILL_FILE_RE.finditer(part)] if SHELL_READ_RE.match(part) else []
-        found += [(*f, bool(SHELL_PARTIAL_RE.match(part)), 1 / len(files) / len(parts)) for f in files]
-    return found
+        if not SHELL_READ_RE.match(part) or SHELL_WRITE_RE.search(SHELL_QUOTED_RE.sub("", part)):
+            continue
+        files = [skill_of(m) for m in SKILL_FILE_RE.finditer(part)]
+        for f in files:
+            row = found.setdefault(f, [False, 0.0])
+            row[0] = row[0] or bool(SHELL_PARTIAL_RE.match(part))
+            row[1] += 1 / len(files) / len(parts)
+    return [(*f, partial, share) for f, (partial, share) in found.items()]
 
 
 # ---------------------------------------------------------------- the extractor
@@ -153,7 +187,7 @@ class Extractor:
         s, si = self.session(sid, slug)
         ai = self.agent_int[sub["id"]] if sub is not None else None
         tu_req: dict[str, tuple] = {}
-        skill_tu: dict[str, list] = {}
+        skill_state: dict = {"calls": {}, "compact": None}
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
@@ -204,7 +238,7 @@ class Extractor:
                         s["cwd"] = d["cwd"]
                     s["version"] = d.get("version") or s["version"]
                     s["entrypoint"] = d.get("entrypoint") or s["entrypoint"]
-                self._skill_loads(d, ty, t, s, sub["id"] if sub is not None else None, skill_tu)
+                self._skill_loads(d, ty, t, s, sub["id"] if sub is not None else None, skill_state)
                 if ty == "assistant":
                     self._assistant(d, t, s, si, sub, ai, tu_req)
                 elif ty == "user":
@@ -212,7 +246,7 @@ class Extractor:
                 elif sub is None:
                     self._main_other(d, ty, t, s, si)
 
-    def _skill_loads(self, d: dict, ty: str, t: dt.datetime, s: dict, agent: str | None, skill_tu: dict) -> None:
+    def _skill_loads(self, d: dict, ty: str, t: dt.datetime, s: dict, agent: str | None, state: dict) -> None:
         """Skill text entering the context: the Skill tool or a slash command (invoke), a Read / Bash of a skill
         document (file), and the re-injection after a compact (compact)."""
         def add(uid, skill, file, via, chars, cjk, partial=False):
@@ -223,9 +257,13 @@ class Extractor:
             s["skill_loads"].append({"t": U.fmt_ts(t), "agent": agent, "skill": skill, "file": file, "via": via,
                                      "partial": partial, "chars": chars, "cjk": cjk})
 
+        if ty == "system" and d.get("subtype") == "compact_boundary":
+            state["compact"] = t
         if ty == "attachment":
             att = d.get("attachment") or {}
             if att.get("type") == "invoked_skills":
+                if state["compact"] is not None:  # written after the boundary but often stamped up to a second before it
+                    t = max(t, state["compact"])
                 for sk in att.get("skills") or []:
                     body = sk.get("content") if isinstance(sk, dict) else None
                     if isinstance(body, str) and sk.get("name"):
@@ -240,18 +278,19 @@ class Extractor:
                 if b.get("type") == "tool_use" and b.get("id") and isinstance(b.get("input"), dict):
                     files = skill_files(b.get("name"), b["input"])
                     if files:
-                        skill_tu[b["id"]] = files
+                        state["calls"][b["id"]] = files
             return
         for b in blocks:
             if b.get("type") == "tool_result" and not b.get("is_error"):
                 txt = result_text(b)
-                for skill, file, partial, share in skill_tu.get(b.get("tool_use_id"), []):
+                for skill, file, partial, share in state["calls"].get(b.get("tool_use_id"), []):
                     add(b["tool_use_id"], skill, file, "file", round(len(txt) * share), round(U.count_cjk(txt) * share), partial)
         body = text_of(content)
         invoked = d.get("invokedSkill") if isinstance(d.get("invokedSkill"), dict) else {}
         if invoked.get("name") or (d.get("isMeta") and body.startswith(SKILL_BODY_PREFIX)):
-            first_line = body.split("\n", 1)[0]
-            name = invoked.get("name") or re.split(r"[/\\]", first_line.strip().rstrip("/\\"))[-1]
+            folder = body.split("\n", 1)[0].replace("\\", "/").strip().rstrip("/")
+            m = SKILL_FILE_RE.search(folder + "/SKILL.md")
+            name = invoked.get("name") or (skill_of(m)[0] if m else folder.split("/")[-1])
             add(d.get("uuid"), name, "SKILL.md", "invoke", len(body), U.count_cjk(body))
 
     def _main_other(self, d: dict, ty: str, t: dt.datetime, s: dict, si: dict) -> None:

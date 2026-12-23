@@ -173,5 +173,5 @@
 
 31. **skill 的 token 數與成本是估算**
     現象：jsonl 只記整個 request 的 token，沒有單一 skill 占多少。
-    影響：金額是估計值，不能跟 `cost` 的金額當成同一種精度；`Bash` 一次印多個檔時各檔的份量會偏；先 `cd` 進 skill 目錄再用相對路徑讀、或路徑放在變數裡的讀取抓不到。在本 repo 改 skill 時讀 `global/shared/skills/` 底下的檔也會算進去。
+    影響：金額是估計值，不能跟 `cost` 的金額當成同一種精度；`Bash` 一次印多個檔時各檔的份量會偏；先 `cd` 進 skill 目錄再用相對路徑讀、或路徑放在變數裡的讀取抓不到，用 `rg`／`grep` 印段落的也不算，所以常被分節讀的 skill 會偏低。指令只寫出部分路徑（沒帶 `plugins/cache/…`）時，plugin 的 skill 沒有前綴，會跟有前綴的分成兩列。`--since` 之前載入、窗口內還在 context 裡的 skill 沒有成本；subagent 自己的 compact 不分段；resume 複製過去的載入只歸先讀到的那個 session。在本 repo 改 skill 時讀 `global/shared/skills/` 底下的檔也會算進去。
     處理：token＝中日文字元×1.31＋其他字元×0.46。係數是 2026-12-23 用這台機器近 10 天的 jsonl 擬合的：取相鄰兩個 request 之間新增文字 6,000～60,000 字元的 6,725 個樣本，以 context 增量扣掉前一次 output 當實際值，去掉 29 個離群樣本後，相對誤差中位約 4%。換 tokenizer 不同的 model 時要重擬合。成本假設載入後的第一個 request 寫入 cache，之後每個 request 讀 cache，讀不到時（過期）再寫一次，到 compact 為止。

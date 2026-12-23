@@ -601,6 +601,56 @@ class SkillLoadTests(unittest.TestCase):
         ])
         self.assertEqual(self.loads[0]["cjk"], 2)
 
+    def test_skill_name_from_the_path(self):
+        cache = "/h/.claude/plugins/cache/mk-skills/plug/1.3.1/skills"
+        for path, want in {
+            "/r/usage-skills/docs/layout.md": None,                       # a folder that only ends in "-skills"
+            "/r/usage-skills/.claude/skills/alpha/SKILL.md": ("alpha", "SKILL.md"),
+            f"{cache}/engineering/tdd/SKILL.md": ("plug:tdd", "SKILL.md"),
+            "/r/skills/engineering/tdd/SKILL.md": ("tdd", "SKILL.md"),
+            f"{cache}/engineering/tdd/tests.md": ("plug:tdd", "tests.md"),
+            f"{cache}/tdd/references/a.md": ("plug:tdd", "references/a.md"),
+            "/h/skills/alpha/references/deep/a.md": ("alpha", "references/deep/a.md"),
+            "C:\\Users\\x\\.claude\\skills\\alpha\\SKILL.md": ("alpha", "SKILL.md"),
+        }.items():
+            got = extract.skill_files("Read", {"file_path": path})
+            self.assertEqual(got, [(*want, False, 1.0)] if want else [], path)
+
+    def test_bash_reads(self):
+        f = "/h/skills/alpha/SKILL.md"
+        for cmd, want in {
+            f"sed -n 1,4p {f}; sed -n 8,9p {f}": [(True, 1.0)],            # two parts of one file are one load
+            f"sed -n '1,4p;8,9p' {f}": [(True, 1.0)],
+            f"cat \\\n {f}": [(False, 1.0)],
+            f"for x in 1; do cat {f}; done": [(False, 1.0)],
+            f"awk 'NR>5' {f}; git log": [(True, 0.5)],
+            f"python3 - <<'E'\ncat {f}\nE": [],
+            f"cat {f} 2>/dev/null": [(False, 1.0)],
+            f"cat {f} > /tmp/x": [],
+        }.items():
+            self.assertEqual([x[2:] for x in extract.skill_files("Bash", {"command": cmd})], want, cmd)
+
+    def test_plugin_name_without_the_invoked_skill_field(self):
+        sid = "sess-old"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            write_jsonl(root / SLUG / f"{sid}.jsonl", [user(
+                ts("08:00:00"), "Base directory for this skill: /h/plugins/cache/mk/plug/1.0/skills/beta\n\nx", sid=sid, isMeta=True)])
+            loads = run_extract(str(root))["sessions"][sid]["skill_loads"]
+        self.assertEqual([x["skill"] for x in loads], ["plug:beta"])
+
+    def test_reinjection_stamped_before_its_compact_boundary_moves_behind_it(self):
+        sid = "sess-compact"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            write_jsonl(root / SLUG / f"{sid}.jsonl", [
+                user(ts("08:00:00"), "go", sid=sid),
+                {"type": "system", "subtype": "compact_boundary", "timestamp": ts("08:10:01"), "uuid": "u-cb", "sessionId": sid},
+                {"type": "attachment", "timestamp": ts("08:10:00"), "uuid": "u-at", "sessionId": sid,
+                 "attachment": {"type": "invoked_skills", "skills": [{"name": "alpha", "content": "body"}]}}])
+            loads = run_extract(str(root))["sessions"][sid]["skill_loads"]
+        self.assertEqual([x["t"] for x in loads], [ts("08:10:01")])
+
     def test_records_copied_into_another_session_count_once(self):
         self.assertEqual(self.data["sessions"]["sess-skill2"]["skill_loads"], [])
 
