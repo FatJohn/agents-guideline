@@ -547,5 +547,63 @@ class WakeTests(unittest.TestCase):
         self.assertTrue(all(r["wake_kind"] is None and r["wake_t"] is None for r in data["reqs"]))
 
 
+
+class SkillLoadTests(unittest.TestCase):
+    """Skill text entering the context: Skill tool body, Read / Bash of a skill document, compact re-injection."""
+
+    @classmethod
+    def setUpClass(cls):
+        sid, body = "sess-skill", "Base directory for this skill: /h/.claude/skills/alpha\n\n中文ab"
+        cls.body = body
+        invoke = user(ts("07:00:02"), [text(body)], sid=sid, isMeta=True, sourceToolUseID="toolu_S1")
+        skills = "/h/.claude/skills"
+        calls = [
+            ("toolu_S2", "Read", {"file_path": f"{skills}/alpha/references/cli.md", "offset": 5}, "x" * 100),
+            ("toolu_S3", "Read", {"file_path": "/h/.claude/plugins/cache/mk/plug/1.0/skills/beta/SKILL.md"}, "y" * 10),
+            ("toolu_S4", "Bash", {"command": f"cd /r; cat {skills}/alpha/SKILL.md; git log"}, "z" * 40),
+            ("toolu_S5", "Bash", {"command": f"rg foo {skills}/alpha/SKILL.md"}, "not a read"),
+            ("toolu_S6", "Bash", {"command": f"cat > {skills}/alpha/SKILL.md"}, "a write"),
+            ("toolu_S7", "Read", {"file_path": "/tmp/bundled-skills/9.9.9/abc123/gamma/shared/m.md"}, "w" * 7),
+            ("toolu_S8", "Read", {"file_path": "/work/alpha/notes.md"}, "no skill"),
+        ]
+        recs = [user(ts("07:00:00"), "go", sid=sid, cwd="/w", version="9.9.9", entrypoint="cli"), invoke]
+        for i, (tid, name, inp, out) in enumerate(calls):
+            recs += [assistant(ts(f"07:01:{i * 2:02d}"), f"msg_s{i}", f"req_s{i}", usage(inp=1, out=1), [tool_use(tid, name, **inp)], sid=sid),
+                     user(ts(f"07:01:{i * 2 + 1:02d}"), [tool_result(tid, out)], sid=sid)]
+        recs += [assistant(ts("07:02:00"), "msg_se", "req_se", usage(inp=1, out=1),
+                           [tool_use("toolu_S9", "Read", file_path=f"{skills}/alpha/SKILL.md")], sid=sid),
+                 user(ts("07:02:01"), [tool_result("toolu_S9", "File does not exist", is_error=True)], sid=sid),
+                 {"type": "attachment", "timestamp": ts("07:03:00"), "uuid": "u-att", "sessionId": sid,
+                  "attachment": {"type": "invoked_skills", "skills": [{"name": "alpha", "path": "p", "content": "body"}]}},
+                 user(ts("07:04:00"), "Base directory for this skill: typed by hand", sid=sid)]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            write_jsonl(root / SLUG / f"{sid}.jsonl", recs)
+            write_jsonl(root / SLUG / "sess-skill2.jsonl", [invoke])   # a resumed session copies old records
+            write_jsonl(root / SLUG / sid / "subagents" / "agent-ags.jsonl", [
+                user(ts("07:05:00"), "q", sid=sid),
+                assistant(ts("07:05:01"), "msg_sub", "req_sub", usage(inp=1, out=1),
+                          [tool_use("toolu_T1", "Read", file_path=f"{skills}/alpha/SKILL.md")], sid=sid),
+                user(ts("07:05:02"), [tool_result("toolu_T1", "sub")], sid=sid)])
+            cls.data = run_extract(str(root))
+        cls.loads = cls.data["sessions"][sid]["skill_loads"]
+
+    def test_every_way_a_skill_is_loaded(self):
+        got = [(x["skill"], x["file"], x["via"], x["partial"], x["chars"], x["agent"]) for x in self.loads]
+        self.assertEqual(got, [
+            ("alpha", "SKILL.md", "invoke", False, len(self.body), None),
+            ("alpha", "references/cli.md", "file", True, 100, None),
+            ("plug:beta", "SKILL.md", "file", False, 10, None),
+            ("alpha", "SKILL.md", "file", False, 20, None),   # half of the output: `cat` and `git log` both print
+            ("gamma", "shared/m.md", "file", False, 7, None),
+            ("alpha", "SKILL.md", "compact", False, 4, None),
+            ("alpha", "SKILL.md", "file", False, 3, "ags"),
+        ])
+        self.assertEqual(self.loads[0]["cjk"], 2)
+
+    def test_records_copied_into_another_session_count_once(self):
+        self.assertEqual(self.data["sessions"]["sess-skill2"]["skill_loads"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
