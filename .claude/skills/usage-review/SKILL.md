@@ -26,6 +26,7 @@ python3 <SK>/scripts/extract.py --since 2026-10-01T00:00 --tz +08:00 --out "$TMP
 # 2. 出表（預設 markdown 表印到 stdout；--format json 給機器）
 python3 <SK>/scripts/report.py cost --data "$TMPDIR/ur-data.json"
 python3 <SK>/scripts/report.py cache --data "$TMPDIR/ur-data.json" --project my-proj
+python3 <SK>/scripts/report.py skills --data "$TMPDIR/ur-data.json" --exclude-project scratchpad --top 15
 python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
   --window before=2026-10-01T00:00..2026-10-08T00:00 --window after=2026-10-08T00:00..
 ```
@@ -50,9 +51,10 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；判定卡欄位缺漏原因；主對話按 model family 的成本、占比與 session 數；監看叫醒（事件、到期重掛、背景監看結束）的輪數、request、成本、每牆鐘小時與每 PR；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
 | `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行與每個 merge 的 PR 對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問，另按題目分授權／範圍外／其餘，報每個 merge 放行與每個 merge 的 PR 的總項數與扣掉授權題、範圍外題後的項數；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
+| `skills` | 各 skill 與各檔的載入次數（Skill 工具／讀檔／compact 後重新注入）、同一段 context 內的重複載入、估算的寫入與後續重讀成本、占窗口總成本比例 | token 由字元數估算，Bash 讀檔的歸屬是啟發式，見 `references/caveats.md`「H」；不含固定注入的 skill 清單，也不含 skill 引發的後續工作 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
-歸屬規則：request 級表格（cost、cache、context）用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
+歸屬規則：request 級表格（cost、cache、context）用 request 時間；`skills` 的次數用載入時間、成本用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
 
 ## 每週規則效果（`weekly`）
 
@@ -150,7 +152,7 @@ python3 <SK>/scripts/report.py human --data "$TMPDIR/ur-human.json" --tz +08:00 
 完整陷阱清單在 `references/caveats.md`，下面幾條會直接改變結論，回報時要寫進去：
 
 1. **口徑**：預設只報 raw（jsonl 記的 output）。jsonl 只記串流開頭的 usage，部分 model 的 output 被少記；`--corrected` 是本機校準的**啟發式**（`pricing.json` 的 `output_correction`），**一定要和 raw 並列**，不能單獨當事實。
-2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`out_est`／`cost_est`、`humans[].kind`、`human` 的決策題目類別（`auth`／`out_of_scope`／`rest`）、過期重寫與平行度。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
+2. **啟發式欄位要標示**：`bash_writes_heuristic`、`edits_after_worker_heuristic`、`out_est`／`cost_est`、`humans[].kind`、`human` 的決策題目類別（`auth`／`out_of_scope`／`rest`）、過期重寫、平行度，以及 `skills` 的 token 與成本。回報這些數字時註明是啟發式，重要結論抽樣回頭核對原文。
 3. **本機 ≠ 全部**：其他裝置、claude.ai、手機的 session 不在本機；本機總額不是帳單，advisor 的用量不在 request 的 token 欄位裡（總額是下限）。
 4. **cache write 的 TTL**：沒有 1h／5m 細分的 request 整筆當 1h（成本上界），`cw_ttl_unknown_reqs` 不為 0 時總額偏高。
 5. **角色以主對話 `Agent` 呼叫的 `subagent_type` 為準**（agent 定義被刪後 meta 會被改寫，`retyped` 欄位標出）。型別來源都對不上的 subagent 角色是 `unknown`。
@@ -178,7 +180,7 @@ jsonl 是 Claude Code 的內部紀錄檔。官方 sessions 文件明寫：「The
 ## 檔案
 
 - `scripts/extract.py`、`scripts/usagelib.py`、`scripts/pricing.json`：正規化、共用函式、價格表。
-- `scripts/report.py`：十二個子命令。
+- `scripts/report.py`：十三個子命令。
 - `references/schema.md`：extract 輸出的欄位定義（canonical）。
 - `references/caveats.md`：量 jsonl 的已知陷阱（現象 → 影響 → 處理）。
 - `references/report-format.md`：週量測報告的固定骨架、判定規則與範例。

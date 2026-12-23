@@ -76,6 +76,20 @@ def estimate_output(model: str | None, out_raw: int, vis: int, pricing: dict) ->
     return out_raw
 
 
+# Tokens per character, fitted on this machine's context growth between requests (references/caveats.md, section H).
+TOKENS_PER_CJK_CHAR = 1.31
+TOKENS_PER_OTHER_CHAR = 0.46
+_CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
+
+
+def count_cjk(text: str) -> int:
+    return len(_CJK.findall(text))
+
+
+def estimate_text_tokens(chars: int, cjk: int) -> float:
+    return cjk * TOKENS_PER_CJK_CHAR + (chars - cjk) * TOKENS_PER_OTHER_CHAR
+
+
 def cost(req: dict, pricing: dict, corrected: bool = False) -> float | None:
     """USD cost of one normalized request, or None when the model matches no pricing entry.
 

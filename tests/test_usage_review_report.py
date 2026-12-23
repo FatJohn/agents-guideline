@@ -524,6 +524,67 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(len(rows(report.make_report(data, "agents", tz="UTC"), "agents")), 1)
 
 
+class SkillsReportTests(unittest.TestCase):
+    """Alpha main (opus: 1h write $8/M, read $0.2/M). 100k non-CJK chars = 46,000 estimated tokens."""
+
+    WRITE, READ = 46_000 * 8 / 1e6, 46_000 * 0.2 / 1e6
+
+    def rep(self, loads, windows=None, **kw):
+        data = make_data()
+        data["sessions"][SID_A]["skill_loads"] = loads
+        return report.make_report(data, "skills", tz="UTC", windows=windows, **kw)
+
+    @staticmethod
+    def load(t, skill="alpha", file="SKILL.md", via="file", partial=False, agent=None):
+        return {"t": ts(t), "agent": agent, "skill": skill, "file": file, "via": via, "partial": partial, "chars": 100_000, "cjk": 0}
+
+    def test_write_then_cache_read_until_compact(self):
+        # written by m3 (02:00), read by m4 (02:30); the compact at 03:00 drops it before m5
+        r = rows(self.rep([self.load("01:30:00")]), "skills")[0]
+        self.assertAlmostEqual(r["write_usd"], self.WRITE)
+        self.assertAlmostEqual(r["reread_usd"], self.READ)
+        self.assertAlmostEqual(r["total_share"], (self.WRITE + self.READ) / TOTAL_RAW)
+
+    def test_reinjection_at_the_boundary_belongs_to_the_new_context(self):
+        r = rows(self.rep([self.load("01:30:00"), self.load("03:00:00", via="compact")]), "skills")[0]
+        self.assertEqual(r["repeats"], 0)
+        self.assertAlmostEqual(r["write_usd"], 2 * self.WRITE)   # m3, then m5 after the compact
+
+    def test_expired_cache_is_written_again(self):
+        # written by m2 (00:01), whose cache write is 0 so the position is its cache read of 2,000; m3 reads 10,000
+        data = make_data()
+        m3 = next(r for r in data["reqs"] if r["t"] == ts("02:00:00"))
+        m3["cr"] = 1000
+        data["sessions"][SID_A]["skill_loads"] = [self.load("00:00:30")]
+        r = rows(report.make_report(data, "skills", tz="UTC"), "skills")[0]
+        self.assertAlmostEqual(r["write_usd"], 2 * self.WRITE)
+        self.assertAlmostEqual(r["reread_usd"], self.READ)
+
+    def test_counts_repeats_within_one_context(self):
+        loads = [self.load("01:00:00", via="invoke"), self.load("01:10:00", partial=True), self.load("01:20:00"),
+                 self.load("01:25:00", file="references/a.md"), self.load("03:30:00", via="compact"),
+                 self.load("00:11:00", agent="ag1")]   # after the compact / in a subagent: a new context, not a repeat
+        rep = self.rep(loads)
+        r = rows(rep, "skills")[0]
+        self.assertEqual((r["sessions"], r["invokes"], r["file_reads"], r["compact_reinjects"], r["repeats"], r["repeats_partial"]),
+                         (1, 1, 4, 1, 2, 1))
+        self.assertEqual({x["file"]: x["file_reads"] for x in rows(rep, "files")}, {"SKILL.md": 3, "references/a.md": 1})
+
+    def test_cost_follows_the_request_window(self):
+        r = rows(self.rep([self.load("01:30:00")], windows=["w=2031-01-02T02:15:00Z.."]), "skills")[0]
+        self.assertEqual((r["file_reads"], r["write_usd"]), (0, 0))
+        self.assertAlmostEqual(r["reread_usd"], self.READ)
+
+    def test_top_folds_the_rest_and_keeps_the_total(self):
+        rs = rows(self.rep([self.load("01:30:00", skill=s) for s in ("a", "b", "c")], top=1), "skills")
+        self.assertEqual([x["skill"] for x in rs], ["a", "(其餘 2 個)", "ALL"])
+        self.assertAlmostEqual(rs[2]["total_usd"], 3 * (self.WRITE + self.READ))
+        self.assertAlmostEqual(rs[1]["total_share"], 2 * (self.WRITE + self.READ) / TOTAL_RAW)
+
+    def test_old_data_file_asks_for_a_new_extract(self):
+        self.assertIn("extract.py", report.render_md(report.make_report(make_data(), "skills", tz="UTC")))
+
+
 def make_weekly_data():
     """make_data() plus a fresh-review call whose agent ag7 has a forked child ag8 (no Agent call, like the built-in
     code-review skill), verifier descriptions / heads for the round heuristics, and nothing else changed."""

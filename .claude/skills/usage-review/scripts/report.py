@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """report.py - read the JSON written by extract.py and print cost / behaviour tables.
 
-Eleven sub-commands (cost, cache, context, reports, dispatch, controller, verifier, agents,
-sessions, weekly, escapes) share the same filters. Nothing here reads a jsonl file: the only input is the
+Thirteen sub-commands (see COMMANDS) share the same filters. Nothing here reads a jsonl file: the only input is the
 extract output (schema: references/schema.md), so this file never has to know about Claude
 Code's internal record format.
 
@@ -18,6 +17,7 @@ Assignment rules (also printed in each report):
 from __future__ import annotations
 
 import argparse
+import bisect
 import collections
 import datetime as dt
 import json
@@ -30,7 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import usagelib as ul  # noqa: E402
 
-COMMANDS = ("cost", "cache", "context", "reports", "dispatch", "controller", "verifier", "agents", "sessions", "weekly", "escapes", "human")
+COMMANDS = ("cost", "cache", "context", "reports", "dispatch", "controller", "verifier", "agents", "sessions", "weekly", "escapes", "human", "skills")
 MAIN_TTL_S = 3600  # main conversation writes 1h cache
 SUB_TTL_S = 300    # subagents are assumed to write 5m cache
 REWRITE_CW_RATIO = 0.5
@@ -1618,12 +1618,97 @@ def cmd_human(ctx, win, args):
     return tables
 
 
+# ---------------------------------------------------------------- skills
+
+
+def skill_load_costs(ctx):
+    """[(load, sid, repeat, [(request, usd, is_write)])] for every skill load. A load is written by the first
+    request after it and stays in the prefix until a compact; a later request reads it from cache when its cache
+    read reaches the load's position, else it is written again."""
+    out = []
+    for sid, s in ctx.sessions.items():
+        threads = collections.defaultdict(list)
+        for x in s.get("skill_loads", []):
+            threads[x["agent"]].append(x)
+        for aid, loads in threads.items():
+            reqs = ctx.agent_reqs.get(aid, []) if aid else ctx.main_reqs.get(sid, [])
+            times = [r["_ep"] for r in reqs]
+            cuts = sorted(ep(t) for t in s.get("compact_boundaries", [])) if aid is None else []
+            seen = set()
+            for x in sorted(loads, key=lambda x: x["t"]):
+                t = ep(x["t"])
+                part = bisect.bisect_right(cuts, t)
+                end = cuts[part] if part < len(cuts) else float("inf")
+                key = (part, x["skill"], x["file"])
+                repeat = key in seen
+                seen.add(key)
+                tokens, pos, charges = ul.estimate_text_tokens(x["chars"], x["cjk"]), None, []
+                for r in reqs[bisect.bisect_left(times, t):]:
+                    if r["_ep"] >= end:
+                        break
+                    write = pos is None or (r.get("cr") or 0) < pos
+                    if pos is None:  # the load sits in what this request adds to the cache; the midpoint absorbs breakpoint drift
+                        pos = (r.get("cr") or 0) + (r.get("cw") or 0) / 2
+                    entry = ul.price_for(r.get("model"), ctx.pricing)
+                    if entry is None:
+                        continue
+                    ttl = "1h" if (r.get("cw1h") or 0) >= (r.get("cw5m") or 0) else "5m"
+                    price = entry["input"] * ctx.mult[ttl] if write else entry["cache_read"]
+                    charges.append((r, tokens * price / 1e6, write))
+                out.append((x, sid, repeat, charges))
+    return out
+
+
+def cmd_skills(ctx, win, args):
+    if not any("skill_loads" in s for s in ctx.sessions.values()):
+        return [table("skills", "各 skill 載入次數與成本", ["skill"], [], "資料檔沒有 skill_loads，用新版 extract.py 重跑。")]
+    total = sum(r["_usd"] or 0.0 for r in ctx.reqs_in(win))
+    groups = {"skill": collections.defaultdict(list), "file": collections.defaultdict(list)}
+    for x, sid, repeat, charges in skill_load_costs(ctx):
+        hit = [(usd, write) for r, usd, write in charges if win.has(r["t"])]
+        row = (x, sid, repeat, win.has(x["t"]), sum(u for u, w in hit if w), sum(u for u, w in hit if not w))
+        groups["skill"][(x["skill"],)].append(row)
+        groups["file"][(x["skill"], x["file"])].append(row)
+
+    def rows_of(items):
+        rows = []
+        for key, xs in items.items():
+            here = [x for x in xs if x[3]]
+            write, read = sum(x[4] for x in xs), sum(x[5] for x in xs)
+            if not here and not write + read:
+                continue
+            via = collections.Counter(x[0]["via"] for x in here)
+            repeats = [x for x in here if x[2]]
+            rows.append([*key, len({x[1] for x in here}), via["invoke"], via["file"], via["compact"], len(repeats),
+                         sum(1 for x in repeats if x[0]["partial"]),
+                         ri(median([ul.estimate_text_tokens(x[0]["chars"], x[0]["cjk"]) for x in here])),
+                         write, read, write + read, ratio(write + read, total)])
+        n = len(rows[0]) if rows else 0
+        return sorted(rows, key=lambda r: (-r[n - 2], r[0], r[1] if isinstance(r[1], str) else ""))
+
+    cols = ["sessions", "invokes", "file_reads", "compact_reinjects", "repeats", "repeats_partial", "tokens_median",
+            "write_usd", "reread_usd", "total_usd", "total_share"]
+    by_skill, by_file = rows_of(groups["skill"]), rows_of(groups["file"])
+    all_row = ["ALL", len({x[1] for v in groups["skill"].values() for x in v if x[3]})]
+    all_row += [sum(r[i] for r in by_skill) for i in range(2, 7)] + [None]
+    all_row += [sum(r[i] for r in by_skill) for i in range(8, 11)]
+    all_row.append(ratio(all_row[10], total))
+    return [
+        table("skills", "各 skill 載入次數與估算成本", ["skill", *cols],
+              cap_rows(by_skill, args.top, "其餘", (2, 3, 4, 5, 6, 8, 9, 10), (11, 10, total)) + ([all_row] if by_skill else []),
+              "次數算窗口內的載入，成本算窗口內的 request。invokes＝Skill 工具或 slash command；file_reads＝Read／Bash 讀 skill 的 .md；"
+              "repeats＝同一段 context 內再次載入同一檔，repeats_partial＝其中只讀一部分的（分段讀會算在這裡）。"
+              "write_usd＝寫進 cache（含過期重寫）；reread_usd＝之後每個 request 的 cache read；total_share 的分母是窗口總成本。"),
+        table("files", f"各檔案（成本最高前 {args.top}）", ["skill", "file", *cols], by_file[: args.top]),
+    ]
+
+
 # ---------------------------------------------------------------- driver
 
 CMD_FUNCS = {
     "cost": cmd_cost, "cache": cmd_cache, "context": cmd_context, "reports": cmd_reports, "dispatch": cmd_dispatch,
     "controller": cmd_controller, "verifier": cmd_verifier, "agents": cmd_agents, "sessions": cmd_sessions,
-    "weekly": cmd_weekly, "escapes": cmd_escapes, "human": cmd_human,
+    "weekly": cmd_weekly, "escapes": cmd_escapes, "human": cmd_human, "skills": cmd_skills,
 }
 
 CMD_NOTES = {
@@ -1633,6 +1718,7 @@ CMD_NOTES = {
     "dispatch": ["平行度由 Agent 呼叫到第一筆通知（或 tool_result）的區間推得；在途判定是近似值。"],
     "weekly": ["verifier 判定與首輪讀判定卡欄位行，舊格式回報歸 (invalid-fields)；機械結案後 delta、review 分類與 fork 歸屬是啟發式；接手門檻模擬是粗估。"],
     "human": ["訊息分類、決策項目、清理檢查原因與 review 回覆的修／不修全是啟發式（regex 與長度），重要結論用 --samples 回頭核對原文。"],
+    "skills": ["token 由字元數估算、Bash 讀檔的輸出歸屬是啟發式；不含每個 session 固定注入的 skill 清單，也不含 skill 引發的後續工作。"],
     "escapes": ["fix／revert 判定、共用檔即相關、驗收涵蓋與 review 分類都是啟發式；命中要人工判是否真的在修原 PR 的缺陷。"],
 }
 
@@ -1683,7 +1769,7 @@ def build_parser():
     common.add_argument("--corrected", action="store_true",
                         help="use the estimated output (cost_est / out_est); a heuristic, read it next to the raw numbers")
     common.add_argument("--format", choices=("md", "json"), default="md")
-    common.add_argument("--top", type=int, default=10, help="rows for the 'sessions' list and the largest parallel groups")
+    common.add_argument("--top", type=int, default=10, help="rows for the 'sessions' and 'skills' lists and the largest parallel groups")
     p = argparse.ArgumentParser(prog="report.py", description="Cost and dispatch-behaviour tables from an extract.py data file.")
     sub = p.add_subparsers(dest="command", required=True)
     helps = {
@@ -1698,6 +1784,7 @@ def build_parser():
         "sessions": "most expensive sessions",
         "weekly": "rules-effect review: $/PR, PR/h, main ctx vs threshold, verifier rounds, review cost per call, handoff simulation",
         "human": "messages the user typed per week (heuristic classes), merge-approval wait, numbered decisions, clean-check pass rate",
+        "skills": "skill text loaded into context: loads, repeats and estimated write / re-read cost per skill and file",
         "escapes": "merged PRs later touched by a fix / revert PR on a shared file, with the fresh acceptance each one got",
     }
     subs = {name: sub.add_parser(name, parents=[common], help=helps[name], description=helps[name]) for name in COMMANDS}

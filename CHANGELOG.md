@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-23
+
+- **`usage-review` 新增 `skills` 子命令**（#217）：列出各 skill 與各檔案的載入次數、同一段 context 內的重複載入，以及估算的寫入與重讀成本。金額由字元數估算，不能當帳單。要動手：舊的資料檔沒有這項紀錄，要用新版 `extract.py` 重跑；其他子命令不受影響。
+
 ## 2026-12-22
 
 - **工作流換成 Opus 5.6，啟動 session 改用 `opus` alias**（#215）：issue session、接手與旁支 session 不再寫死 `claude-opus-5-5`；高風險程式碼與使用者回報 bug 的 fresh code review 由 Fable medium 改成 Opus high。要動手：每台機器把 Claude Code 更新到 2.1.354 以上，舊版的 `opus` 仍是 5.5 且不會報錯；`~/.claude/settings.json` 的 `modelSettings` 若有逐版 effort，5.6 要自己補一筆。
