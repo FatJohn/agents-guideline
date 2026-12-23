@@ -177,6 +177,7 @@ def open_session_names():
 
 def sub_name(abbr, code, existing):
     base = f"sub-{abbr}-{code.lower()}"
+    existing = {re.sub(r"\(\d+\)$", "", n) for n in existing}  # 接手 session 的編號
     if base not in existing:
         return base
     k = 2
