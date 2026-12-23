@@ -252,6 +252,7 @@ class Names(Base):
         self.assertEqual(lis.sub_name("ag", "12", set()), "sub-ag-12")
         self.assertEqual(lis.sub_name("ag", "12", {"sub-ag-12"}), "sub-ag-12-2")
         self.assertEqual(lis.sub_name("ag", "12", {"sub-ag-12", "sub-ag-12-2"}), "sub-ag-12-3")
+        self.assertEqual(lis.sub_name("ag", "12", {"sub-ag-12(2)"}), "sub-ag-12-2")
         self.assertEqual(lis.sub_name("wpp", "LAB-2464", set()), "sub-wpp-lab-2464")
 
     def test_name_from_open_sessions_and_report_to(self):
