@@ -63,7 +63,7 @@ cli.md 第 16 行：
 
 2026-12-23，接手名稱改成原名加編號（Orca 1.4.320）：
 
-- 改之前的現象：盤點 session 換手後，同一個 checkout 有兩個分頁都叫 `main-mw-1222-1`，使用者看不出誰交給誰。
+- 改之前的現象：盤點 session 換手後，同一個 checkout 有兩個分頁都叫同一個 `main-<縮寫>-<MMDD>-1`，使用者看不出誰交給誰。
 - `orca terminal create --command "claude -n 'main-ag-1223-9(2)' --model haiku --effort low -- '…'"` 開得起來；分頁標題、`~/.claude/sessions/<pid>.json` 的 `name`、`ListAgents` 都是 `main-ag-1223-9(2)`。同時開著 `main-ag-1223-9` 時，`SendMessage` 給 `main-ag-1223-9(2)` 只送到有編號的那個。
 - 分頁順序：兩個測試分頁依建立順序排在最後。`orca terminal create --help` 沒有指定位置的參數。使用者看過上方分頁列的新分頁不在最後，沒有重現、原因未查明。
 
