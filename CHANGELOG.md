@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-24
+
+- **交接後舊 session 自動改名**（#219）：接手 session 確認啟動後，舊 session 把自己改名為 `【已交接】<原名稱>`，分頁標題、輸入框右上與 statusline 都看得到，避免在舊分頁打字。Codex 端同步（改名指令未實跑）。symlink 安裝 pull 後即生效；讀過舊規則的 session 換手時可能不會改名。
+
 ## 2026-12-23
 
 - **接手 session 改用原名加編號**（#218）：`main-ag-1204-1` 換手後是 `main-ag-1204-1(2)`，再換是 `(3)`，號碼最大的就是最新的；新 session 第一行寫「接手自 …」，舊 session 最後一行寫「已交給 …，本分頁可關」。`Report to` 只寫原名並註明送給號碼最大的。Codex 端同步。symlink 安裝 pull 後即生效；已開著的 session 不必改名，讀過舊規則的 session 換手時可能仍沿用同名。
