@@ -67,6 +67,12 @@ cli.md 第 16 行：
 - `orca terminal create --command "claude -n 'main-ag-1223-9(2)' --model haiku --effort low -- '…'"` 開得起來；分頁標題、`~/.claude/sessions/<pid>.json` 的 `name`、`ListAgents` 都是 `main-ag-1223-9(2)`。同時開著 `main-ag-1223-9` 時，`SendMessage` 給 `main-ag-1223-9(2)` 只送到有編號的那個。
 - 分頁順序：兩個測試分頁依建立順序排在最後。`orca terminal create --help` 沒有指定位置的參數。使用者看過上方分頁列的新分頁不在最後，沒有重現、原因未查明。
 
+2026-12-24，交接後舊 session 把自己改名（Orca 1.4.320、Claude Code 2.1.358）：
+
+- 改之前的現象：`main-mw-1222-1(11)` 的最後一行已寫「已交給 main-mw-1222-1(12)，本分頁（main-mw-1222-1(11)）可關」，使用者下一則訊息仍打在 `(11)`；當時輸入框右上與 statusline 都只顯示 `main-mw-1222-1(11)`。
+- 測試分頁 `probe-ag-1224-1(2)` 在自己的一輪裡用 `orca terminal send` 對自己的 `$ORCA_TERMINAL_HANDLE` 送 `/rename 【已交接】probe-ag-1224-1(2)`；該輪結束後，分頁標題、輸入框右上、statusline 的 `Session:` 與 `~/.claude/sessions/<pid>.json` 的 `name` 都是新名稱，回覆的最後一行仍留在畫面上。
+- Codex 端的 `set_thread_title` 與 `orca terminal rename` 這條未實跑。
+
 ## query status／collect
 
 cli.md 第 18 行：
