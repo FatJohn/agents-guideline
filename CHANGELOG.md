@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-25
+
+- **usage-review 的 subagent 開始時間改從派工算起**（#223）：以前用紀錄檔的第一筆記錄，牆鐘會算進派工前的時間；`agents`、`reports`、`verifier` 與 `weekly` 的 verifier 輪次改用 Agent 呼叫的時間，`agents` 多 `no_call_agents` 欄（找不到呼叫、仍用第一筆記錄的筆數）。`weekly` 的 `reviews` 表同時修正 code-review fork 漏併的問題，每次 review 的成本會比舊報告高，跟舊期比較要用新版重算基線；不必重跑 extract。
+
 ## 2026-12-24
 
 - **交接後舊 session 自動改名**（#219）：接手 session 確認啟動後，舊 session 把自己改名為 `【已交接】<原名稱>`，分頁標題、輸入框右上與 statusline 都看得到，避免在舊分頁打字。Codex 端同步（改名指令未實跑）。symlink 安裝 pull 後即生效；讀過舊規則的 session 換手時可能不會改名。
