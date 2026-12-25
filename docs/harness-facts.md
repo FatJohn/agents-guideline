@@ -55,10 +55,12 @@ alias 解析成哪一版由本機 Claude Code 版本決定：2026-12-22 同一�
 - **回報字數上限無效**（原文）：「回報全文會留在主對話 context、之後每個 request 重讀（2026-10-01 窗口 C 回報中位 5.2K 字，占位約主對話成本 20%），所以長度靠兩道結構收住，不靠字數上限（窗口 D：brief 寫 2,000 字上限的 23 份回報全部超過，見 `../docs/reviews/worker-sonnet55-trial-2026-09.md`「窗口 D 量測」）：brief 的回報格式只列 controller 下一步決策要用的欄位；欄位以外的內容一律落檔附路徑。」5.2K／20.4% 的算法見上方成本拆解那條。
 - **主對話每次工具呼叫都重讀整個 context**（該條已日落；原文，僅更新指向）：「主對話**每一次工具呼叫都是一次完整 context 重讀**，成本隨 context 線性放大：read-back 併成一次 Bash（`git status`＋`rev-parse`＋`diff --stat` 同一則），多檔閱讀與掃 repo 依 `docs/dispatch.md` §3 的旁支查詢派出、只拿結論，不在主對話逐檔 `sed`／`cat`（2026-09-18 實測主對話成本 74% 是 cache 重讀，見 `../docs/reviews/dispatch-cost-review-2026-09-17.md`「2026-09-18 更正」；2026-10-01 窗口 C：主對話 69% 是 cache 重讀，連續唯讀工具 request 占 23.8%，見 `../docs/harness-facts.md`「主對話 context 大小怎麼量、cache 何時過期」）。」日落依據：連續唯讀工具 request 占比窗口 C 23.8%（369 筆）→ 窗口 D 25.5%（571 筆），規則生效期間沒有改善（`../docs/reviews/worker-sonnet55-trial-2026-09.md`「窗口 D 量測」的「規則三：read-back 併批」）；74% 的口徑與機制見 `../docs/reviews/dispatch-cost-review-2026-09-17.md`「2026-09-18 更正」。
 - **compact 模擬（窗口 C，不能拿來決定換手門檻）**：「context 超過 T 就 compact 到約 90K」，T=200K 上界省 37%、T=300K 上界省 34%。這是上界，沒計 compact 後重建 context 的成本與在途工作風險；窗口 C 有 62% 的成本在 >400K 的 request，2026-12-18～12-25 的窗口沒有 >400K 的 request。計入重建成本的結果見下一條。
-- **換手門檻模擬，計入接手重建成本**（2026-12-25，窗口 2026-12-18 20:33～12-25 20:33 +08:00，本機工作 session，不含盤點 session；成本是 API 等價，單價取自當天的官方價格頁）：
-  - 實測：41 次接手裡有改檔的 22 次，第一次改檔前的中位數是 11 個 request、$2.68，context 已到 236K。只算開場、交接卡、規則、git diff 與前任碰過的檔案（檔名比對，啟發式），接手重建後的 context 中位數約 174K。接手與 compact 後的前 15 個 request 成本中位數是 $2.62（40 次）對 $2.38（28 次）。
+- **換手門檻模擬，計入接手重建成本**（2026-12-25，窗口 2026-12-18 20:33～12-25 20:33 +08:00，本機名稱為 `sub-`／`side-` 的工作 session，不含盤點 session 與未照規則命名的 session；成本是 API 等價，單價取自 `usage-review` 的 `pricing.json`，當天與官方價格頁核對一致）：
+  - 實測：41 次接手裡有改檔的 22 次，第一次改檔前的中位數是 11 個 request、$2.68，context 已到 236K。只算開場、交接卡、規則、git diff 與前任碰過的檔案（檔名比對，啟發式），接手重建後的 context 中位數約 174K（全部 41 次；有改檔的 22 次是 187K）。接手與 compact 後的前 15 個 request 成本中位數是 $2.62（40 次）對 $2.38（28 次）。
   - 模擬：把同一批工作鏈照不同門檻重播，300K 的重播值與實際成本差 −1%～+4%。門檻降到 200K，重建到 174K 時貴 22%，樂觀假設只重建到 120K 時仍貴 4.9%。300K 不變、另在計畫定案或實作完成時提早換手，重建到 174K 時試過的門檻（150K～280K）都不省錢，重建到 120K 時最多省 $3（約 0.2%）。
-  - 重算的時機：接手重建後的 context 中位數降到 120K 以下、計畫定案後剩餘 request 的中位數（本次 30）超過 80，或 cache read 相對 cache write 的單價變高。
+  - 「不換手、只靠 auto-compact」在同一份模擬裡：重建到 174K 時比 300K 換手便宜約 4.6%，重建到 120K 時幾乎打平（貴約 0.3%）。模擬沒計 compact 後多出來的重讀，所以這只表示 300K 換手不是成本最低的做法，不足以據此改規則。
+  - 模擬的限制：實際換手點設在門檻加 30K（要先做完目前段落），重建後的大小固定、不隨門檻變。
+  - 重算的時機：接手重建後的 context 中位數（全部接手的口徑，本次 174K）降到約 90K（模擬中 200K 與 300K 打平的點）、計畫定案後剩餘 request 的中位數（本次 30）超過 80，或 cache read 相對 cache write 的單價變高。
 - **未驗證**：compact 時有在途背景 subagent，其回報是否仍正常送達主對話。
 - **subagent 寫報告檔會被擋**（2026-10-01，n=2，general-purpose）：用 Write 把報告寫到 scratchpad 時 harness 回「Subagents should return findings as text, not write report files」。觸發條件（[anthropics/claude-code#44657](https://github.com/anthropics/claude-code/issues/44657)，2026-10-01 查證、本機 2.1.286）：Agent 工具派出的 subagent 寫 `.md` 且檔名以 `report`／`summary`／`findings`／`analysis` 開頭（不分大小寫），與路徑、agent 類型無關；server 端開關，無 settings／環境變數可關。worker 改 repo 內其他檔名不受影響。要長產物落檔時，檔名改用不以這四字開頭的名稱（如 `out-<主題>.md`；2026-10-01 使用者同意此做法），或由 controller 從回報文字存檔。
 
