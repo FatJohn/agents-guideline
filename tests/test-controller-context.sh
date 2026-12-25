@@ -56,9 +56,21 @@ S="$tmp/home/.claude/sessions"; mkdir -p "$S"
 printf '{"sessionId":"sid-main","name":"main-ag-1225-1(2)"}' > "$S/1.json"
 printf '{"sessionId":"sid-sub","name":"sub-ag-103"}' > "$S/2.json"
 plain=$(HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK" </dev/null)
-inject(){ printf '%s' "$1" | HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK"; }
+P="$tmp/proj"; H="$P/.worktrees/handoff"; mkdir -p "$H"   # not a git repo: cards live under the project dir itself
+inject(){ printf '%s' "$1" | CLAUDE_PROJECT_DIR="${PROJ:-$P}" HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK"; }
+# no card of its own yet: say so, even when another session's card sits next to it
+echo other > "$H/main-ag-1225-1.md"
+out=$(inject '{"source":"compact","session_id":"sid-main"}'); rc=$?
+check "compact, no card: exit 0" "$rc"
+case "$out" in "$plain"*"你是盤點 session（main-ag-1225-1(2)）"*"沒有自己的 session 交接卡（$H/main-ag-1225-1(2).md 不存在）"*"重新問使用者"*) ok=0;; *) ok=1;; esac
+check "compact, no card: names the missing path and says there is no card" "$ok"
+case "$out" in *"$H/main-ag-1225-1.md"*|*"先重讀兩份檔"*|*"提醒寫卡的時間"*) ok=1;; *) ok=0;; esac
+check "compact, no card: does not point at another session's card" "$ok"
+echo mine > "$H/main-ag-1225-1(2).md"
 out=$(inject '{"source":"compact","session_id":"sid-main"}'); rc=$?
 check "compact, inventory session: exit 0" "$rc"
+case "$out" in *"你自己的 session 交接卡 $H/main-ag-1225-1(2).md，"*) ok=0;; *) ok=1;; esac
+check "compact, inventory session: full path of its own card" "$ok"
 case "$out" in "$plain"*"你是盤點 session（main-ag-1225-1(2)）"*"先重讀"*"交接卡"*"票佇列檔"*"沒有提醒過寫卡"*"逐字原話"*"重新問使用者"*) ok=0;; *) ok=1;; esac
 check "compact, inventory session: card, then the re-read notice" "$ok"
 mkdir "$tmp/state"; echo 3 > "$tmp/state/sid-main"; touch -t 202612250930 "$tmp/state/sid-main"
@@ -73,6 +85,18 @@ for j in '{"source":"compact","session_id":"sid-main","agent_id":"a1"}' '{"sourc
          '{"source":"compact","session_id":"sid-sub"}' '{"source":"compact","session_id":"sid-none"}' '{"source":"compact"}' 'garbage'; do
   out=$(inject "$j"); rc=$?
   [ "$rc" = 0 ] && [ "$out" = "$plain" ]; check "card only: $j" "$?"
+done
+
+# (g) inventory-session-name.sh: the card path belongs to one session name and to the main checkout
+Q="$(dirname "$HOOK")/inventory-session-name.sh"
+q(){ HOME="$tmp/home" CLAUDE_PROJECT_DIR="$1" bash "$Q" "$2"; }
+printf '{"sessionId":"sid-two","name":"main-ag-1225-2"}' > "$S/3.json"
+[ "$(q "$P" sid-two)" = "main-ag-1225-2"$'\n'"$H/main-ag-1225-2.md" ]; check "two inventory sessions: a different file for the other name" "$?"
+[ -z "$(q "$P" sid-sub)" ]; check "non-inventory name: no card path" "$?"
+git init -q "$tmp/repo" && git -C "$tmp/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m x && git -C "$tmp/repo" worktree add -q "$tmp/wt" -b wt 2>/dev/null
+mkdir "$tmp/repo/sub"; main=$(git -C "$tmp/repo" rev-parse --show-toplevel)
+for d in "$tmp/repo" "$tmp/repo/sub" "$tmp/wt"; do
+  [ "$(q "$d" sid-main | tail -n 1)" = "$main/.worktrees/handoff/main-ag-1225-1(2).md" ]; check "card path from ${d#"$tmp"/}: main checkout" "$?"
 done
 
 echo "failures=$fail"; [ "$fail" = 0 ]

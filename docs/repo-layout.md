@@ -46,7 +46,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py` 與 worktree-session `references/cli.md`（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
 | `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句提醒（一般 session 寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁），每跨一個 100K 級距一次；subagent 不提醒（選配） |
-| `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱 |
+| `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱與它自己的交接卡路徑 |
 | `global/claude/hooks/memory-size-nudge.sh` | PostToolUse hook，Write／Edit 到 `MEMORY.md` 後量大小，達 20,000 bytes 或 160 行時注入一句整理提醒，指向 `docs/design/memory-layers.md`（選配） |
 | `global/claude/hooks/orca-board-sync.sh` | PostToolUse hook，Write／Edit／Bash 之後讀所在 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），`Status` 變了就把 Orca 看板欄位設成對應值；沒裝 Orca 或不是 Orca 的 worktree 時靜默（選配） |
 | `global/claude/hooks/clickup-doc-nudge.sh` | PreToolUse hook，主對話呼叫 ClickUp 讀頁／寫頁工具時注入一句省 context 的做法（不重讀、不整頁讀回、只新增時用 append 不重送整頁），不擋呼叫；subagent 不提醒（選配） |
