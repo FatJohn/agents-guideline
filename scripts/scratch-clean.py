@@ -354,8 +354,9 @@ def above_problem(top):
 
 def scan(top, protected):
     """走過 top 底下每個目錄（不跟 symlink）。回 (原因, 要先補寫入權限才刪得掉的目錄)。"""
-    dev, locked, stack = os.lstat(top).st_dev, [], [top]
+    locked, stack = [], [top]
     try:
+        dev = os.lstat(top).st_dev
         while stack:
             d = stack.pop()
             st = os.lstat(d)

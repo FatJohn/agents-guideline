@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -424,6 +425,13 @@ class ScratchClean(base.Base):
     def test_unrelated_session_during_checks(self):
         a, b, other = self.copy("a"), self.copy("b"), self.copy("other")
         self.assertEqual(self.during_scan(lambda: self.live(other), a, b), f"已刪除：{a}\n已刪除：{b}\n")
+
+    def test_copy_disappears_during_checks(self):
+        """檢查途中目錄消失、又多出無關的保護目錄：只保留這一條，後面的照刪，不丟例外。"""
+        a, b, other = self.copy("a"), self.copy("b"), self.copy("other")
+        lines = self.during_scan(lambda: (self.live(other), shutil.rmtree(a)), a, b).splitlines()
+        self.assertTrue(lines[0].startswith("保留："), lines)
+        self.assertEqual(lines[1:], [f"已刪除：{b}"])
 
     def test_process_enters_during_recheck(self):
         """重查期間才進到目錄裡的 process：in_use 是最後一關，看得到它。"""
