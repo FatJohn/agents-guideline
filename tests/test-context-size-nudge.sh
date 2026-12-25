@@ -106,4 +106,36 @@ rm -rf "$tmp/state"; usage 10 50000 0 > "$T"
 out=$(printf '{"session_id":"sid-1","transcript_path":"%s"}' "$T" | CLAUDE_CTX_NUDGE_THRESHOLD=40000 CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK")
 has_nudge "$out"; check "threshold override: nudges at the lower threshold" "$?"
 
+# (k) wording by session name. HOME points at a fake ~/.claude/sessions; the expected generic text is
+# spelled out here in full, so any change to what non-inventory sessions get turns these red.
+S="$tmp/home/.claude/sessions"; mkdir -p "$S"
+usage 0 305000 0 > "$T"
+generic='主對話 context 約 305K（門檻 300K）。還有未做的 phase 時：做到目前段落結束，寫 session 交接卡（handoff skill §4），照 worktree-session references/cli.md「接手 session」自己啟動新 session 接手剩下的 phase 並 read-back，再告訴使用者到哪個分頁繼續，不必等使用者開口；不派 subagent 代做。沒有未做的 phase 就照常收尾。依據：<REPO>/docs/dispatch.md §6。'
+session(){ printf '{"pid":%s,"sessionId":"%s","name":"%s"}' "$1" "$2" "$3" > "$S/$1.json"; }
+text(){ rm -rf "$tmp/state"; printf '{"session_id":"sid-1","transcript_path":"%s"}' "$T" |
+  HOME="$tmp/home" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext'; }
+session 900 other-sid 'sub-ag-other'
+for n in 'main-ag-1225-1' 'main-ag-1225-1(3)'; do
+  session 101 sid-1 "$n"; out=$(text)
+  case "$out" in *"你是盤點 session（${n}）"*"留在這個分頁繼續"*"票佇列檔"*"session 交接卡"*"auto-compact"*) ok=0;; *) ok=1;; esac
+  check "inventory name $n: stay-in-place text" "$ok"
+  case "$out" in *啟動新*|*"接手剩下"*) ok=1;; *) ok=0;; esac
+  check "inventory name $n: does not ask for a new session" "$ok"
+done
+for n in 'sub-ag-103' '每週盤點' 'main-1204' 'main-ag-1225-1-x' 'xmain-ag-1225-1' '【已交接】main-ag-1225-1' 'main-ag-1225-1\n'; do
+  session 101 sid-1 "$n"
+  [ "$(text)" = "$generic" ]; check "other name $n: generic text verbatim" "$?"
+done
+printf '{"pid":101,"sessionId":"sid-1"}' > "$S/101.json"
+[ "$(text)" = "$generic" ]; check "session file without a name: generic text verbatim" "$?"
+printf '{"pid":101,"sessionId":"sid-1","name":"main-ag-12' > "$S/101.json"
+[ "$(text)" = "$generic" ]; check "broken session file: generic text verbatim" "$?"
+rm "$S/101.json"
+[ "$(text)" = "$generic" ]; check "no session file for this id: generic text verbatim" "$?"
+session 101 sid-1 'main-ag-1225-1'; session 102 sid-1 'sub-ag-103'
+[ "$(text)" = "$generic" ]; check "same id, conflicting names: generic text verbatim" "$?"
+session 102 sid-1 'main-ag-1225-1'; printf 'not json' > "$S/100.json"
+case "$(text)" in *"你是盤點 session"*) ok=0;; *) ok=1;; esac
+check "same id, same name twice, plus an unrelated broken file: stay-in-place text" "$ok"
+
 echo "failures=$fail"; [ "$fail" = 0 ]

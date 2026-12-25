@@ -41,11 +41,12 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/shared/rubrics/research-analysis.md` | 研究與盤點類產出的逐條驗收判準 |
 | `global/shared/rubrics/review-findings.md` | review finding 的品質判準（失敗情境、斷言前查證、嚴重度、不要留言的事）；fresh code-review 的 brief 與 Codex `reviewer` 合約引用 |
 | `global/claude/agents/verifier.md` | fresh-context 驗收者：含「找碴範圍」與收斂標記；高風險驗收用同一個角色，派工一律顯式 `model: opus`（升 `fable` 的條件見 `docs/dispatch.md` §1『驗證不自驗』） |
-| `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話；卡片不存在就靜默略過 |
+| `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話，盤點 session compact 後另加「先重讀交接卡與票佇列檔」；卡片不存在就靜默略過 |
 | `global/claude/hooks/block-ci-edit.sh` | PreToolUse hook，擋主對話用 Edit／Write 靜默改 `.github/workflows` 與 `.github/actions`，訊息要求先給使用者看 diff 取授權（選配） |
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py` 與 worktree-session `references/cli.md`（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
-| `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句交接提醒（寫交接卡、開新 session），每跨一個 100K 級距一次；subagent 不提醒（選配） |
+| `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句提醒（一般 session 寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁），每跨一個 100K 級距一次；subagent 不提醒（選配） |
+| `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱 |
 | `global/claude/hooks/memory-size-nudge.sh` | PostToolUse hook，Write／Edit 到 `MEMORY.md` 後量大小，達 20,000 bytes 或 160 行時注入一句整理提醒，指向 `docs/design/memory-layers.md`（選配） |
 | `global/claude/hooks/orca-board-sync.sh` | PostToolUse hook，Write／Edit／Bash 之後讀所在 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），`Status` 變了就把 Orca 看板欄位設成對應值；沒裝 Orca 或不是 Orca 的 worktree 時靜默（選配） |
 | `global/claude/hooks/clickup-doc-nudge.sh` | PreToolUse hook，主對話呼叫 ClickUp 讀頁／寫頁工具時注入一句省 context 的做法（不重讀、不整頁讀回、只新增時用 append 不重送整頁），不擋呼叫；subagent 不提醒（選配） |

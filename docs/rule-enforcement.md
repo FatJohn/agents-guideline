@@ -75,9 +75,10 @@
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
-| 路由卡只注入主對話 | hook | `global/claude/hooks/controller-context.sh` 的 `CLAUDE_ROUTE_CARD` | SessionStart；subagent 不跑 SessionStart |
+| 路由卡只注入主對話 | hook | `global/claude/hooks/controller-context.sh` 的 `CLAUDE_ROUTE_CARD` | SessionStart；subagent 啟動時不跑 SessionStart，自己 compact 時會 |
 | `docs/dispatch.md` §3「派工合約與回報」：主對話不默改 CI 設定 | hook | `global/claude/hooks/block-ci-edit.sh` 的 `.github/(workflows` | 只擋 Edit／Write 類工具；用 Bash 改不擋 |
 | `docs/dispatch.md` §6「主對話 context 管理」：跨門檻要交接 | hook | `global/claude/hooks/context-size-nudge.sh` 的 `CLAUDE_CTX_NUDGE_THRESHOLD` | PostToolUse 注入提醒，不阻擋 |
+| `docs/dispatch.md` §6「盤點 session 到 300K」：留在原分頁，compact 後先重讀交接卡與佇列檔 | hook | `global/claude/hooks/inventory-session-name.sh` 的 `main-[a-z0-9]+` | 由 `context-size-nudge.sh`（到門檻）與 `controller-context.sh`（compact 後）呼叫；注入提醒，不檢查有沒有寫卡或重讀 |
 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻要整理 | hook | `global/claude/hooks/memory-size-nudge.sh` 的 `CLAUDE_MEMORY_NUDGE_BYTES` | PostToolUse 注入提醒，不阻擋；只提醒，不檢查有沒有整理 |
 | ClickUp 文件頁讀寫省 context（不重讀、不整頁讀回、只新增時用 append 不重送整頁） | hook | `global/claude/hooks/clickup-doc-nudge.sh` 的 `case "$tool"` | PreToolUse 注入提醒，不阻擋；規則本文只在腳本裡，沒有對應的文字規則 |
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |

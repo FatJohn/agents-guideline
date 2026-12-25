@@ -80,7 +80,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 - `used` 是上一次請求的用量，不含之後才進來的工具輸出，實際值會再高一些。
 - 沒有輸出，或 stderr 有 `jq` 錯誤，都算量不到（後者印出的可能是較早的舊值），改用上面的退化證據判斷。
 - `limit` 與 `compact_at` 的前提是 `~/.codex/config.toml` 沒設 `model_auto_compact_token_limit`。設了更低的值時，以那個值為觸發點，要在它之前換手。
-- Claude 端固定 300K（`<REPO>/docs/dispatch.md` §6「主對話 context 管理」），數字不同是視窗不同。`compact_at` 的算法、各 model 的視窗與每 5 次的依據見 `<REPO>/docs/harness-facts.md`「Codex 的視窗、auto compact 與自己量 context」。
+- Claude 端固定 300K（`<REPO>/docs/dispatch.md` §6「主對話 context 管理」），數字不同是視窗不同。Claude 的盤點 session 到門檻留在原分頁等 auto compact，Codex 的盤點 session 照本節換手：compact 後重讀交接卡的指示靠 Claude 的 SessionStart hook 注入，Codex 端沒有裝對應的 hook。`compact_at` 的算法、各 model 的視窗與每 5 次的依據見 `<REPO>/docs/harness-facts.md`「Codex 的視窗、auto compact 與自己量 context」。
 
 ### Codex 頂層 session
 

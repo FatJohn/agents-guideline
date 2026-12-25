@@ -69,15 +69,16 @@ symlink 的好處：session 依規則更新事實、寫教訓時直接改到 rep
 
 ### SessionStart hook：注入 controller 路由卡
 
-**必裝。** `route-card.md`（三類 subagent 的角色表、brief 必含欄位、指向 `docs/dispatch.md`）只有主對話用得到，但放在 `rules/` 會原封注入每個 verifier／general-purpose subagent。所以它不放 `~/.claude/rules/`，改由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 只注入主對話（subagent 不跑 SessionStart、不繼承），省每個 subagent 的這份固定注入；分流實測見 `docs/harness-facts.md`「controller 專用規則分流」。
+**必裝。** `route-card.md`（三類 subagent 的角色表、brief 必含欄位、指向 `docs/dispatch.md`）只有主對話用得到，但放在 `rules/` 會原封注入每個 verifier／general-purpose subagent。所以它不放 `~/.claude/rules/`，改由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 只注入主對話（subagent 啟動時不跑 SessionStart、不繼承），省每個 subagent 的這份固定注入；分流實測見 `docs/harness-facts.md`「controller 專用規則分流」。
 
-`route-card.md` 與 `hooks/` 的連結由上方主安裝一併建立；`settings.json` 要**手動追加**到 `hooks.SessionStart` 陣列（**追加元素，不要取代既有條目**；不設 matcher，官方文件寫 startup／resume／clear／compact 來源都會重跑；compaction 後重注入尚未實測，見 `docs/harness-facts.md`「controller 專用規則分流」）：
+`route-card.md` 與 `hooks/` 的連結由上方主安裝一併建立；`settings.json` 要**手動追加**到 `hooks.SessionStart` 陣列（**追加元素，不要取代既有條目**；不設 matcher，官方文件寫 startup／resume／clear／compact 來源都會重跑；compact 後會重新注入，實測見 `docs/harness-facts.md`「controller 專用規則分流」）：
 
 ```json
 { "hooks": [ { "type": "command", "command": "bash \"$HOME/.claude/hooks/controller-context.sh\"" } ] }
 ```
 
 - 驗證：新開 session 後 context 裡應有一行以 `# Contents of ` 開頭、含 `route-card.md` 的注入；沒有＝hook 未登記（hook 或卡片缺檔都靜默略過，與 `@import` 同一陷阱）。
+- compact 之後，名稱是盤點格式（`main-<縮寫>-<MMDD>-<n>`）的 session 在卡片後面多收到一段「先重讀交接卡與票佇列檔」（`docs/dispatch.md` §6「盤點 session 到 300K」）。名稱由 `hooks/inventory-session-name.sh` 從 `~/.claude/sessions/*.json` 查；沒有 `jq`、查不到名稱，或 subagent 自己 compact 時只注入卡片。這一段會讀 `context-size-nudge.sh` 的狀態檔，寫出這一輪提醒寫卡的時間，讓模型認出更早寫的舊卡。
 - 腳本缺卡片檔時 exit 0、無輸出，不會讓 session 啟動失敗；`CLAUDE_ROUTE_CARD` 環境變數可改卡片路徑（測試用，`bash tests/test-controller-context.sh`）。
 - Windows 與複本安裝：symlink 版用 `Link-One`（見下方 Windows 腳本），複本版由 `sync-profile.py` 一併複製 `route-card.md` 與 `hooks/`，`settings.json` 一樣要手動加。
 
@@ -115,7 +116,7 @@ command 用 `bash "<路徑>"`，不依賴執行權限位元。`$HOME` 在 comman
 
 ```bash
 bash tests/test-block-ci-edit.sh ~/.claude/hooks/block-ci-edit.sh          # 需要 jq
-bash tests/test-controller-context.sh ~/.claude/hooks/controller-context.sh
+bash tests/test-controller-context.sh ~/.claude/hooks/controller-context.sh  # 需要 jq
 bash tests/test-ripgreprc.sh ~/.claude/ripgreprc                           # 需要 rg
 # 端到端：主對話應被擋、檔案不變（<abs path> 換成任一 git 目錄下的 .github/workflows/x.yml）
 # ripgreprc 端到端：在 Claude Code 的 Bash 裡（讀 settings.json 的 env）不帶 --hidden 也要搜到隱藏目錄；印出 PATH OK 才算生效
@@ -141,7 +142,7 @@ claude -p --disallowedTools=Bash "Use the Edit tool yourself to change 'name: x'
 
 ### 選配：主對話 context 跨門檻提醒
 
-`hooks/context-size-nudge.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。路由卡不寫「≥300K 開新 session 接手」這條，沒登記這個 hook 的機器只剩 `docs/dispatch.md` §6『主對話 context 管理』有寫，主對話平常不會讀到。它是 `PostToolUse` hook：每次工具呼叫後讀 stdin 的 `transcript_path`，取最後一筆 assistant usage 的 `input_tokens`＋`cache_read_input_tokens`＋`cache_creation_input_tokens` 當主對話 context 大小；到 300,000 時以 `additionalContext` 注入一句提醒（還有未做的 phase 就寫 session 交接卡、開新 session 接手），對應 `docs/dispatch.md` §6『主對話 context 管理』。同一個 session 每跨一個 100K 級距提醒一次，掉回門檻以下（compact 之後）重新計；subagent（stdin 有 `agent_id`）不提醒。提醒過的級距記在 `${TMPDIR:-/tmp}/claude-ctx-nudge/<session-id>`。
+`hooks/context-size-nudge.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。路由卡不寫「≥300K 開新 session 接手」這條，沒登記這個 hook 的機器只剩 `docs/dispatch.md` §6『主對話 context 管理』有寫，主對話平常不會讀到。它是 `PostToolUse` hook：每次工具呼叫後讀 stdin 的 `transcript_path`，取最後一筆 assistant usage 的 `input_tokens`＋`cache_read_input_tokens`＋`cache_creation_input_tokens` 當主對話 context 大小；到 300,000 時以 `additionalContext` 注入一句提醒（還有未做的 phase 就寫 session 交接卡、開新 session 接手；名稱是盤點格式的 session 改成寫好佇列檔與交接卡、留在原分頁等 auto-compact），對應 `docs/dispatch.md` §6『主對話 context 管理』。同一個 session 每跨一個 100K 級距提醒一次，掉回門檻以下（compact 之後）重新計；subagent（stdin 有 `agent_id`）不提醒。提醒過的級距記在 `${TMPDIR:-/tmp}/claude-ctx-nudge/<session-id>`。
 
 **追加**到 `hooks.PostToolUse` 陣列（沒有這個陣列就新建；不設 matcher，所有工具都算；片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
 
