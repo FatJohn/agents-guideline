@@ -786,6 +786,13 @@ def is_fork(ctx, a):
             and (not desc or desc.startswith("/code-review")))
 
 
+def fork_start(ctx, a):
+    """A fork has no Agent call to start from, and its first record may be a parent record copied with its old timestamp
+    (caveats 32), so take its first request."""
+    reqs = ctx.agent_reqs.get(a["id"])
+    return reqs[0]["t"] if reqs else a["first"]
+
+
 def fork_parents(ctx):
     """{fork agent id: parent agent id}. The built-in code-review skill usually forks a general-purpose subagent that has
     no Agent call in the main thread. A fork is folded into a general-purpose Agent call of the same session that was in
@@ -800,8 +807,8 @@ def fork_parents(ctx):
     for lst in calls.values():
         lst.sort()
     out, has_fork = {}, set()
-    for a in sorted((a for a in ctx.agents.values() if is_fork(ctx, a)), key=lambda a: a["first"]):
-        t = ep(a["first"])
+    for a in sorted((a for a in ctx.agents.values() if is_fork(ctx, a)), key=lambda a: fork_start(ctx, a)):
+        t = ep(fork_start(ctx, a))
         live = [aid for st, en, aid in calls.get(a["sid"], []) if st <= t <= en]
         if not live:
             continue
@@ -1113,7 +1120,7 @@ def fresh_coverage(ctx, key, merged, links):
             elif stype == "general-purpose" and REVIEW_RE.search((c.get("description") or "") + " " + (c.get("prompt_head") or "")):
                 kinds.add("code-review")
         for a in ctx.agents.values():
-            if a["sid"] == sid and a["first"] <= merged and is_fork(ctx, a):
+            if a["sid"] == sid and is_fork(ctx, a) and fork_start(ctx, a) <= merged:
                 kinds.add("code-review")  # a code-review fork, folded into any in-flight call or typed in the main thread
         kinds_by_sid[sid] = kinds
     dedicated = [sid for sid in sids if len(ctx.sessions[sid].get("prs") or []) == 1]
