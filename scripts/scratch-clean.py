@@ -17,6 +17,12 @@
 
 暫存 clone 本身就是一個獨立 repo，所以「主 checkout」只認上面兩種看得出來的，獨立的 clone 照刪。
 開著的 session 的暫存目錄取自它 jsonl 的 `scratchpadDirectory`；有開著的 session 查不到時，Claude Code 暫存根目錄底下的一律保留。
+只有兩種情況查不到也不擋（issue #225；macOS、Claude Code 2.1.358 實測的形狀，對不上就照擋）：
+  - 背景服務自己的 process（is_service）：常駐服務、終端機代管程序、還沒被認領的備用程序。憑它開著的 unix socket 認，不憑名稱或參數；
+  - 移到背景、還沒跑過任何一輪的 session（unstarted_source）：沒有 jsonl、登記檔沒有 `promptedAt`、process 就是登記的那個、查得到它從哪個 session 移過來。
+    它的對話是從原 session 複製來的，所以原 session 的暫存目錄一起保護；其他目錄要在別的 session 的 jsonl 裡登記過才刪（recorded），
+    因為一個暫存目錄只屬於一個 session（2026-12-25 查 1452 份有登記的 jsonl，沒有兩份登記同一個，也沒有一份登記兩個）。
+備用程序隨時可能被認領成 session，所以掃完內容之後重查一次開著的 session，這個目錄牽涉到新的保護目錄或多出查不到的 session 就保留。
 
 已知判不到的形狀：
   - 別的使用者的 process（lsof 不用 root 列不到）；用相對路徑 bind 的 unix socket；只在參數裡提到這個路徑、沒開著檔的 process；
@@ -24,7 +30,8 @@
   - 外面的 checkout 靠它底下的 git 資料：`--separate-git-dir` 放在這裡的 git 目錄，或外面的 clone 用 alternates（`--shared`、
     `--reference`）借這裡的物件。從裡面看不出外面有人在用，照刪，外面那份會壞；
   - 開著的 session 的 worktree 整個被刪掉、往上也不在任何 repo 裡：查不出它原本屬於哪個 repo，那個 repo 不會列入保護；
-  - 宣告錯：寫成別的、已經結束的 session 的暫存目錄時照刪。
+  - 宣告錯：寫成別的、已經結束的 session 的暫存目錄時照刪；
+  - 重查之後到刪完之間才開起來的 session：接續（`--resume`）的剛好是這個目錄的 session 時，目錄會被刪掉。
 exit code：宣告的都處理完（含保留的）0；清理檢查沒過 1；清理檢查過了但交付檔讀不出可信的宣告 3；參數錯 2。1 與 3 都一份沒刪，差在 1 代表
 worktree 也不能清，3 不影響。"""
 import argparse
@@ -52,6 +59,9 @@ stall = load("stall-check")
 # 寫死，不讀 $TMPDIR：它可以被設成任何目錄。第二個是 macOS 每個使用者的 $TMPDIR。
 ROOTS = ("/tmp", "/var/folders/*/*/T")
 CLAUDE_ROOT_RE = re.compile(r"claude-\d+")
+JOBS = Path.home() / ".claude" / "jobs"
+SERVICE_DIR = rf"/tmp/cc-daemon-{os.getuid()}/[0-9a-f]+"
+SID_RE = re.compile(r"[0-9a-fA-F-]+")
 SCRATCH_RE = re.compile(rb'"scratchpadDirectory":("(?:[^"\\]|\\.)*")')
 
 
@@ -80,9 +90,73 @@ def key(path):
     return st.st_dev, st.st_ino
 
 
+def scratch_dirs(sid):
+    """session sid 的 jsonl 登記的暫存目錄。回 (目錄, 有沒有 jsonl, 是不是每一份都讀得完)。"""
+    found, logs, readable = set(), [], True
+    if SID_RE.fullmatch(sid):
+        logs = list(stall.PROJECTS.glob(f"*/{sid}.jsonl"))
+    for log in logs:
+        try:
+            with open(log, "rb") as lines:
+                for line in lines:
+                    found.update(json.loads(m) for m in SCRATCH_RE.findall(line))
+        except (OSError, ValueError):
+            readable = False
+    return sorted(found), bool(logs), readable
+
+
+def unstarted_source(info):
+    """info（登記檔）是移到背景、還沒跑過任何一輪的 session 時，回原 session 的暫存目錄；證據不足回 None。呼叫前已確認它沒有 jsonl。"""
+    sid, job = str(info["sessionId"]), str(info.get("jobId"))
+    if info.get("kind") != "bg" or info.get("status") != "idle" or "promptedAt" in info:
+        return None
+    if not SID_RE.fullmatch(sid) or not SID_RE.fullmatch(job):  # sid 認不得時 scratch_dirs 沒有去查 jsonl，不等於沒有
+        return None
+    _, started = wcc.run(["ps", "-o", "lstart=", "-p", str(info["pid"])], env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    if not started.split() or started.split() != str(info.get("procStart")).split():  # 登記檔是舊的，pid 已經換人用
+        return None
+    try:
+        state = json.loads((JOBS / job / "state.json").read_text(encoding="utf-8"))
+        source = state["movedFromSessionId"]
+        if state["sessionId"] != sid or state["resumeSessionId"] != sid or not isinstance(source, str) or source == sid:
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    dirs, _logged, readable = scratch_dirs(source)
+    return dirs if dirs and readable else None
+
+
+def is_service(pid):
+    """pid 是不是背景服務自己的 process，不是 session。名稱或參數誰都寫得出來，所以要它真的開著背景服務目錄裡對應的 unix socket。"""
+    _, comm = wcc.run(["ps", "-o", "comm=", "-p", str(pid)])
+    _, args = wcc.run(["ps", "-o", "args=", "-p", str(pid)])
+    comm, args = comm.strip(), args.strip()
+    _, out = wcc.run(["lsof", "-a", "-n", "-P", "-p", str(pid), "-Fftn"], env={**os.environ, "LC_ALL": "C"})
+    cwd, sockets, num, kind = None, set(), None, None
+    for line in out.splitlines():
+        tag, val = line[:1], line[1:]
+        if tag == "f":
+            num, kind = val, None
+        elif tag == "t":
+            kind = val
+        elif tag == "n" and num == "cwd":
+            cwd = val
+        elif tag == "n" and kind == "unix":
+            sockets.add(val)
+    if os.path.basename(comm) == "claude" and re.match(r"\S*claude daemon run( |$)", args):
+        return any(re.fullmatch(SERVICE_DIR + r"/control\.sock", s) for s in sockets)
+    m = re.match(rf"claude bg-pty-host --bg-pty-host ({SERVICE_DIR}/spare/[0-9a-f]+\.pty\.sock) ", args)
+    if comm == "claude bg-pty-host" and m:
+        return m[1] in sockets
+    m = re.fullmatch(rf"claude bg-spare --bg-spare ({SERVICE_DIR}/spare/[0-9a-f]+\.claim\.sock)", args)
+    if comm == "claude bg-spare" and m:  # 被認領後 cwd 換到 session 的目錄，claim.sock 也不見
+        return m[1] in sockets and cwd == os.path.realpath(os.path.dirname(m[1])) and exists(m[1])
+    return False
+
+
 def live_sessions():
-    """回 (開著的 claude session 的 cwd, 它們的暫存目錄, 查不到暫存目錄的 pid)。"""
-    cwds, dirs, unknown, seen = [], [], [], set()
+    """回 (開著的 claude session 的 cwd, 它們的暫存目錄, 查不到暫存目錄的 pid, 還沒跑過任何一輪的背景 session 的 pid)。"""
+    cwds, dirs, unknown, unstarted, seen = [], [], [], [], set()
     for f in sorted(stall.SESSIONS.glob("*.json")):
         try:
             info = json.loads(f.read_text(encoding="utf-8"))
@@ -101,23 +175,34 @@ def live_sessions():
             continue
         seen.add(pid)
         cwds.append(str(info.get("cwd") or ""))
-        found, readable = set(), True
-        if re.fullmatch(r"[0-9a-fA-F-]+", sid):
-            for log in stall.PROJECTS.glob(f"*/{sid}.jsonl"):
-                try:
-                    with open(log, "rb") as lines:
-                        for line in lines:
-                            found.update(json.loads(m) for m in SCRATCH_RE.findall(line))
-                except (OSError, ValueError):
-                    readable = False
-        dirs += sorted(found)
-        if not found or not readable:
+        found, logged, readable = scratch_dirs(sid)
+        dirs += found
+        if found and readable:
+            continue
+        source = None if logged else unstarted_source(info)
+        if source is None:
             unknown.append(str(pid))
+        else:
+            dirs += source
+            unstarted.append(str(pid))
     for pid, cwd, _started in stall.running_claude_processes():
-        if pid not in seen:
+        if pid not in seen and not is_service(pid):
             cwds.append(cwd)
             unknown.append(str(pid))
-    return cwds, dirs, unknown
+    return cwds, dirs, unknown, unstarted
+
+
+def recorded(top):
+    """top（…/s/<數字>）有沒有在哪個 session 的 jsonl 登記過。讀不到的 jsonl 略過：少一份證據只會多保留。"""
+    for log in stall.PROJECTS.glob("*/*.jsonl"):
+        try:
+            with open(log, "rb") as lines:
+                m = next(filter(None, map(SCRATCH_RE.search, lines)), None)
+            if m and os.path.dirname(os.path.realpath(json.loads(m[1]))) == top:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def repo_checkouts(where):
@@ -163,7 +248,7 @@ def protected_dirs(repo, cwds, dirs):
     return found, problem
 
 
-def path_problem(path, protected, unknown):
+def path_problem(path, protected, unknown, unstarted):
     """回 (可以往下檢查的真實路徑, 原因)；路徑合格但不存在時兩個都是 None。"""
     if not path.strip():
         return None, "空字串"
@@ -207,6 +292,8 @@ def path_problem(path, protected, unknown):
             return None, f"在掛載點裡，或就是掛載點：{cur}"
         if (st.st_dev, st.st_ino) in protected:
             return None, f"在{protected[st.st_dev, st.st_ino]}裡，或就是它"
+    if unstarted and CLAUDE_ROOT_RE.fullmatch(parts[0]) and not recorded(os.path.join(root, *parts[:3])):
+        return None, f"有還沒跑過任何一輪的背景 session，這個目錄又沒有別的 session 登記過，判不出是不是它的：{unstarted}"
     return cur, None
 
 
@@ -267,8 +354,9 @@ def above_problem(top):
 
 def scan(top, protected):
     """走過 top 底下每個目錄（不跟 symlink）。回 (原因, 要先補寫入權限才刪得掉的目錄)。"""
-    dev, locked, stack = os.lstat(top).st_dev, [], [top]
+    locked, stack = [], [top]
     try:
+        dev = os.lstat(top).st_dev
         while stack:
             d = stack.pop()
             st = os.lstat(d)
@@ -364,9 +452,26 @@ def delete(real, checked, locked):
         os.close(fd)
 
 
-def clean_one(path, protected, unknown, blocked):
+def survey(repo):
+    """回 (protected, blocked, unknown, unstarted)：現在開著的 session 要保護什麼、有哪些判不出來。"""
+    cwds, dirs, unknown, unstarted = live_sessions()
+    return *protected_dirs(repo, cwds, dirs), unknown, unstarted
+
+
+def changed_since(repo, path, real, protected):
+    """掃完內容之後重查開著的 session：檢查期間可能有備用程序被認領，或有新的 session 開起來。in_use 仍排在它後面當最後一關。"""
+    now, blocked, unknown, unstarted = survey(repo)
+    if blocked:
+        return blocked
+    why = path_problem(path, now, unknown, unstarted)[1]
+    if why is None and now.keys() - protected.keys():  # 多出來的可能在裡面，要重掃才知道
+        why = scan(real, now)[0]
+    return why
+
+
+def clean_one(path, repo, protected, blocked, unknown, unstarted):
     """回一行結果。"""
-    real, why = path_problem(path, protected, unknown)
+    real, why = path_problem(path, protected, unknown, unstarted)
     if real is None and why is None:
         return f"已不存在：{path}"
     locked, checked = [], None
@@ -380,6 +485,8 @@ def clean_one(path, protected, unknown, blocked):
         why = above_problem(real)
     if why is None:
         why, locked = scan(real, protected)
+    if why is None:
+        why = changed_since(repo, path, real, protected)
     if why is None:
         why = in_use(real)
     if why is not None:
@@ -416,10 +523,9 @@ def main():
     if not paths:
         print("交付檔宣告沒有暫存副本")
         return 0
-    cwds, dirs, unknown = live_sessions()
-    protected, blocked = protected_dirs(a.repo, cwds, dirs)
+    state = survey(a.repo)
     for path in paths:
-        print(clean_one(path, protected, unknown, blocked))
+        print(clean_one(path, a.repo, *state))
     return 0
 
 
