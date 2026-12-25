@@ -56,12 +56,20 @@ S="$tmp/home/.claude/sessions"; mkdir -p "$S"
 printf '{"sessionId":"sid-main","name":"main-ag-1225-1(2)"}' > "$S/1.json"
 printf '{"sessionId":"sid-sub","name":"sub-ag-103"}' > "$S/2.json"
 plain=$(HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK" </dev/null)
-inject(){ printf '%s' "$1" | HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK"; }
+inject(){ printf '%s' "$1" | HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK"; }
 out=$(inject '{"source":"compact","session_id":"sid-main"}'); rc=$?
 check "compact, inventory session: exit 0" "$rc"
-case "$out" in "$plain"*"你是盤點 session（main-ag-1225-1(2)）"*"先重讀"*"交接卡"*"票佇列檔"*"逐字原話"*"重新問使用者"*) ok=0;; *) ok=1;; esac
+case "$out" in "$plain"*"你是盤點 session（main-ag-1225-1(2)）"*"先重讀"*"交接卡"*"票佇列檔"*"沒有提醒過寫卡"*"逐字原話"*"重新問使用者"*) ok=0;; *) ok=1;; esac
 check "compact, inventory session: card, then the re-read notice" "$ok"
-for j in '{"source":"startup","session_id":"sid-main"}' '{"source":"resume","session_id":"sid-main"}' \
+mkdir "$tmp/state"; echo 3 > "$tmp/state/sid-main"; touch -t 202612250930 "$tmp/state/sid-main"
+out=$(inject '{"source":"compact","session_id":"sid-main"}')
+case "$out" in *"沒有提醒過寫卡"*) ok=1;; *"提醒寫卡的時間是 2026-12-25 09:30 "*) ok=0;; *) ok=1;; esac
+check "compact after a nudge: names the nudge time" "$ok"
+echo 0 > "$tmp/state/sid-main"
+out=$(inject '{"source":"compact","session_id":"sid-main"}')
+case "$out" in *"沒有提醒過寫卡"*) ok=0;; *) ok=1;; esac
+check "compact with the nudge state reset to 0: says no card was asked for" "$ok"
+for j in '{"source":"compact","session_id":"sid-main","agent_id":"a1"}' '{"source":"startup","session_id":"sid-main"}' '{"source":"resume","session_id":"sid-main"}' \
          '{"source":"compact","session_id":"sid-sub"}' '{"source":"compact","session_id":"sid-none"}' '{"source":"compact"}' 'garbage'; do
   out=$(inject "$j"); rc=$?
   [ "$rc" = 0 ] && [ "$out" = "$plain" ]; check "card only: $j" "$?"

@@ -10,7 +10,7 @@
 
 ## 2026-12-25
 
-- **盤點 session 到 300K 留在原分頁，不再換 session**（#222）：名稱是 `main-<縮寫>-<MMDD>-<n>` 的 Claude session 到 300K 時，改成更新票佇列檔、寫交接卡後照常繼續，由 auto-compact 處理；compact 後會收到「先重讀交接卡與佇列檔」的注入，使用者的授權只認卡上的逐字原話。工作 session 與 Codex 照舊換手，你明說要開新 session 時盤點 session 也照舊換手。symlink 安裝 pull 後即生效；名稱不是這個格式的盤點 session 要先 `/rename` 才適用。
+- **盤點 session 到 300K 留在原分頁，不再換 session**（#222）：名稱是 `main-<縮寫>-<MMDD>-<n>` 的 Claude session 到 300K 時，改成更新票佇列檔、寫交接卡後照常繼續，由 auto-compact 處理；compact 後會收到「先重讀交接卡與佇列檔」的注入，使用者的授權只認這一輪寫的卡上的逐字原話，舊卡或沒寫到就重新問你。工作 session 與 Codex 照舊換手，你明說要開新 session 時盤點 session 也照舊換手。symlink 安裝 pull 後即生效；名稱不是這個格式的盤點 session 要先 `/rename` 才適用。
 
 ## 2026-12-24
 
