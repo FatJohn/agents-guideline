@@ -328,12 +328,18 @@ class ScratchClean(base.Base):
         self.register(info, state)
         return mine, source
 
+    @staticmethod
+    def proc_start():
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True,
+                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout.strip()
+
     def register(self, info=(), state=()):
-        entry = {"pid": os.getpid(), "sessionId": self.BG, "cwd": str(self.root), "kind": "bg", "status": "idle", "jobId": "cccc", **dict(info)}
+        entry = {"pid": os.getpid(), "sessionId": self.BG, "cwd": str(self.root), "kind": "bg", "status": "idle", "jobId": "cccc",
+                 "procStart": self.proc_start(), **dict(info)}
         (self.sessions / "1.json").write_text(json.dumps({k: v for k, v in entry.items() if v is not None}))
         job = self.root / "jobs" / "cccc"
         job.mkdir(parents=True, exist_ok=True)
-        entry = {"sessionId": self.BG, "movedFromSessionId": self.SOURCE, **dict(state)}
+        entry = {"sessionId": self.BG, "resumeSessionId": self.BG, "movedFromSessionId": self.SOURCE, **dict(state)}
         (job / "state.json").write_text(json.dumps({k: v for k, v in entry.items() if v is not None}))
 
     def test_unstarted_background_session(self):
@@ -348,6 +354,8 @@ class ScratchClean(base.Base):
     def test_background_session_without_enough_evidence(self):
         mine, source = self.background()
         for info, state in (({"kind": "interactive"}, {}), ({"kind": None}, {}), ({"status": "busy"}, {}), ({"promptedAt": 1}, {}),
+                            ({"procStart": None}, {}), ({"procStart": "Mon Jan  1 00:00:00 2001"}, {}),
+                            ({}, {"resumeSessionId": "other"}), ({}, {"resumeSessionId": None}),
                             ({"jobId": None}, {}), ({"jobId": "../jobs/cccc"}, {}), ({"jobId": "dddd"}, {}),
                             ({}, {"sessionId": "other"}), ({}, {"movedFromSessionId": None}), ({}, {"movedFromSessionId": 5}),
                             ({}, {"movedFromSessionId": self.BG}), ({}, {"movedFromSessionId": "eeee-5"}), ({}, {"movedFromSessionId": "*"})):
@@ -359,6 +367,9 @@ class ScratchClean(base.Base):
         source_log.write_text('{"type":"user"}\n')
         self.assert_kept(mine, "查不到暫存目錄")
         self.log(self.SOURCE, source)
+        source_log.write_bytes(source_log.read_bytes() + b'{"scratchpadDirectory":"\\x41"}\n')
+        self.assert_kept(mine, "查不到暫存目錄")  # 原 session 的紀錄檔讀不完
+        self.log(self.SOURCE, source)
         for text in ("{", "[]"):
             (self.root / "jobs" / "cccc" / "state.json").write_text(text)
             self.assert_kept(mine, "查不到暫存目錄")
@@ -369,6 +380,11 @@ class ScratchClean(base.Base):
         own = self.copy("claude-501/s/444444444444/scratchpad")
         (self.projects / "p" / f"{self.BG}.jsonl").write_text('{"type":"user"}\n')
         self.assert_kept(mine, "查不到暫存目錄")
+        self.register({"sessionId": "sess_xyz"}, {"sessionId": "sess_xyz", "resumeSessionId": "sess_xyz"})
+        self.log("sess_xyz", own)
+        for path in (own, mine):  # 認不得的 sessionId 格式：沒去查 jsonl，不能當成沒有
+            self.assert_kept(path, "查不到暫存目錄")
+        self.register()
         self.log(self.BG, own)
         self.assert_kept(own, "還開著的 session 的暫存目錄")
         self.assertIn("已刪除", self.clean(mine)[1])
@@ -381,17 +397,50 @@ class ScratchClean(base.Base):
             with mock.patch.object(sc, "is_service", lambda pid: True):
                 self.assertIn("已刪除", self.clean(d)[1])
 
+    def during_scan(self, action, *declared):
+        """第一次掃完內容之後、重查之前跑 action。"""
+        real, todo = sc.scan, [action]
+
+        def scan(top, protected):
+            result = real(top, protected)
+            if todo:
+                todo.pop()()
+            return result
+        with mock.patch.object(sc, "scan", scan):
+            return self.clean(*declared)[1]
+
     def test_session_appears_during_checks(self):
-        """檢查期間備用程序被認領：成了查不到的 session，或成了用這個目錄的 session。"""
-        d, real = self.copy("claude-501/s/123456789012/scratchpad"), sc.in_use
-        for scratch, why in ((None, "查不到暫存目錄"), (d, "檢查期間多了要保護的目錄")):
-            def claimed(top):
-                self.live(scratch)
-                return real(top)
-            with self.subTest(why), mock.patch.object(sc, "in_use", claimed):
+        """檢查期間備用程序被認領：成了查不到的 session、用這個目錄的 session，或 worktree 在這個目錄裡的 session。"""
+        d = self.copy("claude-501/s/123456789012/scratchpad")
+        git(self.repo, "branch", "in-tmp")
+        for action, why in ((lambda: self.live(None), "查不到暫存目錄"), (lambda: self.live(d), "還開著的 session 的暫存目錄"),
+                            (lambda: self.live(self.tmpdir / "none", cwd=""), "不知道 session 的 cwd"),
+                            (lambda: git(self.repo, "worktree", "add", "-q", str(d / "sub" / "wt"), "in-tmp"), "登記中的 worktree")):
+            with self.subTest(why):
                 (self.sessions / "1.json").unlink(missing_ok=True)
-                self.assertIn(why, self.clean(d)[1])
+                self.assertIn(why, self.during_scan(action, d))
                 self.assertTrue(d.exists())
+
+    def test_unrelated_session_during_checks(self):
+        a, b, other = self.copy("a"), self.copy("b"), self.copy("other")
+        self.assertEqual(self.during_scan(lambda: self.live(other), a, b), f"已刪除：{a}\n已刪除：{b}\n")
+
+    def test_process_enters_during_recheck(self):
+        """重查期間才進到目錄裡的 process：in_use 是最後一關，看得到它。"""
+        d, real, procs = self.copy(), sc.changed_since, []
+
+        def recheck(*args):
+            why = real(*args)
+            procs.append(subprocess.Popen(["sleep", "60"], cwd=d / "sub"))
+            return why
+        try:
+            with mock.patch.object(sc, "changed_since", recheck):
+                self.assertIn("有 process 在用", self.clean(d)[1])
+            self.assertTrue(d.exists())
+        finally:
+            for p in procs:
+                p.kill()
+                p.wait()
 
     def test_claude_shared_directories(self):
         self.copy("claude-501/s/123456789012/scratchpad")
@@ -438,18 +487,18 @@ class ScratchClean(base.Base):
 
     def test_path_swapped_after_checks(self):
         """檢查完、刪除前，上層被換成 symlink 或本身被換成別的目錄。"""
-        victim, real = self.root / "victim", sc.changed_since
+        victim, real = self.root / "victim", sc.in_use
         (victim / "leaf" / "sub").mkdir(parents=True)
         os.chmod(victim / "leaf" / "sub", 0o500)
 
-        def swap_parent(repo, top, protected):
-            why, par = real(repo, top, protected), os.path.dirname(top)
+        def swap_parent(top):
+            why, par = real(top), os.path.dirname(top)
             os.rename(par, par + ".bak")
             os.symlink(victim, par)
             return why
 
-        def swap_self(repo, top, protected):
-            why = real(repo, top, protected)
+        def swap_self(top):
+            why = real(top)
             os.rename(top, top + ".bak")
             os.mkdir(top)
             return why
@@ -459,7 +508,7 @@ class ScratchClean(base.Base):
                 d = self.copy(f"p{i}{locked}/leaf")
                 if locked:
                     os.chmod(d / "sub", 0o500)
-                with mock.patch.object(sc, "changed_since", swap):
+                with mock.patch.object(sc, "in_use", swap):
                     out = self.clean(d)[1]
                 self.assertIn("刪除失敗", out)
                 self.assertTrue(d.exists())

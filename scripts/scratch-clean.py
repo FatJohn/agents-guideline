@@ -19,10 +19,10 @@
 開著的 session 的暫存目錄取自它 jsonl 的 `scratchpadDirectory`；有開著的 session 查不到時，Claude Code 暫存根目錄底下的一律保留。
 只有兩種情況查不到也不擋（issue #225；macOS、Claude Code 2.1.358 實測的形狀，對不上就照擋）：
   - 背景服務自己的 process（is_service）：常駐服務、終端機代管程序、還沒被認領的備用程序。憑它開著的 unix socket 認，不憑名稱或參數；
-  - 移到背景、還沒跑過任何一輪的 session（unstarted_source）：沒有 jsonl、登記檔沒有 `promptedAt`、查得到它從哪個 session 移過來。
+  - 移到背景、還沒跑過任何一輪的 session（unstarted_source）：沒有 jsonl、登記檔沒有 `promptedAt`、process 就是登記的那個、查得到它從哪個 session 移過來。
     它的對話是從原 session 複製來的，所以原 session 的暫存目錄一起保護；其他目錄要在別的 session 的 jsonl 裡登記過才刪（recorded），
     因為一個暫存目錄只屬於一個 session（2026-12-25 查 1452 份有登記的 jsonl，沒有兩份登記同一個，也沒有一份登記兩個）。
-備用程序隨時可能被認領成 session，所以刪除前一刻重查一次開著的 session，多出要保護的目錄或查不到的 session 就保留。
+備用程序隨時可能被認領成 session，所以掃完內容之後重查一次開著的 session，這個目錄牽涉到新的保護目錄或多出查不到的 session 就保留。
 
 已知判不到的形狀：
   - 別的使用者的 process（lsof 不用 root 列不到）；用相對路徑 bind 的 unix socket；只在參數裡提到這個路徑、沒開著檔的 process；
@@ -108,12 +108,17 @@ def scratch_dirs(sid):
 def unstarted_source(info):
     """info（登記檔）是移到背景、還沒跑過任何一輪的 session 時，回原 session 的暫存目錄；證據不足回 None。呼叫前已確認它沒有 jsonl。"""
     sid, job = str(info["sessionId"]), str(info.get("jobId"))
-    if info.get("kind") != "bg" or info.get("status") != "idle" or "promptedAt" in info or not SID_RE.fullmatch(job):
+    if info.get("kind") != "bg" or info.get("status") != "idle" or "promptedAt" in info:
+        return None
+    if not SID_RE.fullmatch(sid) or not SID_RE.fullmatch(job):  # sid 認不得時 scratch_dirs 沒有去查 jsonl，不等於沒有
+        return None
+    _, started = wcc.run(["ps", "-o", "lstart=", "-p", str(info["pid"])], env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    if not started.split() or started.split() != str(info.get("procStart")).split():  # 登記檔是舊的，pid 已經換人用
         return None
     try:
         state = json.loads((JOBS / job / "state.json").read_text(encoding="utf-8"))
         source = state["movedFromSessionId"]
-        if state["sessionId"] != sid or not isinstance(source, str) or source == sid:
+        if state["sessionId"] != sid or state["resumeSessionId"] != sid or not isinstance(source, str) or source == sid:
             return None
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -452,14 +457,15 @@ def survey(repo):
     return *protected_dirs(repo, cwds, dirs), unknown, unstarted
 
 
-def changed_since(repo, path, protected):
-    """刪除前一刻重查開著的 session：檢查期間可能有備用程序被認領，或有新的 session 開起來。"""
+def changed_since(repo, path, real, protected):
+    """掃完內容之後重查開著的 session：檢查期間可能有備用程序被認領，或有新的 session 開起來。in_use 仍排在它後面當最後一關。"""
     now, blocked, unknown, unstarted = survey(repo)
     if blocked:
         return blocked
-    if added := [why for k, why in now.items() if k not in protected]:
-        return f"檢查期間多了要保護的目錄：{added[0]}"
-    return path_problem(path, now, unknown, unstarted)[1]
+    why = path_problem(path, now, unknown, unstarted)[1]
+    if why is None and now.keys() - protected.keys():  # 多出來的可能在裡面，要重掃才知道
+        why = scan(real, now)[0]
+    return why
 
 
 def clean_one(path, repo, protected, blocked, unknown, unstarted):
@@ -479,9 +485,9 @@ def clean_one(path, repo, protected, blocked, unknown, unstarted):
     if why is None:
         why, locked = scan(real, protected)
     if why is None:
-        why = in_use(real)
+        why = changed_since(repo, path, real, protected)
     if why is None:
-        why = changed_since(repo, path, protected)
+        why = in_use(real)
     if why is not None:
         return f"保留：{path!r}：{why}"
     try:
