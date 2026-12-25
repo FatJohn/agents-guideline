@@ -10,6 +10,7 @@
 
 ## 2026-12-25
 
+- **Bash 工具不再受使用者的 zsh alias 與 glob 報錯影響**（#PRNUM）：已登記的 `controller-context.sh` 多往 `CLAUDE_ENV_FILE` 寫一行，Claude Code 的 Bash 工具（含 subagent）用 zsh 時不帶使用者的 alias，萬用字元沒有符合的檔案時原樣傳給指令、不再整條不跑。`ll`、`gst` 這類 alias 在 Bash 工具裡因此不能用；你自己開的終端機、bash 環境與 Codex 不變。不用改 `settings.json`，symlink 安裝 pull 後新開的 session 生效；移除方式見 `docs/install.md`「SessionStart hook」。
 - **盤點 session 的交接卡改存自己的檔**（#226）：Claude 的盤點 session 不論何時寫交接卡（收尾且沒有人接手除外），都寫到主 checkout 的 `.worktrees/handoff/<session 名稱>.md`，同專案的其他 session 寫卡不會再蓋掉它；到門檻的提醒與 compact 後的注入都寫出完整路徑，沒有卡就寫明沒有。工作 session、Codex，以及沒有人接手的收尾照舊存原本的位置。這些卡只在本機、不備份；換手後的舊卡與沒收尾就關掉的分頁留下的卡，由盤點 session 收尾時列出來問你一次再刪。symlink 安裝 pull 後即生效；pull 之前已經寫好卡的盤點 session，compact 後會被告知沒有自己的卡，授權會重新問你，想避免就先請它照新位置重寫一次。
 - **盤點 session 到 300K 留在原分頁，不再換 session**（#222）：名稱是 `main-<縮寫>-<MMDD>-<n>` 的 Claude session 到 300K 時，改成更新票佇列檔、寫交接卡後照常繼續，由 auto-compact 處理；compact 後會收到「先重讀交接卡與佇列檔」的注入，使用者的授權只認這一輪寫的卡上的逐字原話，舊卡或沒寫到就重新問你。工作 session 與 Codex 照舊換手，你明說要開新 session 時盤點 session 也照舊換手。symlink 安裝 pull 後即生效；名稱不是這個格式的盤點 session 要先 `/rename` 才適用。
 - **usage-review 的 subagent 開始時間改從派工算起**（#223）：以前用紀錄檔的第一筆記錄，牆鐘會算進派工前的時間；`agents`、`reports`、`verifier` 與 `weekly` 的 verifier 輪次改用 Agent 呼叫的時間，`agents` 多 `no_call_agents` 欄（找不到呼叫、仍用第一筆記錄的筆數）。`weekly` 的 `reviews` 表同時修正 code-review fork 漏併的問題，每次 review 的成本會比舊報告高，跟舊期比較要用新版重算基線；不必重跑 extract。

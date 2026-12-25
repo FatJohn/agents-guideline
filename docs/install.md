@@ -79,6 +79,9 @@ symlink 的好處：session 依規則更新事實、寫教訓時直接改到 rep
 
 - 驗證：新開 session 後 context 裡應有一行以 `# Contents of ` 開頭、含 `route-card.md` 的注入；沒有＝hook 未登記（hook 或卡片缺檔都靜默略過，與 `@import` 同一陷阱）。
 - compact 之後，名稱是盤點格式（`main-<縮寫>-<MMDD>-<n>`）的 session 在卡片後面多收到一段「先重讀交接卡與票佇列檔」（`docs/dispatch.md` §6「盤點 session 到 300K」），寫出它自己那張交接卡的完整路徑，檔案不存在就寫明沒有卡。名稱與路徑由 `hooks/inventory-session-name.sh` 查（名稱讀 `~/.claude/sessions/*.json`，路徑是主 checkout 的 `.worktrees/handoff/<名稱>.md`）；沒有 `jq`、查不到名稱，或 subagent 自己 compact 時只注入卡片。這一段會讀 `context-size-nudge.sh` 的狀態檔，寫出這一輪提醒寫卡的時間，讓模型認出更早寫的舊卡。
+- 同一支 hook 會往 `CLAUDE_ENV_FILE`（Claude Code 在每次 Bash 工具呼叫前執行的檔，一個 session 一份）寫一行：Bash 工具用 zsh 時拿掉使用者的 alias，萬用字元沒有符合的檔案時把樣式原樣傳給指令（`nonomatch`，同 bash）。shell 是 bash 時這行不做事；你自己開的終端機不受影響。
+  - 安裝：登記上面那個元素就有，不用另外設定；已經登記的機器 pull（複本安裝重跑 `sync-profile.py`）後，新開的 session 生效，開著的 session 要到 resume、`/clear` 或 compact 之後。驗證：請 agent 用 Bash 工具執行 `g() { echo hi; }; g` 印 `hi`、`echo /tmp/no-such-*.zzz && echo done` 最後印 `done`。
+  - 移除：刪掉 `global/claude/hooks/controller-context.sh` 裡從 `env_line=` 到它下面第一個 `fi` 的幾行，再開新 session；路由卡不受影響。不要為此刪掉 `settings.json` 的元素，那會連路由卡一起拿掉。
 - 腳本缺卡片檔時 exit 0、無輸出，不會讓 session 啟動失敗；`CLAUDE_ROUTE_CARD` 環境變數可改卡片路徑（測試用，`bash tests/test-controller-context.sh`）。
 - Windows 與複本安裝：symlink 版用 `Link-One`（見下方 Windows 腳本），複本版由 `sync-profile.py` 一併複製 `route-card.md` 與 `hooks/`，`settings.json` 一樣要手動加。
 

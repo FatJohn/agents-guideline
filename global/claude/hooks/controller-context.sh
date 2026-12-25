@@ -5,6 +5,12 @@
 # 沒有 jq、stdin 不是 JSON、查不到名稱，或是 subagent 自己 compact（stdin 有 agent_id）時只印卡片。
 # 卡可能是舊的（沒到門檻就 compact，或提醒後來不及寫）：拿 context-size-nudge.sh 狀態檔的時間當這一輪提醒寫卡的時間，讓模型比對。
 # 登記方式見 docs/install.md「SessionStart hook：注入 controller 路由卡」。
+# 印卡之前先往 CLAUDE_ENV_FILE 寫一行：Bash 工具用 zsh 時拿掉使用者的 alias、萬用字元沒有符合的檔案時原樣傳給指令（同 bash）。
+# 不用 nullglob：樣式整個消失會讓 `ls *.x` 改列目前目錄、`cat *.x` 改等 stdin。寫不進去就略過，照常印卡。
+env_line='[ -z "${ZSH_VERSION:-}" ] || { unalias -a; setopt nonomatch; }'
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  { grep -qxF -- "$env_line" "$CLAUDE_ENV_FILE" || printf '%s\n' "$env_line" >> "$CLAUDE_ENV_FILE"; } 2>/dev/null
+fi
 card="${CLAUDE_ROUTE_CARD:-$HOME/.claude/route-card.md}"
 [ -f "$card" ] || exit 0
 printf '# Contents of %s (controller route card; injected by SessionStart hook, not inherited by subagents)\n\n' "$card"

@@ -87,6 +87,31 @@ for j in '{"source":"compact","session_id":"sid-main","agent_id":"a1"}' '{"sourc
   [ "$rc" = 0 ] && [ "$out" = "$plain" ]; check "card only: $j" "$?"
 done
 
+# (f2) CLAUDE_ENV_FILE: one line, appended once, and stdout/stderr never change whether or not it can be written
+E="$tmp/env.sh"; echo 'export KEEP=1' > "$E"
+run_env(){ printf '{"source":"%s","session_id":"sid-sub"}' "$2" | CLAUDE_ENV_FILE="$1" HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK" 2>&1; }
+for src in startup resume compact; do
+  out=$(run_env "$E" "$src"); rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "$plain" ]; check "env file, $src: output unchanged" "$?"
+done
+[ "$(wc -l < "$E" | tr -d ' ')" = 2 ] && [ "$(head -n 1 "$E")" = 'export KEEP=1' ]; check "env file: one line after three runs, existing line kept" "$?"
+: > "$tmp/ro.sh"; chmod 444 "$tmp/ro.sh"
+for f in "$tmp/ro.sh" "$tmp/no-dir/env.sh" "$tmp/dir.md" ''; do
+  out=$(run_env "$f" startup); rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "$plain" ]; check "env file not writable (${f#"$tmp"/}): card only, exit 0" "$?"
+done
+out=$(printf '{}' | env -u CLAUDE_ENV_FILE HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK" 2>&1)
+[ "$out" = "$plain" ]; check "env file unset: card only" "$?"
+CLAUDE_ENV_FILE="$tmp/env2.sh" CLAUDE_ROUTE_CARD="$tmp/nope.md" bash "$HOOK" </dev/null; [ -s "$tmp/env2.sh" ]; check "env file written even without a card" "$?"
+# same shape as the Bash tool: preamble, then the env file text, then eval of the command
+probe='g() { echo hi; }; g; echo '"$tmp"'/none-*.zzz && echo done'
+want="hi"$'\n'"$tmp/none-*.zzz"$'\n'"done"
+if command -v zsh >/dev/null 2>&1; then
+  [ "$(PROBE="$probe" zsh -fc "alias g=git; $(cat "$E")"$'\n: && eval "$PROBE"' 2>&1)" = "$want" ]; check "zsh: alias gone, unmatched glob passed through" "$?"
+else echo "SKIP  zsh not installed"; fi
+[ "$(PROBE="$probe" bash -c "set -eu; $(cat "$E")"$'\n: && eval "$PROBE"' 2>&1)" = "$want" ]; check "bash: the line is a silent no-op" "$?"
+[ "$(bash -c "shopt -s expand_aliases; alias k=true; $(cat "$E")"$'\nalias k' 2>&1)" = "alias k='true'" ]; check "bash: aliases kept" "$?"
+
 # (g) inventory-session-name.sh: the card path belongs to one session name and to the main checkout
 Q="$(dirname "$HOOK")/inventory-session-name.sh"
 q(){ HOME="$tmp/home" CLAUDE_PROJECT_DIR="$1" bash "$Q" "$2"; }
