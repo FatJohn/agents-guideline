@@ -75,6 +75,7 @@
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
+| `docs/debug-environment-first.md` 的 zsh 條：alias 撞名、glob 比對不到 | hook | `global/claude/hooks/controller-context.sh` 的 `env_line` | SessionStart 寫 `CLAUDE_ENV_FILE`，主對話與 subagent 的 Bash 都適用；只管 zsh，Codex 沒有這層 |
 | 路由卡只注入主對話 | hook | `global/claude/hooks/controller-context.sh` 的 `CLAUDE_ROUTE_CARD` | SessionStart；subagent 啟動時不跑 SessionStart，自己 compact 時會 |
 | `docs/dispatch.md` §3「派工合約與回報」：主對話不默改 CI 設定 | hook | `global/claude/hooks/block-ci-edit.sh` 的 `.github/(workflows` | 只擋 Edit／Write 類工具；用 Bash 改不擋 |
 | `docs/dispatch.md` §6「主對話 context 管理」：跨門檻要交接 | hook | `global/claude/hooks/context-size-nudge.sh` 的 `CLAUDE_CTX_NUDGE_THRESHOLD` | PostToolUse 注入提醒，不阻擋 |

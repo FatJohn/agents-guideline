@@ -32,7 +32,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 
 | hook | 事件／matcher | 做什麼 | 補的是哪條規則 | 離線測試 |
 |---|---|---|---|---|
-| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話；盤點 session compact 之後另加一段「先重讀交接卡與票佇列檔」 | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
+| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話；盤點 session compact 之後另加一段「先重讀交接卡與票佇列檔」；另往 `CLAUDE_ENV_FILE` 寫一行，拿掉 Bash 工具（zsh）的使用者 alias、放寬 glob | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
 | `block-ci-edit.sh` | `PreToolUse`，`Edit\|Write\|MultiEdit\|NotebookEdit` | 主對話（stdin 沒有 `agent_id`）改 `.github/workflows`／`.github/actions` 時 exit 2 | `docs/dispatch.md` §3「派工合約與回報」：CI／release 設定不靜默自改，先給使用者看 diff | `tests/test-block-ci-edit.sh` |
 | `allow-git-c-projects.sh` | `PreToolUse`，`Bash` | 嚴格形狀的 `git -C <projects 下路徑> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態 | 替代會觸發 Claude Code 警告的 `Bash(git -C * …)` wildcard 規則 | `tests/test-allow-git-c-projects.sh` |
 | `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，`claude -w`（含 `--command "claude -w …"`），或 `orca terminal create --command` 起帶 `-n`／`--name` 的 `claude`，卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
@@ -47,6 +47,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 - 兩支擋板（`block-ci-edit.sh`、`require-issue-session-model.sh`）只擋，不改寫指令；exit 2 的 stderr 訊息會回到模型，裡面寫著規則出處與正確寫法。
 - 四支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時（`require-issue-session-model.sh` 另含 `awk` 執行失敗）exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
 - `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。`--agent claude` 與 `claude -w` 兩種形狀是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。`orca terminal create --command "claude -n …"` 這個形狀照 shell 的引號規則拆字，引號參數、註解、heredoc 裡的同形狀文字不算；看不到、會放行的寫法至少有：指令藏在變數裡（`--command "$CMD"`）、再包一層 `bash -c`、`orca` 前面有 `timeout 30` 這類前綴指令或重導向、值寫成 `$'…'`、同一條指令前面有 `1 << 3` 這種算術位移。
+- `controller-context.sh` 寫 `CLAUDE_ENV_FILE` 失敗（變數不存在、不可寫）時靜默略過，卡片照印；判定訊號是 Bash 工具裡 `alias | wc -l` 不是 `0`。
 - `controller-context.sh` 印卡片不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。compact 後的盤點 session 那一段要用 `jq`，沒有就只印卡片；stdin 有 `agent_id`（subagent 自己 compact）也只印卡片。
 - `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，兩支 hook 都照一般 session 處理。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
@@ -61,7 +62,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 |---|---|---|
 | `language` | `繁體中文台灣用語` | 回覆掉回預設語言；入口不寫語言段，只靠這裡 |
 | `env.RIPGREP_CONFIG_PATH` | `~/.claude/ripgreprc` 的絕對路徑 | Bash 的 `rg` 不帶 `--hidden`，judgment §3 殘留掃描漏 `.claude/`、`.github/` |
-| `hooks.SessionStart[]` | `controller-context.sh` 元素 | 主對話沒有路由卡 |
+| `hooks.SessionStart[]` | `controller-context.sh` 元素 | 主對話沒有路由卡；Bash 工具（zsh）會撞使用者 alias、glob 比對不到時整條不跑 |
 | `hooks.PreToolUse[]` | `block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`clickup-doc-nudge.sh` 四個元素 | 對應擋板失效、ClickUp 讀寫沒有提醒，見上表 |
 | `hooks.PostToolUse[]` | `context-size-nudge.sh`、`memory-size-nudge.sh` 元素 | 主對話 context 跨 300K 時沒有提醒；auto-memory 索引到整理門檻時沒有提醒 |
 | `permissions` | 本 repo 不管理；原則是 allow 只放可判定唯讀的子命令（`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」） | 對外或不可逆動作可能不再逐次確認 |
