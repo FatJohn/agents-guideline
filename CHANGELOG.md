@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-25
+
+- **盤點 session 到 300K 留在原分頁，不再換 session**（#222）：名稱是 `main-<縮寫>-<MMDD>-<n>` 的 Claude session 到 300K 時，改成更新票佇列檔、寫交接卡後照常繼續，由 auto-compact 處理；compact 後會收到「先重讀交接卡與佇列檔」的注入，使用者的授權只認卡上的逐字原話。工作 session 與 Codex 照舊換手，你明說要開新 session 時盤點 session 也照舊換手。symlink 安裝 pull 後即生效；名稱不是這個格式的盤點 session 要先 `/rename` 才適用。
+
 ## 2026-12-24
 
 - **交接後舊 session 自動改名**（#219）：接手 session 確認啟動後，舊 session 把自己改名為 `【已交接】<原名稱>`，分頁標題、輸入框右上與 statusline 都看得到，避免在舊分頁打字。Codex 端同步（改名指令未實跑）。symlink 安裝 pull 後即生效；讀過舊規則的 session 換手時可能不會改名。
