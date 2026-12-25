@@ -95,7 +95,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `docs/lessons-archive.md` | 已由結構、hook、腳本、測試或判準文字承接的歷史教訓（保留原文，作為該規則的來歷） |
 | `docs/judgment-rationale.md` | `judgment.md` 各條的來歷、理由與正反例 |
 | `docs/rule-enforcement.md` | 規則由什麼強制：judgment、路由卡、入口邊界、hook 與腳本閘門各對到 hook／腳本／測試／設定／verifier 合約／文字；`maintain-guideline` §3、§5 用它決定升級或刪文字，`tests/test_rule_enforcement.py` 擋它過時 |
-| `docs/agents-md-tidy.md` | 整理某個專案的 `AGENTS.md`／`CLAUDE.md`：值不值得做的門檻、盤點用的 prompt、搬移的完成條件；由 `agent-rules` skill〈不做〉指過來 |
+| `docs/agents-md-tidy.md` | 整理某個專案的 `AGENTS.md`／`CLAUDE.md`：值不值得做的門檻、盤點用的 prompt、改檔的完成條件；由 `agent-rules` skill〈不做〉指過來 |
 | `docs/debug-environment-first.md` | 除錯前的環境事實檢查清單與量測方法自證陷阱；`judgment.md` 13 只留判準與指向 |
 | `docs/harness-facts.md` | 查證過的 harness 事實（model／effort 可填值、`isolation: worktree`、hook 注入等） |
 | `docs/hosts-detail.md` | 各機器工具鏈與版本明細（探測快照） |
