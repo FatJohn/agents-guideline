@@ -105,7 +105,7 @@
 19. **共用工作樹時牆鐘與 token 會互相污染**
     現象：唯讀 verifier／Explore 與寫入者共用同一個 working tree 時，工作區在量測期間被改動。
     影響：同時間跑測試或 build 取得的耗時與 token 數會被交錯污染，單看一個 agent 的牆鐘會失真。
-    處理：人工；比較牆鐘（`agents` 的 first/last）時，注意同時間有哪些 agent 在跑。
+    處理：人工；比較牆鐘（`agents` 的 `wall_min_*`）時，注意同時間有哪些 agent 在跑。
     出處：`<REPO>/docs/dispatch.md` §1『驗證不自驗』（唯讀角色也受影響）。
 
 20. **啟發式分類要標示**
@@ -175,3 +175,10 @@
     現象：jsonl 只記整個 request 的 token，沒有單一 skill 占多少。
     影響：金額是估計值，不能跟 `cost` 的金額當成同一種精度；`Bash` 一次印多個檔時各檔的份量會偏；先 `cd` 進 skill 目錄再用相對路徑讀、或路徑放在變數裡的讀取抓不到，用 `rg`／`grep` 印段落的也不算，所以常被分節讀的 skill 會偏低。指令只寫出部分路徑（沒帶 `plugins/cache/…`）時，plugin 的 skill 沒有前綴，會跟有前綴的分成兩列。`--since` 之前載入、窗口內還在 context 裡的 skill 沒有成本；subagent 自己的 compact 不分段；resume 複製過去的載入只歸先讀到的那個 session。在本 repo 改 skill 時讀 `global/shared/skills/` 底下的檔也會算進去。
     處理：token＝中日文字元×1.31＋其他字元×0.46。係數是 2026-12-23 用這台機器近 10 天的 jsonl 擬合的：取相鄰兩個 request 之間新增文字 6,000～60,000 字元的 6,725 個樣本，以 context 增量扣掉前一次 output 當實際值，去掉 29 個離群樣本後，相對誤差中位約 4%。換 tokenizer 不同的 model 時要重擬合。成本假設載入後的第一個 request 寫入 cache，之後每個 request 讀 cache，讀不到時（過期）再寫一次，到 compact 為止。
+
+## I. subagent 的開始時間
+
+32. **subagent 紀錄檔第一筆記錄的時間戳不可當起點**
+    現象：subagent 檔開頭可能有從主對話複製來的 `queued_command` attachment，帶的是原本的時間戳，早於派工。2026-12-18 17:05～12-25 10:20（+08:00）派出的 266 個 verifier 裡，235 個的第一筆記錄比 Agent 呼叫早 60 秒以上。
+    影響：拿 `agents[].first` 當起點，牆鐘會算進派工前的時間（同一批 verifier 中位約 11.6 分，從派工算是 3.7 分，完成通知的 `duration_ms` 中位 4.2 分），靠近窗口邊界的 subagent 會歸到前一個窗口。
+    處理：`report.py` 的開始時間用 Agent 呼叫的時間（`Ctx.agent_start`），`agents`、`reports`、`verifier` 與 `weekly` 的 verifier 輪次都用它歸窗口。找不到 Agent 呼叫的 subagent（主要是 `code-review` 的 fork）仍用第一筆記錄，筆數列在 `agents` 的 `no_call_agents`；這種 subagent 占多數的角色（通常是 `general-purpose`）牆鐘仍偏大。

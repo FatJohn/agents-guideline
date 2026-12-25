@@ -360,12 +360,32 @@ class ReportTests(unittest.TestCase):
         rows_ = {r["type"]: r for r in rows(self.rep("agents"), "agents")}
         w = rows_["worker"]
         self.assertEqual((w["agents"], w["reqs_median"], w["tools_median"]), (1, 3, 5))
-        self.assertAlmostEqual(w["wall_min_median"], 10.5)          # 00:10:00 -> 00:20:30
+        self.assertAlmostEqual(w["wall_min_median"], 15.5)          # dispatched 00:05:00 -> 00:20:30
         self.assertAlmostEqual(w["cost_usd"], 0.00532, places=9)
         self.assertEqual(w["notif_tokens_median"], 5000)
         v = rows_["verifier"]
         self.assertEqual(v["agents"], 4)
         self.assertEqual(v["notif_tokens_median"], 7000)            # only ag2 has a matching Agent call
+
+    def test_subagent_starts_at_the_agent_call_not_at_an_earlier_first_record(self):
+        # a subagent file can open with parent records that keep their old timestamps: 10 minutes before the call here
+        data = copy.deepcopy(self.data)
+        data["agents"]["ag2"].update(first=ts("00:00:00"), last=ts("00:14:00"))      # tu2 is called at 00:10:00
+        data["agents"] = {"ag2": data["agents"]["ag2"]}
+        wins = ["before=2031-01-01T00:00..2031-01-02T00:05", "after=2031-01-02T00:05..2031-01-03T00:00"]
+        rep = report.make_report(data, "agents", tz="UTC", windows=wins)
+        self.assertEqual(rows(rep, "agents", 0), [])
+        v = rows(rep, "agents", 1)[0]
+        self.assertAlmostEqual(v["wall_min_median"], 4.0)
+        self.assertEqual((v["agents"], v["no_call_agents"]), (1, 0))
+
+    def test_subagent_without_an_agent_call_is_listed_counted_and_starts_at_its_first_record(self):
+        data = copy.deepcopy(self.data)
+        data["agents"]["ag3"]["last"] = ts("00:57:00")                               # first record 00:50:00, no call
+        data["agents"] = {k: data["agents"][k] for k in ("ag2", "ag3")}
+        v = rows(report.make_report(data, "agents", tz="UTC"), "agents")[0]
+        self.assertEqual((v["agents"], v["no_call_agents"]), (2, 1))
+        self.assertAlmostEqual(v["wall_min_median"], (2 + 7) / 2)                    # ag2 00:10 -> 00:12, ag3 7 min
 
     # -- dispatch ---------------------------------------------------------------
 
