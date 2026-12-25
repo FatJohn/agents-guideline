@@ -75,7 +75,7 @@
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
-| 路由卡只注入主對話 | hook | `global/claude/hooks/controller-context.sh` 的 `CLAUDE_ROUTE_CARD` | SessionStart；subagent 不跑 SessionStart |
+| 路由卡只注入主對話 | hook | `global/claude/hooks/controller-context.sh` 的 `CLAUDE_ROUTE_CARD` | SessionStart；subagent 啟動時不跑 SessionStart，自己 compact 時會 |
 | `docs/dispatch.md` §3「派工合約與回報」：主對話不默改 CI 設定 | hook | `global/claude/hooks/block-ci-edit.sh` 的 `.github/(workflows` | 只擋 Edit／Write 類工具；用 Bash 改不擋 |
 | `docs/dispatch.md` §6「主對話 context 管理」：跨門檻要交接 | hook | `global/claude/hooks/context-size-nudge.sh` 的 `CLAUDE_CTX_NUDGE_THRESHOLD` | PostToolUse 注入提醒，不阻擋 |
 | `docs/dispatch.md` §6「盤點 session 到 300K」：留在原分頁，compact 後先重讀交接卡與佇列檔 | hook | `global/claude/hooks/inventory-session-name.sh` 的 `main-[a-z0-9]+` | 由 `context-size-nudge.sh`（到門檻）與 `controller-context.sh`（compact 後）呼叫；注入提醒，不檢查有沒有寫卡或重讀 |

@@ -69,7 +69,7 @@ symlink 的好處：session 依規則更新事實、寫教訓時直接改到 rep
 
 ### SessionStart hook：注入 controller 路由卡
 
-**必裝。** `route-card.md`（三類 subagent 的角色表、brief 必含欄位、指向 `docs/dispatch.md`）只有主對話用得到，但放在 `rules/` 會原封注入每個 verifier／general-purpose subagent。所以它不放 `~/.claude/rules/`，改由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 只注入主對話（subagent 不跑 SessionStart、不繼承），省每個 subagent 的這份固定注入；分流實測見 `docs/harness-facts.md`「controller 專用規則分流」。
+**必裝。** `route-card.md`（三類 subagent 的角色表、brief 必含欄位、指向 `docs/dispatch.md`）只有主對話用得到，但放在 `rules/` 會原封注入每個 verifier／general-purpose subagent。所以它不放 `~/.claude/rules/`，改由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 只注入主對話（subagent 啟動時不跑 SessionStart、不繼承），省每個 subagent 的這份固定注入；分流實測見 `docs/harness-facts.md`「controller 專用規則分流」。
 
 `route-card.md` 與 `hooks/` 的連結由上方主安裝一併建立；`settings.json` 要**手動追加**到 `hooks.SessionStart` 陣列（**追加元素，不要取代既有條目**；不設 matcher，官方文件寫 startup／resume／clear／compact 來源都會重跑；compact 後會重新注入，實測見 `docs/harness-facts.md`「controller 專用規則分流」）：
 
