@@ -10,6 +10,7 @@
 
 ## 2026-12-25
 
+- **`result-check.py --template` 直接印交付檔格式**（PR 編號待補）：印出可直接填的 `result.json` 模板與會被擋的寫法，在哪個目錄都能跑，issue session 不必再翻 `worktree-session` 的 SKILL.md 查格式；盤點 session 寫的 brief 會附上這個指令。檢查的判定不變。symlink 安裝 pull 後即生效；已開著的 session 照原本的方式寫也會過。
 - **Claude Code 背景服務在跑時，清 worktree 照樣刪宣告的暫存副本**（#227）：以前只要把一個 session 放到背景，`scratch-clean.py` 之後每次都保留暫存副本。現在背景服務自己的 process，以及移到背景、還沒跑過任何一輪、查得到原 session 的 session 不再擋；其他查不到暫存目錄的 session 照舊擋。刪除前一刻也會重查一次開著的 session。以前保留下來的副本不會自動補刪。只在 macOS、Claude Code 2.1.358 實測過，形狀對不上就照舊保留。
 - **Bash 工具不再受使用者的 zsh alias 與 glob 報錯影響**（#228）：已登記的 `controller-context.sh` 多往 `CLAUDE_ENV_FILE` 寫一行，Claude Code 的 Bash 工具（含 subagent）用 zsh 時不帶使用者的 alias，萬用字元沒有符合的檔案時原樣傳給指令、不再整條不跑。`ll`、`gst` 這類 alias 在 Bash 工具裡因此不能用；你自己開的終端機、bash 環境、Windows 與 Codex 不變。不用改 `settings.json`，symlink 安裝 pull 後新開的 session 生效；移除方式見 `docs/install.md`「SessionStart hook」。
 - **盤點 session 的交接卡改存自己的檔**（#226）：Claude 的盤點 session 不論何時寫交接卡（收尾且沒有人接手除外），都寫到主 checkout 的 `.worktrees/handoff/<session 名稱>.md`，同專案的其他 session 寫卡不會再蓋掉它；到門檻的提醒與 compact 後的注入都寫出完整路徑，沒有卡就寫明沒有。工作 session、Codex，以及沒有人接手的收尾照舊存原本的位置。這些卡只在本機、不備份；換手後的舊卡與沒收尾就關掉的分頁留下的卡，由盤點 session 收尾時列出來問你一次再刪。symlink 安裝 pull 後即生效；pull 之前已經寫好卡的盤點 session，compact 後會被告知沒有自己的卡，授權會重新問你，想避免就先請它照新位置重寫一次。

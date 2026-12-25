@@ -1397,6 +1397,32 @@ class ResultCheckScript(Base):
         self.write_json(Status="merged")
         self.assertEqual(self.run_check()[0], 0)
 
+    def print_template(self):
+        """在非 git 目錄跑 --template，回印出的模板物件與全文。"""
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, str(SCRIPT.parent / "result-check.py"), "--template"],
+                               capture_output=True, text=True, cwd=d)
+            self.assertEqual((p.returncode, p.stderr, os.listdir(d)), (0, "", []))
+        return json.JSONDecoder().raw_decode(p.stdout)[0], p.stdout
+
+    def test_template_keys_match_parser(self):
+        doc, out = self.print_template()
+        self.assertEqual(set(doc), set(wcc.JSON_REQUIRED + wcc.JSON_OPTIONAL) - {"Merged"} - set(wcc.OPTIONAL))
+        self.assertIn(f'"{wcc.OPTIONAL[0]}"', out)
+        self.assertEqual(doc["Status"], f"<{' | '.join(wcc.STATUSES)}>")
+        self.assertNotIn("\\\\", out)  # 反斜線放進模板會被 JSON 編碼成兩個，照抄就寫錯
+        self.assertLessEqual(len(out), 3000)
+
+    def test_template_filled_passes_and_unfilled_fails(self):
+        doc, _ = self.print_template()
+        self.write_json(raw=json.dumps(doc, ensure_ascii=False))
+        self.assertEqual(self.run_check()[0], 1)
+        doc.update({"Issue": "1", "Status": "done", "Worktree": str(self.wt), "Keep ignored": "無",
+                    "Pending authorization": "無", "Blocker": "無", "Open questions": "無", "Scratch copies": "無"})
+        self.write_json(raw=json.dumps(doc, ensure_ascii=False))
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+
     def test_missing_and_both_files(self):
         rc, out = self.run_check()
         self.assertEqual(rc, 1)

@@ -116,7 +116,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |
 | `scripts/scratch-clean.py` | 清 issue worktree 時，檢查並刪除交付檔 `Scratch copies` 宣告的 repo 外暫存副本（盤點 session 用；先重跑清理檢查，判不出來就保留） |
 | `scripts/merge-gate.py` | issue session 在條件式 merge 前跑的判定：授權引用、個人 repo、CI、review 留言、驗收狀態，唯讀 |
-| `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析 |
+| `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析；`--template` 印出可直接填的模板與會被擋的寫法 |
 | `scripts/queue-diff.py` | 票佇列檔的格式檢查；給 tracker 回應的 JSON 檔時再印「檔裡缺的票」與「檔裡多的票」（盤點 session 用，唯讀、不連 tracker） |
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |

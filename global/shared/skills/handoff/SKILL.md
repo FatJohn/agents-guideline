@@ -122,7 +122,7 @@ Q<n>. <要決定什麼，一句>
 
 題號在同一個 session 內固定：發過的號碼不重用、不重排；答完或作廢的題標「已決」或「作廢」，新題接下一號。需要授權的動作（merge、留言、刪除、push 共享分支，以及 brief 授權段沒列的 push feature branch、開 PR）也是一題，建議與不回答時照寫；授權段有預設授權句或原話列了的 push feature branch、開 PR 照做，不出題（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 brief「授權」）；例外：PR 的 merge 題目照寫在回覆，`result.json` 不列（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的 `done`）。
 
-**版面**：回合結束的回覆依序是其餘內容（完成狀態、證據、分級）、「已照建議做，可改」（沒有寫「無」）、「等你決定」（所有待答題；沒有寫「無」），待答題放在回覆最後。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 在 issue 留言回報結果（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到）；已答的題與答案寫進 `Notes`。
+**版面**：回合結束的回覆依序是其餘內容（完成狀態、證據、分級）、「已照建議做，可改」（沒有寫「無」）、「等你決定」（所有待答題；沒有寫「無」），待答題放在回覆最後。§4 交接卡的「風險／待確認」寫待答題、照同一格式與題號。`result.json` 裡每個待答題都要出現（PR 的 merge 除外，見上）：題號＋一句摘要寫進 `Open questions`（例：`"Open questions": "Q1 在 issue 留言回報結果（授權）；Q3 是否順手修 parse_date 的時區問題"`），完整題目留在回覆裡；有要授權的題時 `Pending authorization` 填「有」，有其餘待答題時 `Blocker` 填「有」（不擋後續也填，這兩欄是自動清 worktree 的守門），沒有就填「無」。這兩欄只收「無」「有」，題號與說明寫進去會被 `<REPO>/scripts/worktree-clean-check.py` 當成格式不對擋下（寫完跑 `<REPO>/scripts/result-check.py` 當場看得到，整份格式加 `--template` 看）；已答的題與答案寫進 `Notes`。
 
 **正反例**：
 
@@ -144,7 +144,7 @@ Q<n>. <要決定什麼，一句>
 ## 6. 暫存驗證副本
 
 - **建立前**先分清用途。跨 session 的實作依 `worktree-session` §1「開工預設在 worktree」放在專案內的 worktree。一次性建置、測試或反向驗證可用獨立的暫存 clone。每份副本用新的專用目錄，建立時記下絕對路徑、來源 repo、基準版本與用途，衍生副本也逐筆記錄。
-- **登記位置**：有自己 worktree 的 session 登記在交付檔 `.worktrees/result.json` 的 `Scratch copies` 欄（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「issue session result」），一行一個絕對路徑，沒有寫「無」；自己派的 verifier 判定卡寫的 `探針目錄` 也列進去。交付檔不必一開始就寫，但寫的時候要列齊，缺這欄格式檢查與清理檢查都會擋。寫進去等於說「這份可以丟」，要留的東西先搬出去。沒有自己 worktree 的 session（盤點、主 session、旁支）沒有交付檔，把路徑寫在回報或交接卡。
+- **登記位置**：有自己 worktree 的 session 登記在交付檔 `.worktrees/result.json` 的 `Scratch copies` 欄（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §2「issue session result」；整份格式跑 `python3 <REPO>/scripts/result-check.py --template` 看），一行一個絕對路徑，沒有寫「無」；自己派的 verifier 判定卡寫的 `探針目錄` 也列進去。交付檔不必一開始就寫，但寫的時候要列齊，缺這欄格式檢查與清理檢查都會擋。寫進去等於說「這份可以丟」，要留的東西先搬出去。沒有自己 worktree 的 session（盤點、主 session、旁支）沒有交付檔，把路徑寫在回報或交接卡。
 - **驗證結束時**先把需要交付或重跑的 log、diff、測試結果與其他指定產物存到清理範圍外，確認能讀取。測試失敗或取消也要盤點。需要接續的工作先在獲准的專案 worktree 確認可接手；若任務禁止寫入專案，保留必要資料並交接。
 - **只清自己這次建立且用完的副本**。逐筆核對原路徑與來源，確認沒有路徑替換、symlink、掛載點、關聯 worktree、其他使用者或執行中的工作，且沒有未交付的修改、獨有提交或仍被引用的證據。符合才連同副本內的建置產物清除，並回查路徑已消失。不得整批清除暫存根目錄、共用快取或其他 session 的資料。專案 worktree 另依 `worktree-session` §3 處理。
 - **自己沒清到的**：宣告在交付檔的，由盤點 session 清 worktree 時用 `<REPO>/scripts/scratch-clean.py` 檢查路徑後刪除（`<REPO>/global/shared/skills/worktree-session/SKILL.md` §3「暫存副本」），這是「只清自己建立的」唯一的例外；它保留的不另外刪。
