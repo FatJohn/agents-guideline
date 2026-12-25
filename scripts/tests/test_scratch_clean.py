@@ -6,8 +6,10 @@ import importlib.util
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -43,7 +45,7 @@ class ScratchClean(base.Base):
                    "files": [{"path": "new.txt"}], "changedFiles": 1}
         for target, name, value in (
                 (sc, "ROOTS", (str(self.tmpdir),)), (sc.stall, "SESSIONS", self.sessions), (sc.stall, "PROJECTS", self.projects),
-                (sc.stall, "running_claude_processes", lambda: []), (sc.wcc, "check_idle", lambda wt: []),
+                (sc, "JOBS", self.root / "jobs"), (sc.stall, "running_claude_processes", lambda: []), (sc.wcc, "check_idle", lambda wt: []),
                 (sc.wcc, "query_prs", lambda repo, branch: [self.pr])):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -310,6 +312,87 @@ class ScratchClean(base.Base):
         with mock.patch.object(sc.stall, "running_claude_processes", lambda: [(4242, str(self.root), None)]):
             self.assert_kept(d, "['4242']")
 
+    # --- 背景服務與還沒跑過任何一輪的背景 session（issue #225）---
+    SOURCE, OWNER, BG = "aaaa-1", "bbbb-2", "cccc-3"
+
+    def log(self, sid, scratch):
+        (self.projects / "p").mkdir(exist_ok=True)
+        (self.projects / "p" / f"{sid}.jsonl").write_text(
+            json.dumps({"type": "attachment", "x": {"scratchpadDirectory": str(scratch)}}, separators=(",", ":")) + "\n")
+
+    def background(self, info=(), state=()):
+        """一個移到背景、還沒跑過任何一輪的 session。回 (別的已結束 session 的暫存目錄, 原 session 的暫存目錄)。"""
+        mine, source = (self.copy(f"claude-501/s/{n}/scratchpad") for n in ("111111111111", "222222222222"))
+        self.log(self.OWNER, mine)
+        self.log(self.SOURCE, source)
+        self.register(info, state)
+        return mine, source
+
+    def register(self, info=(), state=()):
+        entry = {"pid": os.getpid(), "sessionId": self.BG, "cwd": str(self.root), "kind": "bg", "status": "idle", "jobId": "cccc", **dict(info)}
+        (self.sessions / "1.json").write_text(json.dumps({k: v for k, v in entry.items() if v is not None}))
+        job = self.root / "jobs" / "cccc"
+        job.mkdir(parents=True, exist_ok=True)
+        entry = {"sessionId": self.BG, "movedFromSessionId": self.SOURCE, **dict(state)}
+        (job / "state.json").write_text(json.dumps({k: v for k, v in entry.items() if v is not None}))
+
+    def test_unstarted_background_session(self):
+        mine, source = self.background()
+        for path in (source, source / "sub", source.parent):
+            self.assert_kept(path, "還開著的 session 的暫存目錄")
+        nobody = self.copy("claude-501/s/333333333333/scratchpad")
+        self.assert_kept(nobody, "沒有別的 session 登記過")
+        self.assertIn("已刪除", self.clean(mine / "sub")[1])
+        self.assertIn("已刪除", self.clean(mine)[1])
+
+    def test_background_session_without_enough_evidence(self):
+        mine, source = self.background()
+        for info, state in (({"kind": "interactive"}, {}), ({"kind": None}, {}), ({"status": "busy"}, {}), ({"promptedAt": 1}, {}),
+                            ({"jobId": None}, {}), ({"jobId": "../jobs/cccc"}, {}), ({"jobId": "dddd"}, {}),
+                            ({}, {"sessionId": "other"}), ({}, {"movedFromSessionId": None}), ({}, {"movedFromSessionId": 5}),
+                            ({}, {"movedFromSessionId": self.BG}), ({}, {"movedFromSessionId": "eeee-5"}), ({}, {"movedFromSessionId": "*"})):
+            with self.subTest(info=info, state=state):
+                self.register(info, state)
+                self.assert_kept(mine, "查不到暫存目錄")
+        self.register()
+        source_log = self.projects / "p" / f"{self.SOURCE}.jsonl"
+        source_log.write_text('{"type":"user"}\n')
+        self.assert_kept(mine, "查不到暫存目錄")
+        self.log(self.SOURCE, source)
+        for text in ("{", "[]"):
+            (self.root / "jobs" / "cccc" / "state.json").write_text(text)
+            self.assert_kept(mine, "查不到暫存目錄")
+
+    def test_background_session_with_a_log(self):
+        """有 jsonl 就不是還沒跑過：查不到暫存目錄照擋，查得到的那個不刪。"""
+        mine, _source = self.background()
+        own = self.copy("claude-501/s/444444444444/scratchpad")
+        (self.projects / "p" / f"{self.BG}.jsonl").write_text('{"type":"user"}\n')
+        self.assert_kept(mine, "查不到暫存目錄")
+        self.log(self.BG, own)
+        self.assert_kept(own, "還開著的 session 的暫存目錄")
+        self.assertIn("已刪除", self.clean(mine)[1])
+
+    def test_service_processes_do_not_block(self):
+        d = self.copy("claude-501/s/123456789012/scratchpad")
+        with mock.patch.object(sc.stall, "running_claude_processes", lambda: [(4242, str(self.root), None), (4343, str(self.root), None)]):
+            with mock.patch.object(sc, "is_service", lambda pid: pid == 4242):
+                self.assert_kept(d, "['4343']")
+            with mock.patch.object(sc, "is_service", lambda pid: True):
+                self.assertIn("已刪除", self.clean(d)[1])
+
+    def test_session_appears_during_checks(self):
+        """檢查期間備用程序被認領：成了查不到的 session，或成了用這個目錄的 session。"""
+        d, real = self.copy("claude-501/s/123456789012/scratchpad"), sc.in_use
+        for scratch, why in ((None, "查不到暫存目錄"), (d, "檢查期間多了要保護的目錄")):
+            def claimed(top):
+                self.live(scratch)
+                return real(top)
+            with self.subTest(why), mock.patch.object(sc, "in_use", claimed):
+                (self.sessions / "1.json").unlink(missing_ok=True)
+                self.assertIn(why, self.clean(d)[1])
+                self.assertTrue(d.exists())
+
     def test_claude_shared_directories(self):
         self.copy("claude-501/s/123456789012/scratchpad")
         self.copy("claude-501/-Users-x/sid")
@@ -355,18 +438,18 @@ class ScratchClean(base.Base):
 
     def test_path_swapped_after_checks(self):
         """檢查完、刪除前，上層被換成 symlink 或本身被換成別的目錄。"""
-        victim, real = self.root / "victim", sc.in_use
+        victim, real = self.root / "victim", sc.changed_since
         (victim / "leaf" / "sub").mkdir(parents=True)
         os.chmod(victim / "leaf" / "sub", 0o500)
 
-        def swap_parent(top):
-            why, par = real(top), os.path.dirname(top)
+        def swap_parent(repo, top, protected):
+            why, par = real(repo, top, protected), os.path.dirname(top)
             os.rename(par, par + ".bak")
             os.symlink(victim, par)
             return why
 
-        def swap_self(top):
-            why = real(top)
+        def swap_self(repo, top, protected):
+            why = real(repo, top, protected)
             os.rename(top, top + ".bak")
             os.mkdir(top)
             return why
@@ -376,7 +459,7 @@ class ScratchClean(base.Base):
                 d = self.copy(f"p{i}{locked}/leaf")
                 if locked:
                     os.chmod(d / "sub", 0o500)
-                with mock.patch.object(sc, "in_use", swap):
+                with mock.patch.object(sc, "changed_since", swap):
                     out = self.clean(d)[1]
                 self.assertIn("刪除失敗", out)
                 self.assertTrue(d.exists())
@@ -420,6 +503,74 @@ class ScratchClean(base.Base):
         (self.wt / ".worktrees" / "result.json").unlink()
         self.write(self.merged)
         self.assertEqual(self.run_main(), (0, "沒有 result.json，沒有暫存副本的宣告：不刪\n"))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "背景服務的形狀只在 macOS 實測過")
+class Service(unittest.TestCase):
+    """ps 的名稱與參數用夾具，socket 與 cwd 是真的 process、真的 lsof。"""
+    HOLD = ("import os,socket,sys\nif sys.argv[1]:\n s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen()\n"
+            "os.chdir(sys.argv[2]); print('ok',flush=True); sys.stdin.read()")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")  # unix socket 路徑長度有上限，$TMPDIR 太長
+        self.addCleanup(tmp.cleanup)
+        self.dir = f"{tmp.name}/0a1b"
+        os.makedirs(self.dir + "/spare")
+        p = mock.patch.object(sc, "SERVICE_DIR", tmp.name + "/[0-9a-f]+")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def check(self, comm, args, sock, cwd, unlink=False):
+        """起一個真的開著 sock 的 process，讓 ps 說它叫 comm、參數是 args。"""
+        p = subprocess.Popen([sys.executable, "-c", self.HOLD, sock, cwd], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            p.stdout.readline()
+            if unlink:
+                os.unlink(sock)
+            real = sc.wcc.run
+            fake = {"comm=": comm, "args=": args}
+            with mock.patch.object(sc.wcc, "run", side_effect=lambda cmd, **k: (0, fake[cmd[2]] + "\n") if cmd[0] == "ps" else real(cmd, **k)):
+                return sc.is_service(p.pid)
+        finally:
+            p.communicate()
+            if sock and os.path.exists(sock):
+                os.unlink(sock)
+
+    def test_daemon(self):
+        sock, exe = self.dir + "/control.sock", "/x/.local/bin/claude"
+        args = exe + " daemon run --origin transient"
+        self.assertTrue(self.check(exe, args, sock, "/"))
+        self.assertFalse(self.check(exe, args, "", "/"))  # 只有參數像
+        self.assertFalse(self.check(exe, args, self.dir + "/other.sock", "/"))
+        self.assertFalse(self.check(exe, exe + " -p daemon run", sock, "/"))
+        self.assertFalse(self.check("node", args, sock, "/"))
+
+    def test_pty_host(self):
+        sock, spare = self.dir + "/spare/ab12.pty.sock", self.dir + "/spare"
+        args = f"claude bg-pty-host --bg-pty-host {sock} 200 50 -- /x/claude --bg-spare y"
+        self.assertTrue(self.check("claude bg-pty-host", args, sock, spare))
+        self.assertFalse(self.check("claude bg-pty-host", args, "", spare))
+        self.assertFalse(self.check("claude", args, sock, spare))
+        self.assertFalse(self.check("claude bg-pty-host", args, self.dir + "/spare/cd34.pty.sock", spare))
+
+    def test_spare(self):
+        sock, spare = self.dir + "/spare/ab12.claim.sock", self.dir + "/spare"
+        args = f"claude bg-spare --bg-spare {sock}"
+        self.assertTrue(self.check("claude bg-spare", args, sock, spare))
+        self.assertFalse(self.check("claude bg-spare", args, "", spare))
+        self.assertFalse(self.check("claude", args, sock, spare))
+        self.assertFalse(self.check("claude bg-spare", args + " more", sock, spare))
+        with socket.socket(socket.AF_UNIX) as other:  # socket 檔在，但開著它的是別的 process
+            other.bind(sock)
+            self.assertFalse(self.check("claude bg-spare", args, "", spare))
+        os.unlink(sock)
+        self.assertFalse(self.check("claude bg-spare", args, sock, "/"))  # 認領後換了 cwd
+        self.assertFalse(self.check("claude bg-spare", args, sock, spare, unlink=True))  # 認領後 socket 檔不見
+
+    def test_gone_process(self):
+        p = subprocess.Popen(["true"])
+        p.wait()
+        self.assertFalse(sc.is_service(p.pid))
 
 
 class Roots(unittest.TestCase):
