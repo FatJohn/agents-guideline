@@ -230,7 +230,7 @@ def parse_result_json(raw):
             return {}, [f"result.json 的 {key!r} 含無效的 Unicode（孤立的 \\ud800–\\udfff 跳脫）"]
     unknown = [k for k in data if k not in JSON_REQUIRED + JSON_OPTIONAL]
     if unknown:
-        problems.append(f"result.json 有模板外的 key：{unknown}；可用的 key 見 worktree-session SKILL §2")
+        problems.append(f"result.json 有模板外的 key：{unknown}；可用的 key 跑 result-check.py --template 看")
     missing = [k for k in JSON_REQUIRED if k not in data]
     if missing:
         problems.append(f"result.json 缺必要欄位：{missing}")
