@@ -10,6 +10,7 @@
 
 ## 2026-12-25
 
+- **Claude Code 背景服務在跑時，清 worktree 照樣刪宣告的暫存副本**（#227）：以前只要把一個 session 放到背景，`scratch-clean.py` 之後每次都保留暫存副本。現在背景服務自己的 process，以及移到背景、還沒跑過任何一輪、查得到原 session 的 session 不再擋；其他查不到暫存目錄的 session 照舊擋。刪除前一刻也會重查一次開著的 session。以前保留下來的副本不會自動補刪。只在 macOS、Claude Code 2.1.358 實測過，形狀對不上就照舊保留。
 - **盤點 session 到 300K 留在原分頁，不再換 session**（#222）：名稱是 `main-<縮寫>-<MMDD>-<n>` 的 Claude session 到 300K 時，改成更新票佇列檔、寫交接卡後照常繼續，由 auto-compact 處理；compact 後會收到「先重讀交接卡與佇列檔」的注入，使用者的授權只認這一輪寫的卡上的逐字原話，舊卡或沒寫到就重新問你。工作 session 與 Codex 照舊換手，你明說要開新 session 時盤點 session 也照舊換手。symlink 安裝 pull 後即生效；名稱不是這個格式的盤點 session 要先 `/rename` 才適用。
 - **usage-review 的 subagent 開始時間改從派工算起**（#223）：以前用紀錄檔的第一筆記錄，牆鐘會算進派工前的時間；`agents`、`reports`、`verifier` 與 `weekly` 的 verifier 輪次改用 Agent 呼叫的時間，`agents` 多 `no_call_agents` 欄（找不到呼叫、仍用第一筆記錄的筆數）。`weekly` 的 `reviews` 表同時修正 code-review fork 漏併的問題，每次 review 的成本會比舊報告高，跟舊期比較要用新版重算基線；不必重跑 extract。
 
