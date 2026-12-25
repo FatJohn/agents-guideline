@@ -80,6 +80,7 @@ allowed-tools: Bash(python3:*), Bash(rg:*), Bash(git:*), Bash(gh:*), Read, Grep,
 - 不替規則文件另寫第二份摘要。
 - 不只讀 lint 套件的規則清單就判 A 類；一律看啟用狀態的實跑輸出。
 - 不碰本工作系統自己的 rules／skills（走 `maintain-guideline`）。
+- 不處理程式碼規則以外的常駐內容。使用者要的是檢查、整理或瘦身整份 `AGENTS.md`／`CLAUDE.md`，沒有特別指程式碼規則時，改照 `<REPO>/docs/agents-md-tidy.md` 做，不跑上面六步。
 
 ## 參考頁
 
