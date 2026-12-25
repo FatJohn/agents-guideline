@@ -24,7 +24,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | session 啟動 | `~/.claude/CLAUDE.md`（含 `@~/.claude/host-facts.md` 匯入）、`~/.claude/rules/judgment.md`、回覆語言 | repo 檔＋`settings.json` 的 `language` | `@import` 缺檔靜默略過；`language` 漏設回預設語言 |
 | session 啟動（只有主對話） | controller 路由卡 `~/.claude/route-card.md`，由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 注入 | 腳本在 repo、登記在 `settings.json` `hooks.SessionStart` | context 裡沒有以 `# Contents of ` 開頭、含 `route-card.md` 的注入；主對話照常跑但沒有派工路由 |
 | 每次工具呼叫 | PreToolUse hook（下節四支）＋ `permissions` 規則 | 腳本在 repo、登記在 `settings.json` `hooks.PreToolUse` | 本該被擋的呼叫直接執行，沒有任何提示 |
-| 每次工具呼叫之後（只有主對話） | `context-size-nudge.sh` 量主對話 context，跨過 300K 時注入一句交接提醒 | 腳本在 repo、登記在 `settings.json` `hooks.PostToolUse` | context 一路長過 300K 都沒有提醒，沒有其他訊號 |
+| 每次工具呼叫之後（只有主對話） | `context-size-nudge.sh` 量主對話 context，跨過 300K 時注入一句提醒：一般 session 交接，盤點 session 留在原分頁 | 腳本在 repo、登記在 `settings.json` `hooks.PostToolUse` | context 一路長過 300K 都沒有提醒，沒有其他訊號 |
 | 派 subagent | `~/.claude/agents/verifier.md` 合約進該 subagent 的 context；`general-purpose`／自訂 agent 繼承全域 `CLAUDE.md` 與 `rules/`，不繼承路由卡；`Explore`／`Plan` 兩者都不繼承 | repo 檔 | 可用 agent 清單裡沒有 `verifier`，Agent 工具報 unknown agent type |
 | skill 觸發 | `~/.claude/skills/<name>/SKILL.md`，description 與任務比對到才載入 | repo 檔 | skill 清單沒有該名字；或清單有、但 controller 沒載就照自己的印象做（issue session 旗標事故就是這個形狀，見下節） |
 
@@ -32,11 +32,11 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 
 | hook | 事件／matcher | 做什麼 | 補的是哪條規則 | 離線測試 |
 |---|---|---|---|---|
-| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話 | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
+| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話；盤點 session compact 之後另加一段「先重讀交接卡與票佇列檔」 | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
 | `block-ci-edit.sh` | `PreToolUse`，`Edit\|Write\|MultiEdit\|NotebookEdit` | 主對話（stdin 沒有 `agent_id`）改 `.github/workflows`／`.github/actions` 時 exit 2 | `docs/dispatch.md` §3「派工合約與回報」：CI／release 設定不靜默自改，先給使用者看 diff | `tests/test-block-ci-edit.sh` |
 | `allow-git-c-projects.sh` | `PreToolUse`，`Bash` | 嚴格形狀的 `git -C <projects 下路徑> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態 | 替代會觸發 Claude Code 警告的 `Bash(git -C * …)` wildcard 規則 | `tests/test-allow-git-c-projects.sh` |
 | `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，`claude -w`（含 `--command "claude -w …"`），或 `orca terminal create --command` 起帶 `-n`／`--name` 的 `claude`，卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
-| `context-size-nudge.sh` | `PostToolUse`（無 matcher） | 主對話（stdin 沒有 `agent_id`）context 到 300K 時以 `additionalContext` 注入一句交接提醒，每跨一個 100K 級距一次 | `docs/dispatch.md` §6「主對話 context 管理」：≥300K 且還有未做的 phase 就寫交接卡、開新 session | `tests/test-context-size-nudge.sh` |
+| `context-size-nudge.sh` | `PostToolUse`（無 matcher） | 主對話（stdin 沒有 `agent_id`）context 到 300K 時以 `additionalContext` 注入一句交接提醒，每跨一個 100K 級距一次 | `docs/dispatch.md` §6「主對話 context 管理」：≥300K 且還有未做的 phase 就寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁 | `tests/test-context-size-nudge.sh` |
 | `clickup-doc-nudge.sh` | `PreToolUse`，`mcp__claude_ai_ClickUp__clickup_(get_document_pages\|update_document_page)` | 主對話（stdin 沒有 `agent_id`）讀頁、寫頁時以 `additionalContext` 注入一句省 context 的做法 | 沒有對應的文字規則，提醒內容只在腳本裡（2026-11-27 量測：主對話 ClickUp 單頁 3 萬多字元、寫後整頁讀回造成 context 大跳躍） | `tests/test-clickup-doc-nudge.sh` |
 | `memory-size-nudge.sh` | `PostToolUse`，`Write\|Edit\|MultiEdit` | Write／Edit 到 `MEMORY.md` 後，達 20,000 bytes 或 160 行時以 `additionalContext` 注入一句整理提醒 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻就整理；寫記憶的 session 在其他專案沒有別的入口讀到這一節 | `tests/test-memory-size-nudge.sh` |
 
@@ -47,7 +47,8 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 - 兩支擋板（`block-ci-edit.sh`、`require-issue-session-model.sh`）只擋，不改寫指令；exit 2 的 stderr 訊息會回到模型，裡面寫著規則出處與正確寫法。
 - 四支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時（`require-issue-session-model.sh` 另含 `awk` 執行失敗）exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
 - `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。`--agent claude` 與 `claude -w` 兩種形狀是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。`orca terminal create --command "claude -n …"` 這個形狀照 shell 的引號規則拆字，引號參數、註解、heredoc 裡的同形狀文字不算；看不到、會放行的寫法至少有：指令藏在變數裡（`--command "$CMD"`）、再包一層 `bash -c`、`orca` 前面有 `timeout 30` 這類前綴指令或重導向、值寫成 `$'…'`、同一條指令前面有 `1 << 3` 這種算術位移。
-- `controller-context.sh` 不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。
+- `controller-context.sh` 印卡片不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。compact 後的盤點 session 那一段要用 `jq`，沒有就只印卡片。
+- `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出來。查不到、檔案壞掉、同一個 id 的名稱不一致時，兩支 hook 都照一般 session 處理。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
 
 為什麼是 hook 不是規則：規則檔都是 advisory context，模型沒載到或沒照做時沒有任何訊號。`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」把這條寫成原則：零例外的事交給 hook。
