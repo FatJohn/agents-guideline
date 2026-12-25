@@ -11,7 +11,7 @@ names or time windows live in this file: everything comes from arguments or from
 Assignment rules (also printed in each report):
   * request level tables (cost, cache, context) use the request time `t`;
   * agent level tables (reports, agents, verifier) assign a subagent to the window of its
-    `first` event and count all of its requests, so one subagent is never split across windows;
+    start (Ctx.agent_start) and count all of its requests, so one subagent is never split across windows;
   * dispatch / controller use the time of the Agent call, the edit or the bash write.
 """
 from __future__ import annotations
@@ -219,7 +219,7 @@ class Ctx:
         return [r for r in self.reqs if win.has(r["t"])]
 
     def agents_in(self, win):
-        return [a for a in self.agents.values() if win.has(a["first"])]
+        return [a for a in self.agents.values() if win.has(self.agent_start(a))]
 
     def calls_in(self, win):
         """[(sid, tool_use_id, call)] with the call time inside the window."""
@@ -250,6 +250,11 @@ class Ctx:
         """The Agent call that started this subagent, or {}."""
         s = self.sessions.get(a["sid"])
         return (s["agent_calls"].get(a.get("tool_use_id")) if s else None) or self.call_by_agent.get(a["id"]) or {}
+
+    def agent_start(self, a):
+        """The Agent call time; without a call, the first record. A subagent file can open with parent records copied
+        with their old timestamps, so the first record may be long before the dispatch (caveats 32)."""
+        return self.agent_call(a).get("t") or a["first"]
 
     def agent_note(self, a):
         """The notification of the Agent call that started this subagent, or None."""
@@ -726,15 +731,16 @@ def cmd_agents(ctx, win, args):
     for k, lst in sorted(by_type.items(), key=lambda kv: (-sum(ctx.agent_cost.get(a["id"], 0.0) for a in kv[1]), kv[0])):
         reqs = [a["requests"] for a in lst]
         tools = [sum(a.get("tools", {}).values()) for a in lst]
-        wall = [(ep(a["last"]) - ep(a["first"])) / 60 for a in lst]
+        wall = [(ep(a["last"]) - ep(ctx.agent_start(a))) / 60 for a in lst]
         usd = [ctx.agent_cost.get(a["id"], 0.0) for a in lst]
         tok = [n["subagent_tokens"] for n in (ctx.agent_note(a) for a in lst) if n and n.get("subagent_tokens") is not None]
         rows.append([k, len(lst), ri(median(reqs)), ri(pct(reqs, 0.9)), ri(median(tools)), ri(pct(tools, 0.9)),
-                     median(wall), pct(wall, 0.9), sum(usd), median(usd), pct(usd, 0.9), ri(median(tok))])
+                     median(wall), pct(wall, 0.9), sum(usd), median(usd), pct(usd, 0.9), ri(median(tok)), sum(1 for a in lst if not ctx.agent_call(a))])
     cols = ["type", "agents", "reqs_median", "reqs_p90", "tools_median", "tools_p90", "wall_min_median", "wall_min_p90",
-            "cost_usd", "cost_median_usd", "cost_p90_usd", "notif_tokens_median"]
+            "cost_usd", "cost_median_usd", "cost_p90_usd", "notif_tokens_median", "no_call_agents"]
     return [table("agents", "每種 subagent 的規模（依總成本排序）", cols, rows,
-                  "依 subagent 開始時間歸窗口；wall＝last−first（被續用的 agent 含等待時間）。tools＝工具呼叫總數（含 SubagentHandback）。"
+                  "依 subagent 開始時間歸窗口；開始時間＝Agent 呼叫（派工）的時間，wall＝從它到最後一筆記錄（被續用的 agent 含等待時間）。"
+                  "no_call_agents＝找不到 Agent 呼叫的 subagent 數（例如 code-review 的 fork），改用第一筆記錄當開始時間，wall 可能偏大。tools＝工具呼叫總數（含 SubagentHandback）。"
                   "notif_tokens_median＝task-notification 的 subagent_tokens 中位數（killed 或沒有 usage 的不算）。")]
 
 
@@ -780,6 +786,13 @@ def is_fork(ctx, a):
             and (not desc or desc.startswith("/code-review")))
 
 
+def fork_start(ctx, a):
+    """A fork has no Agent call to start from, and its first record may be a parent record copied with its old timestamp
+    (caveats 32), so take its first request."""
+    reqs = ctx.agent_reqs.get(a["id"])
+    return reqs[0]["t"] if reqs else a["first"]
+
+
 def fork_parents(ctx):
     """{fork agent id: parent agent id}. The built-in code-review skill usually forks a general-purpose subagent that has
     no Agent call in the main thread. A fork is folded into a general-purpose Agent call of the same session that was in
@@ -794,8 +807,8 @@ def fork_parents(ctx):
     for lst in calls.values():
         lst.sort()
     out, has_fork = {}, set()
-    for a in sorted((a for a in ctx.agents.values() if is_fork(ctx, a)), key=lambda a: a["first"]):
-        t = ep(a["first"])
+    for a in sorted((a for a in ctx.agents.values() if is_fork(ctx, a)), key=lambda a: fork_start(ctx, a)):
+        t = ep(fork_start(ctx, a))
         live = [aid for st, en, aid in calls.get(a["sid"], []) if st <= t <= en]
         if not live:
             continue
@@ -908,7 +921,7 @@ def cmd_weekly(ctx, win, args):
                         "ctx＝inp+cw+cr。sessions_crossed＝至少一個主對話 request 的 ctx ≥ 門檻的 session；"
                         "reqs_at_or_above_median＝這些 session 裡 ctx ≥ 門檻的 request 數中位。"))
 
-    vers = sorted((a for a in ctx.agents_in(win) if "verifier" in ctx.agent_type(a)), key=lambda a: a["first"])
+    vers = sorted((a for a in ctx.agents_in(win) if "verifier" in ctx.agent_type(a)), key=ctx.agent_start)
     first = [a for a in vers if (card_of(a) or (None, None, 0))[2] == 1]
     by_s = collections.defaultdict(list)
     for a in vers:
@@ -1107,7 +1120,7 @@ def fresh_coverage(ctx, key, merged, links):
             elif stype == "general-purpose" and REVIEW_RE.search((c.get("description") or "") + " " + (c.get("prompt_head") or "")):
                 kinds.add("code-review")
         for a in ctx.agents.values():
-            if a["sid"] == sid and a["first"] <= merged and is_fork(ctx, a):
+            if a["sid"] == sid and is_fork(ctx, a) and fork_start(ctx, a) <= merged:
                 kinds.add("code-review")  # a code-review fork, folded into any in-flight call or typed in the main thread
         kinds_by_sid[sid] = kinds
     dedicated = [sid for sid in sids if len(ctx.sessions[sid].get("prs") or []) == 1]
