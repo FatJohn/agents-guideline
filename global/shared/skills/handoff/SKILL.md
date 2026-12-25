@@ -5,7 +5,7 @@ description: 交接的四張固定卡，Claude 與 Codex 共用：派工 brief �
 
 # handoff — 四張固定卡
 
-交接格式固定，欄位不增不減，讓收的人不必重讀對話。誰在什麼時候用：§1 controller 派工、§2 subagent 回報、§3 verifier 回報、§4 session 收尾或交給另一個 agent；§5 寫給使用者的回報裡，待決選擇怎麼分「直接做」與「要問」、題目怎麼寫。為什麼要這些欄位、缺欄怎麼處理，見 `<REPO>/docs/dispatch.md` §3『派工合約與回報』、§2『修正與驗收輪次』（Codex 對應：`<REPO>/global/codex/rules/dispatch.md`）。issue session 的 brief 與 result 欄位另見 `~/.claude/skills/worktree-session/SKILL.md` §2。
+交接格式固定，欄位不增不減，讓收的人不必重讀對話。誰在什麼時候用：§1 controller 派工、§2 subagent 回報、§3 verifier 回報、§4 session 收尾或交給另一個 agent；§5 寫給使用者的回報裡，待決選擇怎麼分「直接做」與「要問」、題目怎麼寫。為什麼要這些欄位、缺欄怎麼處理，見 `<REPO>/docs/dispatch.md` §3『派工合約與回報』、§2『修正與驗收輪次』（Codex 對應：`<REPO>/global/codex/rules/dispatch.md`）。issue session 的 brief 與 result 欄位另見 `~/.claude/skills/worktree-session/SKILL.md` §2（result 的格式跑 `python3 <REPO>/scripts/result-check.py --template` 看）。
 
 ## 1. brief 卡
 

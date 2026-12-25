@@ -50,13 +50,13 @@ RULES = f"""寫到 <worktree>/.worktrees/result.json，寫完在 worktree 內跑
 會被擋：
 - 不是合法 JSON、開頭有 BOM、同一個 key 寫兩次、模板外的 key（分大小寫）、值不是字串（Dirty 也寫成 "0"）。多行的值在字串裡用 \\n 換行。
 - 缺 key。可省略的只有：{"、".join(k for k in TEMPLATE_KEYS if k in wcc.JSON_OPTIONAL and k != wcc.SCRATCH_KEY)}。
-- 下列值逐字比對，前後不能多空白或註解：Status 只能是上列其中一個；Pending authorization、Blocker 只能是{"或".join(f"「{v}」" for v in wcc.FIXED_VALUES)}；{wcc.SCRATCH_KEY} 只能是「無」或每行一個絕對路徑；Worktree 要等於這個 worktree。
+- 下列值逐字比對，前後不能多空白：Status 只能是上列其中一個；Pending authorization、Blocker 只能是{"或".join(f"「{v}」" for v in wcc.FIXED_VALUES)}，不能加說明；{wcc.SCRATCH_KEY} 只能是「無」或每行一個絕對路徑；Worktree 要等於這個 worktree。
 - Issue 空白或 unknown；Open questions 不是「無」而兩個旗標都是「無」；同時有 result.md。
 
 容易填錯：
-- done＝這個 session 沒有要做的事、也沒有等使用者的題。PR 還開著也寫 done，PR 的 merge 不列進 Open questions；走條件式 merge 的 PR 在 merge 前維持 working。之後又要動手就先改回 working。
-- {wcc.SCRATCH_KEY} 列的目錄清 worktree 時會被刪；要留的先搬走，外面有 checkout 靠它的 git 資料時不要列。
-- ignored 檔預設隨 worktree 刪，寫在 Notes 留不住，只認 Keep ignored。
+- done＝這個 session 沒有要做的事、也沒有等使用者的題。PR 還開著也寫 done，PR 的 merge 不列進 Open questions；走條件式 merge 的 PR 在 merge 前維持 working，判定交給使用者 merge 時照寫 done。之後又要動手就先改回 working。
+- {wcc.SCRATCH_KEY} 每行只寫路徑：加註解或用逗號併列，檢查擋不到，但會被當成另一個路徑，真的那份留在磁碟上。列的目錄清 worktree 時會被刪；要留的先搬走，外面有 checkout 靠它的 git 資料時不要列。
+- ignored 檔預設隨 worktree 刪，寫在 Notes 留不住。Keep ignored 只擋沒問過使用者的清理，使用者說做完或授權清時照刪：要長久留的先 commit 或搬出 worktree，位置寫在 Notes。沒有要留的只寫「無」，不加說明。
 - 有確定可丟的憑證形狀 ignored 檔（.env*、*.pem、*.key 等）才加 "{wcc.OPTIONAL[0]}"：相對路徑、逐檔列、逗號分隔。
 - 其他欄填不出來寫 unknown＋原因，不留空。"""
 
