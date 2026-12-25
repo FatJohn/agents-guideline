@@ -42,7 +42,8 @@ mkdir "$state.b$band" 2>/dev/null || exit 0
 echo "$band" > "$state" || exit 0
 
 if inventory=$(bash "$(dirname "$0")/inventory-session-name.sh" "$sid"); then
-  msg="主對話 context 約 $((ctx / 1000))K（門檻 $((threshold / 1000))K）。你是盤點 session（${inventory}），留在這個分頁繼續，不換 session：做到目前段落結束，先更新票佇列檔（專案有的話），再寫 session 交接卡（handoff skill §4「盤點 session 到門檻」，使用者的授權寫逐字原話與對象），寫完照常繼續，context 滿了由 auto-compact 處理。監看不用停。之後到 compact 前，狀態或授權有變就更新卡。只有使用者明說要開新 session 接手時才換手。依據：<REPO>/docs/dispatch.md §6。"
+  card=${inventory#*$'\n'}; inventory=${inventory%%$'\n'*}
+  msg="主對話 context 約 $((ctx / 1000))K（門檻 $((threshold / 1000))K）。你是盤點 session（${inventory}），留在這個分頁繼續，不換 session：做到目前段落結束，先更新票佇列檔（專案有的話），再把 session 交接卡寫到你自己的檔 ${card}（handoff skill §4「盤點 session 到門檻」，不交給 remember plugin；使用者的授權寫逐字原話與對象），寫完照常繼續，context 滿了由 auto-compact 處理。監看不用停。之後到 compact 前，狀態或授權有變就更新卡。只有使用者明說要開新 session 接手時才換手。依據：<REPO>/docs/dispatch.md §6。"
 else
   msg="主對話 context 約 $((ctx / 1000))K（門檻 $((threshold / 1000))K）。還有未做的 phase 時：做到目前段落結束，寫 session 交接卡（handoff skill §4），照 worktree-session references/cli.md「接手 session」自己啟動新 session 接手剩下的 phase 並 read-back，再告訴使用者到哪個分頁繼續，不必等使用者開口；不派 subagent 代做。沒有未做的 phase 就照常收尾。依據：<REPO>/docs/dispatch.md §6。"
 fi

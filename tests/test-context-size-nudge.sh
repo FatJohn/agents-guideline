@@ -113,12 +113,14 @@ usage 0 305000 0 > "$T"
 generic='主對話 context 約 305K（門檻 300K）。還有未做的 phase 時：做到目前段落結束，寫 session 交接卡（handoff skill §4），照 worktree-session references/cli.md「接手 session」自己啟動新 session 接手剩下的 phase 並 read-back，再告訴使用者到哪個分頁繼續，不必等使用者開口；不派 subagent 代做。沒有未做的 phase 就照常收尾。依據：<REPO>/docs/dispatch.md §6。'
 session(){ printf '{"pid":%s,"sessionId":"%s","name":"%s"}' "$1" "$2" "$3" > "$S/$1.json"; }
 text(){ rm -rf "$tmp/state"; printf '{"session_id":"sid-1","transcript_path":"%s"}' "$T" |
-  HOME="$tmp/home" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext'; }
+  CLAUDE_PROJECT_DIR="$tmp" HOME="$tmp/home" CLAUDE_CTX_NUDGE_STATE="$tmp/state" bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext'; }
 session 900 other-sid 'sub-ag-other'
 for n in 'main-ag-1225-1' 'main-ag-1225-1(3)'; do
   session 101 sid-1 "$n"; out=$(text)
   case "$out" in *"你是盤點 session（${n}）"*"留在這個分頁繼續"*"票佇列檔"*"session 交接卡"*"auto-compact"*) ok=0;; *) ok=1;; esac
   check "inventory name $n: stay-in-place text" "$ok"
+  case "$out" in *"你自己的檔 $tmp/.worktrees/handoff/${n}.md（"*) ok=0;; *) ok=1;; esac
+  check "inventory name $n: full path of its own card" "$ok"
   case "$out" in *啟動新*|*"接手剩下"*) ok=1;; *) ok=0;; esac
   check "inventory name $n: does not ask for a new session" "$ok"
 done
