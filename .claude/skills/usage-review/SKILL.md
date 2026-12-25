@@ -47,14 +47,14 @@ python3 <SK>/scripts/report.py dispatch --data "$TMPDIR/ur-data.json" \
 | `dispatch` | Agent 呼叫的參數組合；錯誤數；notification status；平行度（連通的在途區間） | 在途區間是近似值 |
 | `controller` | 主對話 Edit／Write 與 Bash 寫檔 vs 派工數（逐專案目錄）；worker 交回後到下一個 verifier 派出前的改檔次數（只有含 worker 派工的 session 才有值） | Bash 寫檔與「交回後」皆為啟發式 |
 | `verifier` | verifier 判定分布與各自成本；`(invalid-fields)` 按缺漏原因分組 | 判定讀判定卡第二行的欄位行（`card_line`）；缺或不合法歸 `(invalid-fields)`，欄位行上線前的舊回報全在這類 |
-| `agents` | 每種 subagent 的 request 數、工具數、牆鐘、成本（中位／P90）、通知 token 中位 | |
+| `agents` | 每種 subagent 的 request 數、工具數、牆鐘（從派工算起）、成本（中位／P90）、通知 token 中位、找不到 Agent 呼叫的筆數 | |
 | `sessions` | 最貴前 N 個 session（含 subagent 成本）、ctx 中位、派工數、人類訊息數 | 人類訊息只算 `human`＋`ask_answer` |
 | `weekly` | 每週規則效果：$/PR、PR/h、$/h、token／request／Agent 呼叫每 PR、主對話與 subagent 每 PR；主對話 ctx 對門檻（跨過的 session、這些 session 裡 ctx ≥ 門檻的 request 數中位、≥門檻占主對話成本）；verifier 判定、首輪 OPEN、機械結案後又派 delta；verifier 與 fresh review 按 model 的每次成本與每 session 輪數；判定卡欄位缺漏原因；主對話按 model family 的成本、占比與 session 數；監看叫醒（事件、到期重掛、背景監看結束）的輪數、request、成本、每牆鐘小時與每 PR；接手門檻模擬 | 專屬旗標 `--prs`、`--ctx-threshold`、`--sim-threshold`；判定與首輪（`輪次=1`）讀判定卡欄位行，欄位缺或不合法另計 `invalid_fields`；review 分類、fork 歸屬是啟發式，模擬是粗估 |
 | `human` | 人工訊息按週：人工訊息數、merge 放行（另標條件句）／「做完」／清或關的則數與占比、每個 merge 放行與每個 merge 的 PR 對應的人工訊息數、brief 與盤點轉發（含提到交付檔 result.md／result.json 的）；merge 放行前等待的中位與 p90；編號決策項目分接受／有改／反問，另按題目分授權／範圍外／其餘，報每個 merge 放行與每個 merge 的 PR 的總項數與扣掉授權題、範圍外題後的項數；清理檢查分自動與使用者授權的通過率與被擋原因；給留言檔時加外部 review 行內留言 | extract 要加 `--human-text`；專屬旗標 `--samples`、`--prs`、`--review-comments`、`--author`；分類全是啟發式 |
 | `skills` | 各 skill 與各檔的載入次數（Skill 工具／讀檔／compact 後重新注入）、同一段 context 內的重複載入、估算的寫入與後續重讀成本、占窗口總成本比例 | token 由字元數估算，Bash 讀檔的歸屬是啟發式，見 `references/caveats.md`「H」；不含固定注入的 skill 清單，也不含 skill 引發的後續工作 |
 | `escapes` | 漏網：窗口內 merge 的原 PR，有多少在 N 天內被引用它的 fix／revert PR 改到同一批檔；比率（全部與已滿 N 天的 mature 兩種）、依 merge 前 fresh 驗收涵蓋（verifier／code-review／none／unknown）分組、逐筆清單與留給人填的 `should_catch` 欄 | 專屬旗標 `--prs`（必填）、`--fix-days`、`--as-of`、`--author`；性質判定、引用、涵蓋都是啟發式，命中要人工判 |
 
-歸屬規則：request 級表格（cost、cache、context）用 request 時間；`skills` 的次數用載入時間、成本用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
+歸屬規則：request 級表格（cost、cache、context）用 request 時間；`skills` 的次數用載入時間、成本用 request 時間；agent 級表格（reports、agents、verifier）用 subagent 的開始時間（Agent 呼叫的時間，找不到呼叫時用第一筆記錄，見 `references/caveats.md` 第 32 條）並計入它全部的 request，不會被窗口切成兩半；dispatch、controller 用 Agent 呼叫、改檔的時間。`weekly` 各表分別照這三種：成本與 context 用 request 時間，verifier 輪次用 subagent 開始時間，review 每次成本用 Agent 呼叫時間。`escapes` 用原 PR 的 merge 時間。`human` 用訊息與清理檢查呼叫的時間，週以顯示時區的週一起算。
 
 ## 每週規則效果（`weekly`）
 

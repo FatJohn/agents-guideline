@@ -72,7 +72,7 @@ extract.py [--root ~/.claude/projects] --since ISO [--until ISO] [--tz +08:00]
 | `type` | 角色。判定順序：主對話 `Agent` 呼叫的 `subagent_type`（經 `meta.json.toolUseId` 或 `agent_id` 連結）→ `meta.json.agentType` → `"unknown"` |
 | `meta_type`、`retyped` | `meta.json` 記的 `agentType`；`retyped` 為 true＝有 `meta_type` 且與 `type` 不同（agent 定義被刪後 meta 會被改記成 `general-purpose`） |
 | `model_meta`、`description`、`tool_use_id` | `meta.json` 的 `model`、`description`（缺則取呼叫的）、`toolUseId`（缺則由 `agent_id` 反查） |
-| `first`、`last`、`requests` | 窗口內事件最早／最晚時間；歸屬於它的 req 數 |
+| `first`、`last`、`requests` | 窗口內事件最早／最晚時間；歸屬於它的 req 數。`first` 可能早於派工，不可當開始時間（`caveats.md` 第 32 條） |
 | `prompt_chars` | 第一則 user 訊息（派工 prompt）長度 |
 | `final_chars`、`final_head` | 最終報告的長度與前 400 字：有 `SubagentHandback` 呼叫時取其 `message`，否則取最後一段非空 assistant 文字 |
 | `card_line` | type 含 `verifier` 時為同一份最終報告的第二行（不受 400 字截斷，最多 300 字）：判定卡的欄位行，見 `global/shared/skills/handoff/SKILL.md` §3；其他角色與只有一行的報告為空字串；舊版 extract 的輸出沒有這個鍵 |

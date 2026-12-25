@@ -360,12 +360,32 @@ class ReportTests(unittest.TestCase):
         rows_ = {r["type"]: r for r in rows(self.rep("agents"), "agents")}
         w = rows_["worker"]
         self.assertEqual((w["agents"], w["reqs_median"], w["tools_median"]), (1, 3, 5))
-        self.assertAlmostEqual(w["wall_min_median"], 10.5)          # 00:10:00 -> 00:20:30
+        self.assertAlmostEqual(w["wall_min_median"], 15.5)          # dispatched 00:05:00 -> 00:20:30
         self.assertAlmostEqual(w["cost_usd"], 0.00532, places=9)
         self.assertEqual(w["notif_tokens_median"], 5000)
         v = rows_["verifier"]
         self.assertEqual(v["agents"], 4)
         self.assertEqual(v["notif_tokens_median"], 7000)            # only ag2 has a matching Agent call
+
+    def test_subagent_starts_at_the_agent_call_not_at_an_earlier_first_record(self):
+        # a subagent file can open with parent records that keep their old timestamps: 10 minutes before the call here
+        data = copy.deepcopy(self.data)
+        data["agents"]["ag2"].update(first=ts("00:00:00"), last=ts("00:14:00"))      # tu2 is called at 00:10:00
+        data["agents"] = {"ag2": data["agents"]["ag2"]}
+        wins = ["before=2031-01-01T00:00..2031-01-02T00:05", "after=2031-01-02T00:05..2031-01-03T00:00"]
+        rep = report.make_report(data, "agents", tz="UTC", windows=wins)
+        self.assertEqual(rows(rep, "agents", 0), [])
+        v = rows(rep, "agents", 1)[0]
+        self.assertAlmostEqual(v["wall_min_median"], 4.0)
+        self.assertEqual((v["agents"], v["no_call_agents"]), (1, 0))
+
+    def test_subagent_without_an_agent_call_is_listed_counted_and_starts_at_its_first_record(self):
+        data = copy.deepcopy(self.data)
+        data["agents"]["ag3"]["last"] = ts("00:57:00")                               # first record 00:50:00, no call
+        data["agents"] = {k: data["agents"][k] for k in ("ag2", "ag3")}
+        v = rows(report.make_report(data, "agents", tz="UTC"), "agents")[0]
+        self.assertEqual((v["agents"], v["no_call_agents"]), (2, 1))
+        self.assertAlmostEqual(v["wall_min_median"], (2 + 7) / 2)                    # ag2 00:10 -> 00:12, ag3 7 min
 
     # -- dispatch ---------------------------------------------------------------
 
@@ -713,6 +733,11 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(by[("review", "opus")]["calls"], 2)   # tu10 has no subagent_type; the agent's type decides
         self.assertAlmostEqual(by[("review", "opus")]["cost_usd"], 0.07, places=9)
 
+    def test_fork_with_a_first_record_older_than_the_call_is_still_folded(self):
+        data = make_weekly_data()
+        data["agents"]["ag8"]["first"] = ts("02:50:00")    # copied parent record; tu9 is called at 03:00:00
+        self.assertEqual(report.fork_parents(report.Ctx(data)), {"ag8": "ag7"})
+
     def test_review_regex_needs_word_boundaries(self):
         self.assertIsNone(report.REVIEW_RE.search("refresh the preview cache"))
         self.assertIsNotNone(report.REVIEW_RE.search("Fresh code-review of PR-1"))
@@ -900,6 +925,14 @@ class EscapesTests(unittest.TestCase):
         prs[1]["files"] = None   # #2, the fix of #1
         s = rows(esc_rep(self.data, prs=prs), "summary")[0]
         self.assertEqual((s["with_fix"], s["no_file_list"], s["followups_no_file_list"]), (2, 0, 1))
+
+    def test_a_fork_that_ran_after_the_merge_does_not_count_even_if_its_first_record_is_older(self):
+        data = copy.deepcopy(self.data)                                              # PR #1 merged at 01:00
+        data["agents"]["ag10"] = dict(agent("ag10", "general-purpose", "00:55:00", "01:12:00", 1, None, 100, "fork"),
+                                      description="/code-review")
+        data["reqs"].append(req("01:10:00", SID_A, "ag10", "general-purpose", OPUS, 0.02, inp=5000))
+        hits = {r["original"]: r["fresh_coverage"] for r in rows(esc_rep(data), "escapes")}
+        self.assertEqual(hits[f"{REPO}#1"], "verifier")
 
     def test_a_code_review_fork_folded_into_a_non_review_call_still_counts(self):
         data = copy.deepcopy(self.data)
