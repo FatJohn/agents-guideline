@@ -103,6 +103,10 @@ done
 out=$(printf '{}' | env -u CLAUDE_ENV_FILE HOME="$tmp/home" CLAUDE_ROUTE_CARD="$tmp/card.md" bash "$HOOK" 2>&1)
 [ "$out" = "$plain" ]; check "env file unset: card only" "$?"
 CLAUDE_ENV_FILE="$tmp/env2.sh" CLAUDE_ROUTE_CARD="$tmp/nope.md" bash "$HOOK" </dev/null; [ -s "$tmp/env2.sh" ]; check "env file written even without a card" "$?"
+for os in msys cygwin; do
+  out=$(OSTYPE=$os run_env "$tmp/win.sh" startup)
+  [ "$out" = "$plain" ] && [ ! -e "$tmp/win.sh" ]; check "$os: nothing written, card only" "$?"
+done
 # same shape as the Bash tool: preamble, then the env file text, then eval of the command
 probe='g() { echo hi; }; g; echo '"$tmp"'/none-*.zzz && echo done'
 want="hi"$'\n'"$tmp/none-*.zzz"$'\n'"done"

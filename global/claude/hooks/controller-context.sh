@@ -7,8 +7,10 @@
 # 登記方式見 docs/install.md「SessionStart hook：注入 controller 路由卡」。
 # 印卡之前先往 CLAUDE_ENV_FILE 寫一行：Bash 工具用 zsh 時拿掉使用者的 alias、萬用字元沒有符合的檔案時原樣傳給指令（同 bash）。
 # 不用 nullglob：樣式整個消失會讓 `ls *.x` 改列目前目錄、`cat *.x` 改等 stdin。寫不進去就略過，照常印卡。
+# Windows（OSTYPE 是 msys／cygwin）不寫：環境檔有一行不是單純賦值，PowerShell 工具就收不到任何 hook 寫的變數。
 env_line='[ -z "${ZSH_VERSION:-}" ] || { unalias -a; setopt nonomatch; }'
-if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+case "${OSTYPE:-}" in msys*|cygwin*) env_line=;; esac
+if [ -n "$env_line" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   { grep -qxF -- "$env_line" "$CLAUDE_ENV_FILE" || printf '%s\n' "$env_line" >> "$CLAUDE_ENV_FILE"; } 2>/dev/null
 fi
 card="${CLAUDE_ROUTE_CARD:-$HOME/.claude/route-card.md}"
