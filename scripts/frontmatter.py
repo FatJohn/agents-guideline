@@ -1,5 +1,5 @@
 """給腳本讀的檔頭：第一行 `---` 到下一個 `---`，中間每行一個 `key: value`，值一律是字串。
-不變量：只收這個 YAML 子集，也就是收下的值跟 YAML 讀出來的文字相同；巢狀、清單、引號、註解這類其他寫法一律報錯並指出行號，不猜。"""
+不變量：收下的值要跟 YAML 讀出來的文字相同；巢狀、清單、引號、註解這類不支援的寫法報錯並指出行號，不猜。"""
 import re
 
 FENCE = "---"
@@ -13,13 +13,16 @@ class FrontmatterError(ValueError):
 
 
 def parse(text, allowed):
-    """回傳 {key: (值, 行號)}；第一行不是 `---`（沒有 frontmatter）回 None；寫錯丟 FrontmatterError。"""
+    """回傳 {key: (值, 行號)}；開頭沒有 `---`（沒有 frontmatter）回 None；寫錯丟 FrontmatterError。"""
     lines = text.removeprefix("\ufeff").removesuffix("\n").split("\n")
     if lines[0].rstrip() != FENCE:
+        first = next((i for i, line in enumerate(lines, 1) if line.strip()), 1)
+        if lines[first - 1].strip() == FENCE:
+            raise FrontmatterError(first, f"`{FENCE}` 要在檔案第一行、行首不空格，刪掉前面的空行或空白")
         return None
     fields = {}
     for no, raw in enumerate(lines[1:], 2):
-        line = raw.rstrip()
+        line = raw.rstrip(" \t\r")
         if line == FENCE:
             return fields
         m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?", line)
@@ -33,7 +36,7 @@ def parse(text, allowed):
             raise FrontmatterError(no, f"{key} 重複，第 {fields[key][1]} 行已經有了，刪掉一行")
         if not value:
             raise FrontmatterError(no, f"{key} 是空的，在同一行的冒號後面補上值")
-        if value.startswith(RESERVED) or value == "-" or re.search(r"[ \t]#|:(?:[ \t]|$)", value):
-            raise FrontmatterError(no, f"{key} 的值 {value[:60]!r} 用了不支援的寫法；直接寫文字，不加引號、清單、註解，值裡不放「: 」")
+        if value.startswith(RESERVED) or value in ("-", "?") or not value.isprintable() or re.search(r"[ \t]#|:(?:[ \t]|$)", value):
+            raise FrontmatterError(no, f"{key} 的值 {value[:60]!r} 用了不支援的寫法；直接寫文字，不加引號、清單、註解，值裡不放「: 」、tab 與全形空格")
         fields[key] = (value, no)
     raise FrontmatterError(1, f"frontmatter 沒有結尾，在最後一個欄位的下一行補 `{FENCE}`")

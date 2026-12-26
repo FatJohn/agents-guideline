@@ -28,9 +28,13 @@ class Parse(unittest.TestCase):
                 self.assertEqual(fm.parse(f"---\nissue: {v}\n---\n", KEYS)["issue"][0], v)
 
     def test_no_frontmatter(self):
-        for text in ("", "# Brief\n\n---\nissue: 1\n---\n", "\n---\nissue: 1\n---\n", "----\nissue: 1\n"):
+        for text in ("", "# Brief\n\n---\nissue: 1\n---\n", "----\nissue: 1\n"):
             with self.subTest(text=text):
                 self.assertIsNone(fm.parse(text, KEYS))
+
+    def test_not_on_the_first_line(self):
+        self.bad("\n \n---\nissue: 1\n---\n", 3, "檔案第一行")
+        self.bad(" ---\nissue: 1\n---\n", 1, "行首不空格")
 
     def test_bom_does_not_hide_frontmatter(self):
         self.assertEqual(fm.parse("\ufeff---\nissue: 1\n---\n", KEYS)["issue"][0], "1")
@@ -55,7 +59,7 @@ class Parse(unittest.TestCase):
 
     def test_unsupported_value(self):
         for v in ("[1, 2]", "{a: 1}", '"1"', "'1'", "|", ">-", "- 1", "-", "&a 1", "*a", "!x 1", "# 空", "1 # 註解", "a: b", "a:",
-                  "`x`", "@x", "%x", "~", ",x", "? x"):
+                  "`x`", "@x", "%x", "~", ",x", "? x", "?", "1\u3000", "1\u00a0", "a\tb", "a\x01b"):
             with self.subTest(v=v):
                 self.bad(f"---\nissue: {v}\n---\n", 2, "不支援的寫法")
 

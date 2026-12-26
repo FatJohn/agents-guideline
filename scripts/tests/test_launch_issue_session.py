@@ -352,6 +352,9 @@ class BriefFrontmatter(Base):
     def test_syntax_error_is_refused_even_with_flags(self):
         self.refused(fm_brief(*FM_OK, "model: opus"), 5, "'model'", "--base", "origin/x", "--abbr", "zz")
 
+    def test_blank_line_before_it_does_not_skip_the_issue_check(self):
+        self.refused("\n" + fm_brief("issue: 99", *FM_OK[1:]), 2, "檔案第一行", "--base", "origin/x", "--abbr", "zz")
+
     def test_values_the_script_cannot_use(self):
         self.refused(fm_brief("issue: 43", *FM_OK[1:]), 2, "--issue '42'")
         self.refused(fm_brief(FM_OK[0], "base_ref: origin/main（abc1234）", FM_OK[2]), 3, "只寫 ref 本身")
