@@ -52,7 +52,14 @@ controller 自己做實作、修 bug、重構、正式文件與規劃；subagent
 
 ### Issue brief 草稿
 
-盤點依 worktree-session §2 判斷是否需要查資料。需要時先確認主 checkout 的 `.worktrees/briefs/` 是實體目錄，缺少時由主對話在確認父目錄無連結後建立。確認無其他寫入者，用 delegation-templates.md 模板 C 派一批，直到子任務結束前主對話停止寫入。結束後核對指定路徑、草稿內容與 git status，再由主對話處理待決與授權。若中斷或有部分草稿，先確認寫入已停止並讀回，不覆蓋來路不明的檔案。
+Codex 先依 worktree-session §2 的 brief 欄位與盤點 context 做一次有界分流，不為了決定是否派工而先讀完票全文或 source。優先使用已在 context 的使用者決定、票佇列／標題、既有 session 或 open PR 線索；需要定位時只對候選路徑用 `rg`、`sed -n` 或等價的有界讀取。這是預估分流，不設固定 token、檔案數或字數門檻：
+
+- **簡單單票**：票的目標、使用者決定、base／session 狀態與候選檔案已足夠，且不需要查證或只需短查／一次定位，主對話直接寫 brief。
+- **需查資料的多票**：兩張以上的票需要查票、source、open PR 或共用觸點時，同一批只派一個 named `brief_writer`，不一票一個；若已有資料足夠，仍由主對話直接寫。
+- **重查詢單票**：只有在已有線索顯示預期要讀大量 source 或做跨檔歸納，且有界定位無法在主對話完成時，才派一個 named `brief_writer`。
+- **資料或角色不足**：已具足資料、不需查證，或無法確認符合合約的 named role、model／effort／permission runtime evidence 時，主對話自寫；不改用 generic `default` 或 direct CLI 代寫。
+
+派工只移交查資料與草稿整理，不移交授權；主對話仍須讀回草稿、填 `## 授權`，並保留 single-writer。需要派工時先確認主 checkout 的 `.worktrees/briefs/` 是實體目錄，缺少時由主對話在確認父目錄無連結後建立；確認無其他寫入者後，用 delegation-templates.md 模板 C 派一批，指定路徑只能排他新建。直到子任務結束前主對話停止寫入那些路徑，結束後核對指定路徑、草稿內容與 git status；若中斷或有部分草稿，先確認寫入已停止並讀回，不覆蓋來路不明的檔案。
 
 ### Controller 工作迴圈
 
