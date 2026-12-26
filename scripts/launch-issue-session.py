@@ -6,6 +6,7 @@ brief 送達確認，每個 issue 印一行結果。
 brief 只在連續兩次讀回都只見空提示時補送且最多一次、不替使用者回答信任資料夾的對話框、
 任一個 issue 的參數有誤就整批都不起。"""
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -18,6 +19,11 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+spec = importlib.util.spec_from_file_location("frontmatter", Path(__file__).resolve().parent / "frontmatter.py")
+frontmatter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(frontmatter)
+
+BRIEF_KEYS = ("issue", "base_ref", "report_to")
 DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "medium"
 ORCA = os.environ.get("LAUNCH_ISSUE_SESSION_ORCA", "orca")
@@ -229,11 +235,34 @@ def build_parser():
     ap.add_argument("--issue", required=True, help="代號：worktree 名稱與 session 名稱用；全數字時當 GitHub issue 編號連結")
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"預設 {DEFAULT_MODEL}；使用者點名別的 model 時才換")
     ap.add_argument("--effort", default=DEFAULT_EFFORT, help=f"預設 {DEFAULT_EFFORT}")
-    ap.add_argument("--base", help="base ref；預設取 brief 的「Base ref：」那一行")
-    ap.add_argument("--abbr", help="session 名稱的縮寫；預設取 brief 的「Report to：」那一行")
+    ap.add_argument("--base", help="base ref；預設取 brief frontmatter 的 base_ref（沒有 frontmatter 的舊 brief 取「Base ref：」那一行）")
+    ap.add_argument("--abbr", help="session 名稱的縮寫；預設取 brief frontmatter 的 report_to（舊 brief 取「Report to：」那一行）")
     ap.add_argument("--comment", help="記在 Orca metadata 的註記（ClickUp 票號用）")
     ap.add_argument("--no-issue-link", action="store_true", help="代號是全數字但不是本 repo 的 GitHub issue 時用")
     return ap
+
+
+def read_frontmatter(a, fields):
+    """照 brief 的 frontmatter 補 a.base、a.abbr；有誤丟 FrontmatterError。"""
+    def need(key, flag=None):
+        if key not in fields:
+            raise frontmatter.FrontmatterError(1, f"frontmatter 缺 {key}，補一行 `{key}: <值>`" + (f"或帶 {flag}" if flag else ""))
+        return fields[key]
+
+    issue, no = need("issue")
+    if issue != a.issue:
+        raise frontmatter.FrontmatterError(no, f"issue 是 {issue!r}，跟 --issue {a.issue!r} 不同；確認 --brief 沒指錯檔，再把兩邊改成一樣")
+    if not a.base:
+        base, no = need("base_ref", "--base")
+        if re.search(r"[\s（(]", base):
+            raise frontmatter.FrontmatterError(no, f"base_ref 只寫 ref 本身，說明移到內文：{base!r}")
+        a.base = base
+    if not a.abbr:
+        report_to, no = need("report_to", "--abbr")
+        m = re.match(r"(?:main|sub)-([a-z0-9]+)-", report_to)
+        if not m:
+            raise frontmatter.FrontmatterError(no, f"report_to 要以 main-<縮寫>-… 或 sub-<縮寫>-… 開頭，或帶 --abbr：{report_to!r}")
+        a.abbr = m.group(1)
 
 
 def prepare(a):
@@ -250,16 +279,22 @@ def prepare(a):
         return f"讀不到 brief：{e}"
     if not norm(brief_text):
         return "brief 是空的"
+    try:
+        fields = frontmatter.parse(brief_text, BRIEF_KEYS)
+        if fields is not None:
+            read_frontmatter(a, fields)
+    except frontmatter.FrontmatterError as e:
+        return f"brief {e}"
     if not a.base:
         m = re.match(r"[^\s（(]+", brief_field(brief_text, "Base ref") or "")
         a.base = m.group(0) if m else None
     if not a.base:
-        return "brief 沒有「Base ref：」那一行，請帶 --base"
+        return "brief 第一行不是 frontmatter 的 ---，也沒有「Base ref：」那一行，請補 frontmatter 或帶 --base"
     if not a.abbr:
         m = re.match(r"(?:main|sub)-([a-z0-9]+)-", brief_field(brief_text, "Report to") or "")
         a.abbr = m.group(1) if m else None
     if not a.abbr or not re.fullmatch(r"[a-z0-9]+", a.abbr):
-        return "brief 的「Report to：」不是 main-<縮寫>-… 或 sub-<縮寫>-…，請帶 --abbr"
+        return "縮寫只能是小寫英數；沒帶 --abbr 時，沒有 frontmatter 的 brief 要有「Report to：main-<縮寫>-…」或「sub-<縮寫>-…」那一行"
     return None
 
 
