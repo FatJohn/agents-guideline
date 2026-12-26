@@ -17,7 +17,7 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 - 使用者已在某個 worktree 裡開 session（cwd 就是 worktree）時不再另開；`git -C . rev-parse --git-common-dir` 不等於 `.git` 就是在 worktree 裡。
 - 同一個工作目錄換新 session 接手（使用者說「開新主 session 繼續」、context 到門檻還有未做的 phase；Claude 的盤點 session 到門檻不換，見 `<REPO>/docs/dispatch.md` §6「盤點 session 到 300K」），或使用者要另開 session 做旁支調查／別的事而那件事不是獨立 issue（「開新 session 幫我查 X」「開 orca session 做 Y」）：不建 worktree，由目前的 session 啟動一個使用者看得到的互動 session，不用 `claude -p`、`claude --bg` 或背景執行代替，指令見 `references/cli.md`「接手 session」。
 - 已在 main working tree 做了未提交的改動才想起要開：先 `git stash` 或先 commit 到暫時 branch 再開，不把改動複製到 worktree（另一邊的 base 可能已前進，複製會覆蓋新 code）。
-- subagent 不是寫入者：verifier 只寫 repo 外探針目錄，查詢型角色唯讀，例外是 Claude 的 `brief-writer`，它只寫 `.worktrees/briefs/` 底下的 brief 草稿（§2「brief 草稿」）。要給 verifier 乾淨工作區時用 `isolation: worktree`，其餘情況不給 subagent 開 worktree。
+- 除 brief 草稿外，subagent 不寫 repo：verifier 只寫 repo 外探針目錄，查詢型角色唯讀，例外是 Claude 的 `brief-writer` 與 Codex 的 `brief_writer`，兩者只寫 `.worktrees/briefs/` 底下的 brief 草稿（§2「brief 草稿」）。要給 verifier 乾淨工作區時用 `isolation: worktree`，其餘情況不給 subagent 開 worktree。
 
 ## 2. 多個 issue：一 issue 一頂層 session
 
@@ -29,15 +29,15 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 
 **票佇列檔**（專案有才適用）：一個專案一個檔，每張票一行，寫 `ready`／`doing`／`blocked`／`waiting-me` 與擋在哪或等誰。位置、檔名、格式、各事件怎麼改、刪除規則與比對步驟只寫在 `references/queue.md`，要找檔、建檔、改檔或比對前讀它。
 
-- **開場讀檔**：使用者問「接下來可以做什麼」或要盤點時，先找涵蓋目前工作目錄的佇列檔，有就只讀它回答，不呼叫 tracker 的列表或搜尋。只有三種情況碰 tracker：要為某一張票寫 brief 時讀那一張票（Claude 交給 `brief-writer` 讀，見下面「brief 草稿」）、使用者要求比對、檔頭 `比對：` 的日期滿 7 天或是 `未比對`。沒有佇列檔的專案照舊現查 tracker，不自己建檔。
+- **開場讀檔**：使用者問「接下來可以做什麼」或要盤點時，先找涵蓋目前工作目錄的佇列檔，有就只讀它回答，不呼叫 tracker 的列表或搜尋。只有三種情況碰 tracker：要為某一張票寫 brief 時讀那一張票（由草稿角色讀，未派時自己讀，見下面「brief 草稿」）、使用者要求比對、檔頭 `比對：` 的日期滿 7 天或是 `未比對`。沒有佇列檔的專案照舊現查 tracker，不自己建檔。
 - **只有盤點 session 寫**：issue session、旁支 session 與 subagent 不寫也不改佇列檔，票的狀態變化寫在交付檔（`Status`、`Open questions`、`Notes`），盤點 session 收結果時更新。
 - **這些事件發生時更新**：開票、起了 issue session、被擋、解擋、issue session 交付、做完。做完的票刪行，解掉的 blocker 刪掉，不留已完成區，歷史留在 tracker 與 PR。
 - **比對**：把 tracker 上 assignee 是使用者、未關的票與佇列檔對一次，`python3 <REPO>/scripts/queue-diff.py` 印出「檔裡缺的票」與「檔裡多的票」；只在使用者要求或滿 7 天時跑，不是每次盤點都跑。
 
-**brief 草稿**（只有 Claude；Codex 照下一段自己寫）：盤點 session 不為了寫 brief 去讀票的全文或 source，交給 `brief-writer` 查並寫草稿（Agent 工具，`model: sonnet`，不帶 `effort`），查到的原文就不會留在盤點 session 的 context。不必先判斷票的大小；同一次交代的多張票派一個，不一票一個。
+**brief 草稿**：盤點 session 不為了寫 brief 去讀票的全文或 source，交給草稿角色查並寫草稿（Claude 用 `brief-writer`，Agent 工具指定 `model: sonnet`，不帶 `effort`。Codex 用 `brief_writer`，依 `<REPO>/global/codex/rules/dispatch.md` §1「Issue brief 草稿」交接寫入權），查到的原文就不會留在盤點 session 的 context。不必先判斷票的大小；同一次交代的多張票派一個，不一票一個。
 - prompt 帶：票號與連結、repo 絕對路徑、每份 brief 的輸出路徑、base ref、`Report to` 的值、`<REPO>` 的絕對路徑、使用者對這些票說過的決定與限制（逐字，沒有就寫「無」）、正在進行的其他 session 與它們碰的檔案。最後兩項只有盤點 session 知道，漏寫就會從 brief 消失。
 - 收到回報後把草稿讀一遍，核對使用者的決定有沒有漏，並填授權段：草稿的授權段是佔位文字，由盤點 session 照下面「授權」的規則換掉，填完才起 session。回報列的待決事項先問完使用者，把答案寫進草稿的「使用者已決定」、從「待決」拿掉，再起。不重查草稿引用的 source。
-- 不派、直接自己寫的只有兩種：寫這份 brief 要用的內容已經在 context 裡；使用者只給一句指令，brief 不需要查任何東西。環境沒有 `brief-writer` 時也自己寫。
+- 不派、直接自己寫的只有兩種：寫這份 brief 要用的內容已經在 context 裡；使用者只給一句指令，brief 不需要查任何東西。環境沒有可用的對應角色時也自己寫。
 
 **brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑（後面照抄一句「格式跑 `python3 <REPO>/scripts/result-check.py --template` 看，不必翻 skill」，`<REPO>` 換成絕對路徑）、`Report to: <main 原名>（有 (2)、(3) 這種編號的就送號碼最大的）`（`<main 原名>` 是盤點 session 的名稱去掉接手編號，括號那句照抄；名稱 pattern 與用途見 `references/cli.md`「session 名稱」），以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最後，每個待答題號都寫進 `result.json` 的 Open questions（有要授權的題時 Pending authorization 填「有」，有其餘待答題時 Blocker 填「有」，沒有就填「無」，這兩欄只收這兩個值；PR 的 merge 只寫在回覆，不列；答完的題從 Open questions 拿掉，已答的題、不在本票範圍的後續與補充說明寫在 Notes），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR，另加下面「條件式 merge」。例外是**預設授權句**：每份 brief 的授權段固定寫一行 `預設授權：push feature branch、開 PR`，issue session 照這行做這兩項、不出授權題。這行的依據是使用者 2026-12-18 在盤點 session 對制度（之後每份 brief）的回答：問「brief 模板要不要加常設授權句？我會加『push 與開 PR 不用問』，merge 維持現狀」，答「1 好」（issue #196）；不是 agent 自己放寬，範圍只有這兩項，不延伸到別的動作。使用者對某個 issue 說不要 push 或不要開 PR 時，那份 brief 逐字引用他的話（格式同上），預設句只留他沒拿掉的那一項（`預設授權：push feature branch` 或 `預設授權：開 PR`），issue session 照留下的那項做；兩項都不要時不寫預設句，也沒有其他授權就寫「無」。預設句只能是這三種寫法，不加別的動作。issue session 只認這段，merge（「條件式 merge」成立的除外）、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
 

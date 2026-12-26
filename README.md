@@ -225,10 +225,11 @@ Claude defines only `verifier` and `brief-writer`; Codex keeps its own role set.
 
 ### Codex
 
-Codex uses three tiers, Luna, Terra and Sol, from low to high. All five roles are read-only or probe-only; implementation and planning stay in the main conversation (the implementer and planner roles were retired in v4, 2026-10-29).
+Codex uses three tiers, Luna, Terra and Sol, from low to high. Only `brief_writer` can create draft files in the checkout. The other five roles are read-only or probe-only. Implementation and planning stay in the main conversation (the implementer and planner roles were retired in v4, 2026-10-29).
 
 | Name | Role | model | reasoning effort |
 |---|---|---|---|
+| `brief_writer` | Drafts issue briefs for the inventory session | `gpt-5.6-terra` | `high` |
 | `scanner` | Side research where the answer is in the files: lists, classification, checks | `gpt-5.6-luna` | `medium` |
 | `explorer` | Side research that needs reasoning: cross-file tracing, long documents, external docs | `gpt-5.6-terra` | `medium` |
 | `reviewer` | Fresh-context adversarial review of a code diff | `gpt-5.6-terra` | `high` |

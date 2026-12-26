@@ -2,7 +2,7 @@
 
 > 讀者：Codex 主對話。派 subagent 時複製對應模板，把【】填滿。
 > 【】欄位是必填；填不出驗收條件就先釐清，不要派工。
-> 模板共六份：查詢 A／B／F、review G、驗收 J／L。實作與規劃不派 subagent，沒有對應模板。
+> 模板共七份：草稿 C、查詢 A／B／F、review G、驗收 J／L。實作與規劃不派 subagent，沒有對應模板。
 
 ## 通用規則
 
@@ -61,6 +61,17 @@ verifier 回報狀態使用 `CONVERGED`／`INCONCLUSIVE`／`PROSE-ONLY`／`OPEN`
 方法：追查 repo 內執行路徑與跨檔關係；每個結論附檔案:行號；查不到標記「未查證」並列出查過的位置。
 驗收條件：每個子問題都有「答案＋來源」或「未查證＋查過哪裡」。
 回報格式：結論先行，依 `<REPO>/global/codex/rules/dispatch.md` §4 分級並附每個子問題的來源；長內容由父任務落檔，explorer 不落檔。
+```
+
+## C. Issue brief 草稿（角色：brief_writer，僅限 named role）
+
+```text
+你是 brief_writer，禁止再 spawn subagent。依角色合約與 worktree-session §2 處理同批票。
+制度 repo【絕對路徑】，目標 checkout【實體絕對路徑】，base ref【值】，Report to【值】。
+逐票輸入【票號、連結、指定 .worktrees/briefs/ 直下草稿絕對路徑、交付檔絕對路徑】。
+使用者決定與限制【逐字或無】，其他 session 及觸及檔案【清單或無】。
+只排他新建指定草稿，授權段只寫「待盤點 session 填寫」。禁止實作、修改 tracker、啟動 session 或對外發訊。
+驗收與回報：逐票比對 source、open PR 與共用觸點，回報已完成或已有 PR 的票、草稿路徑、共用觸點、待決與缺口。
 ```
 
 ## F. 外部研究／查證（角色：explorer；Terra/medium/read-only；官方文件、版本事實與來源查證）

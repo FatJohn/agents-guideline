@@ -4,19 +4,20 @@
 > 本檔是 `<REPO>/docs/dispatch.md` 的 Codex 版；Claude Code 專用的 Agent 工具參數不要套到這裡。
 > 下文的 `<REPO>` 同 `~/.codex/AGENTS.md` 的 Bootstrap 段定義（依機器而異；該段有對照表，`readlink ~/.codex/AGENTS.md` 只在 symlink 安裝的機器上有效）。本檔位在 `<REPO>/global/codex/rules/`，寫成裸 `rules/…` 從這裡解析不到。
 
-controller 在主對話自己做實作與文件；subagent 只剩三類：fresh-context 驗收（`verifier`／`sol_verifier`）、fresh review（`reviewer`）、旁支查詢（`scanner`／`explorer`）。實作與規劃不派 subagent，理由與量測見 `<REPO>/docs/reviews/v4-2026-10.md`。平行開發與多 issue 走 `<REPO>/global/shared/skills/worktree-session/SKILL.md`：一 issue 一頂層 session，各在自己的 worktree，不派實作型 subagent；已在盤點的 session（起過 issue session 或接手盤點 session）接到改檔工作也寫 brief 起 session，同一張票的後續階段與交接卡的下一步都算。
+controller 在主對話自己做實作與正式文件；subagent 只派四類：issue brief 草稿（`brief_writer`）、fresh-context 驗收（`verifier`／`sol_verifier`）、fresh review（`reviewer`）、旁支查詢（`scanner`／`explorer`）。實作與規劃不派 subagent，理由與量測見 `<REPO>/docs/reviews/v4-2026-10.md`。平行開發與多 issue 走 `<REPO>/global/shared/skills/worktree-session/SKILL.md`：一 issue 一頂層 session，各在自己的 worktree，不派實作型 subagent；已在盤點的 session（起過 issue session 或接手盤點 session）接到改檔工作也寫 brief 起 session，同一張票的後續階段與交接卡的下一步都算。
 
 ## 0. Codex 角色與 runtime adapter（以當前 session 實際工具為準）
 
 | 角色 | Agent／effort／權限 | 用途定位 |
 |------|--------------------|----------|
+| `brief_writer` | Terra／high／workspace-write | 只新建指定的 issue brief 草稿，範圍由合約約束 |
 | `scanner` | Luna／medium／read-only | 答案在檔案裡的查詢：精確清單、分類、格式檢查、資料抽取 |
 | `explorer` | Terra／medium／read-only | 要歸納推理的查詢：repo 執行路徑、跨檔追查、長文件與外部文件研究、影響範圍 |
 | `reviewer` | Terra／high／read-only | 程式碼 diff 的 fresh-context 對抗式 review |
 | `verifier` | Terra／high／workspace-write（只寫 repo 外探針目錄） | 一般 read-back、文件與驗收審查 |
 | `sol_verifier` | Sol／high／workspace-write（只寫 repo 外探針目錄） | 安全、不可逆、重大架構與正式高風險驗收 |
 
-五個角色都不寫 repo：`scanner`、`explorer`、`reviewer` 是 read-only；`verifier`、`sol_verifier` 的 sandbox 是 workspace-write，合約只許寫 repo 外探針目錄（探針落檔用），repo 內一律不寫，controller 事後 read-back `git status`／`git stash list`。一般文件的驗收使用 `verifier/Terra high`；安全、不可逆、重大架構與正式高風險驗收使用 `sol_verifier/Sol high`（刻意分版，Claude 端用同一個 verifier 顯式帶 opus）。所有 verifier 只找碴與判定，不製作也不修正產物。**Codex 內建有 generic `default` child**：本檔不授權用它當實作者，實作一律留在主對話。
+其餘五個角色都不寫 repo：`scanner`、`explorer`、`reviewer` 是 read-only；`verifier`、`sol_verifier` 的 sandbox 是 workspace-write，合約只許寫 repo 外探針目錄（探針落檔用），repo 內一律不寫，controller 事後 read-back `git status`／`git stash list`。一般文件的驗收使用 `verifier/Terra high`；安全、不可逆、重大架構與正式高風險驗收使用 `sol_verifier/Sol high`（刻意分版，Claude 端用同一個 verifier 顯式帶 opus）。所有 verifier 只找碴與判定，不製作也不修正產物。**Codex 內建有 generic `default` child**：本檔不授權用它當實作者，實作一律留在主對話。
 
 **別名與主對話邊界**：Luna＝`gpt-5.6-luna`、Terra＝`gpt-5.6-terra`、Sol＝`gpt-5.6-sol`。主對話的靜態預設不在本檔寫死，設定預設讀 `~/.codex/config.toml`，當前 model／effort 以 runtime metadata 或 CLI header 為準。global instruction 不能在已啟動的主對話中自動切換主 agent，只能指導 delegated agent、direct CLI，或下一個 session 的選擇（另開頂層 session 帶什麼值見 §1「Codex 頂層 session」第 3 步）；不要把可能過期的 `~/.codex/models_cache.json` 當 runtime 證據。
 
@@ -25,6 +26,8 @@ controller 在主對話自己做實作與文件；subagent 只剩三類：fresh-
 ### Runtime adapter（所有 logical role 共用）
 
 上表是唯一的 logical-role、model／effort、權限 mapping；`delegation-templates.md` 的模板提供完整 contract，不在此複製第二張角色表。每次派工先分開記錄兩個身份：`logical role` 是要完成的角色（例如 `reviewer`），`actual agent_type` 是當前 runtime 實際接受的 agent type。
+
+**草稿角色例外**：`brief_writer` 只用符合上表的 named role，依下方證據規則記錄，fork 用 none。沒有可確認的角色、權限或模型證據時由主對話自己寫，不用 generic 或 direct CLI 代寫。
 
 1. **Named-first**：先檢查當前 surface 是否明確提供 `agent_type=<logical role>`，且 metadata 的 model／effort／權限符合上表；符合才以 named role 派送。surface metadata 先標「工具宣告值」，只有工具回傳或 child metadata read-back 的實際值才可升級為「runtime 已驗證」。若角色看似已註冊但回覆 unavailable，可在不修改 local config 的前提下 read-only 核對 `[agents.<name>]`／`config_file` 並於 fresh session 重試一次。
 2. **Default fallback**：surface 沒有 named selector、named call 回覆 `agent type is currently not available`、或 named metadata 不符合時，改以實際 `agent_type=default` 啟動；明確傳入選定的 model／effort，並在 prompt 寫入 permission contract 與 route evidence。override model／effort 時 `fork_turns` 必須用 `none` 或正整數，驗收與 fresh review 一律 `none`（fresh context 是它們的價值所在）；full-history fork 不接受 override。prompt 必須先放 `delegation-templates.md` 的 adapter envelope，再接完整 logical-role contract。generic `default` 不得稱為 custom role；`default` unavailable 或無法接受 mapping 時停止並標記「runtime 未驗證」。
@@ -45,7 +48,11 @@ codex exec --ephemeral --strict-config --sandbox <read-only｜workspace-write> \
 
 ## 1. 派工判斷
 
-controller 自己做實作、修 bug、重構、文件與規劃；subagent 只派三類：驗收（§6）、fresh review（§6）、旁支查詢。「任務可獨立」「只需結論」「按工作類型分」都不是派工理由。
+controller 自己做實作、修 bug、重構、正式文件與規劃；subagent 只派四類：issue brief 草稿、驗收（§6）、fresh review（§6）、旁支查詢。「任務可獨立」「只需結論」「按工作類型分」都不是派工理由。
+
+### Issue brief 草稿
+
+盤點依 worktree-session §2 判斷是否需要查資料。需要時先確認主 checkout 的 `.worktrees/briefs/` 是實體目錄，缺少時由主對話在確認父目錄無連結後建立。確認無其他寫入者，用 delegation-templates.md 模板 C 派一批，直到子任務結束前主對話停止寫入。結束後核對指定路徑、草稿內容與 git status，再由主對話處理待決與授權。若中斷或有部分草稿，先確認寫入已停止並讀回，不覆蓋來路不明的檔案。
 
 ### Controller 工作迴圈
 
@@ -87,7 +94,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 沿用 `<REPO>/global/shared/skills/worktree-session/SKILL.md` §2 的票佇列、brief、交付與條件式 merge。命名依該 skill 的 `references/cli.md`「session 名稱」。先查本次工具介面與本機 CLI，以下工具只在可用且符合其授權條件時使用。
 
 1. **先定目錄與寫入者**。接手沿用原 checkout，名稱用原名加編號（`<原名>(2)`、`(3)`），原 session 在交棒前停止寫入。旁支用同一目錄、另寫 brief，不與原 session 同時寫。獨立 issue 各依 brief 的 base ref 建自己的 worktree（skill §1），用 `git -C <repo> worktree list --porcelain` 核對路徑、branch 與 HEAD。可平行啟動的票逐張記錄結果，失敗只處理該票。
-2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。接手的編號照該 skill「session 名稱」取，查不到全部名稱時用自己的編號加 1（自己的名稱先去掉開頭的 `【已交接】`）。交接卡寫一行「接手自 <原 session 名稱>，第一次回覆的第一行寫出這一句」，新 session 照做；確認新 session 已啟動並收到提示後，原 session 把自己改名為 `【已交接】<自己的名稱>`（已有這個開頭就不重複加）：可用時用 `set_thread_title` 改對話名稱，`ORCA_TERMINAL_HANDLE` 非空時另跑 `orca terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title '【已交接】<自己的名稱>' --json` 改分頁標題，兩者都不可用就略過；最後一行寫「已交給 `<新名稱>`，本分頁（`<自己的名稱>`）可關」。brief 寫 `Report to`（照該 skill 的寫法），另記 thread ID 或 terminal handle 與 worktree 的對照。
+2. **命名與交付對象**。只要求改名就改指定對象並讀回，不開新 session。可用時用 `list_threads` 查重、`set_thread_title` 設盤點名稱，建 thread 時傳 `title`。Orca 分頁標題與 Codex 對話名稱分開核對。無法列出全部名稱時記錄查重範圍。接手的編號照該 skill「session 名稱」取，查不到全部名稱時用自己的編號加 1（自己的名稱先去掉開頭的 `【已交接】`）。盤點交接卡依 handoff §4「Codex 盤點」分檔。交接卡寫一行「接手自 <原 session 名稱>，第一次回覆的第一行寫出這一句」，新 session 照做；確認新 session 已啟動並收到提示後，原 session 把自己改名為 `【已交接】<自己的名稱>`（已有這個開頭就不重複加）：可用時用 `set_thread_title` 改對話名稱，`ORCA_TERMINAL_HANDLE` 非空時另跑 `orca terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title '【已交接】<自己的名稱>' --json` 改分頁標題，兩者都不可用就略過；最後一行寫「已交給 `<新名稱>`，本分頁（`<自己的名稱>`）可關」。brief 寫 `Report to`（照該 skill 的寫法），另記 thread ID 或 terminal handle 與 worktree 的對照。
 3. **互動啟動**。使用者明示容器時優先照指定容器開，不能滿足就回報。未指定且 `ORCA_TERMINAL_HANDLE` 非空時，新 main、接手、旁支與 issue 即使同 cwd 也一律在 Orca 開獨立互動分頁。prompt 只傳「請讀 <交接卡或 brief 絕對路徑> 並照做」，依工具長度限制檢查。
    - **Orca**：有來源 handle 時先用 `orca terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json` 記下 `result.terminal.handle` 與 `tabId`。用 `orca terminal list --worktree "path:<目錄>" --json` 記下目標 checkout 已有的 handle 與分頁。來源 handle 非空卻查不到來源分頁，或無法確認目標已登記，就停下回報。從 Orca 外啟動且無來源 handle 時只比對目標清單。
    - **建立 Orca 分頁**：獨立 issue 與旁支 session，以及接手這兩種 session 時，執行下面這條，model 與 effort 必帶（不帶會吃 `~/.codex/config.toml` 的預設，跟主對話同一個值）。使用者當次點名別的值時只換那兩個值：
