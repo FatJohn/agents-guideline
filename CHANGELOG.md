@@ -10,6 +10,8 @@
 
 ## 2026-12-26
 
+- **Codex 盤點分開存交接卡，查票與草稿可交給 `brief_writer`**（#233）。授權仍由主對話填寫，換手門檻不變。入口補上整份規則檢查與 zsh 指引。執行 `python3 scripts/sync-codex-agents.py --apply` 後另開 session。
+
 - **盤點 session 的 issue brief 改由 `brief-writer` 查資料並寫草稿**（#232）：新 agent（Sonnet、high）讀票與 source、寫好草稿，盤點 session 讀一遍、填授權段再起 session，查到的原文不再留在盤點 session 的 context。資料已經在 context 裡時照舊自己寫；Codex 不變。symlink 安裝 pull 後要補一條連結：`ln -s ~/Projects/FatJohn/agents-guideline/global/claude/agents/brief-writer.md ~/.claude/agents/brief-writer.md`（repo 放別處就換掉前面的路徑），或重跑 `docs/install.md` 的主安裝指令。沒裝時盤點 session 照舊自己寫。
 
 ## 2026-12-25
