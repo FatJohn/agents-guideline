@@ -161,6 +161,7 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/rules/dispatch.md` §0「Codex 角色與 runtime adapter」：角色表與 model／effort | 設定 | `global/codex/agents/verifier.toml` 的 `model = "gpt-5.6-terra"` `model_reasoning_effort = "high"` | 選中 named role 時 model／effort 由各角色 TOML 固定，child metadata 對得上 TOML，已實測（2026-09-08，codex-cli 0.153.4；`docs/reviews/codex-named-agent-registration.md`）；走 `default` 或 direct CLI 時要 controller 自己傳，只有文字 |
 | `global/codex/rules/dispatch.md` §0：adapter 證據、fallback 身份標記、不冒稱 custom role | 按需文字 | — | Claude 端 `docs/dispatch.md` §3「派工合約與回報」也要求標 fallback，同為按需文字；adapter envelope 的證據分層是 Codex 專有 |
 | `global/codex/rules/dispatch.md` §1「派工判斷」：controller 工作迴圈 | 按需文字 | — | Claude 端對應 `docs/dispatch.md`，也是按需文字 |
+| `global/codex/rules/dispatch.md` §1「Issue brief 草稿」：有界分流、單票／多票與缺角色自寫 | 按需文字 | — | Codex 專屬；Claude 仍依 `global/claude/agents/brief-writer.md` 與共用 brief 流程，不套用這組 Codex 分流條件 |
 | `global/codex/rules/dispatch.md` §1：CI／release 設定不靜默自改 | 按需文字 | — | Claude 端由 `block-ci-edit.sh` 擋 Edit／Write 類工具 |
 | `global/codex/rules/dispatch.md` §1：多 issue 分 session、主對話 context 到換手門檻且還有未做的 phase 時開新 session | 按需文字 | — | 門檻是 300K 與視窗 75% 取小的，controller 自己跑 §1「量主對話 context」的指令，沒有東西提醒它量；指令本身由 `tests/test_codex_session.py` 實跑。Claude 端 300K 由 `context-size-nudge.sh` 提醒；開 issue session 帶 model／effort 由 `require-issue-session-model.sh` 擋，該 hook 對 `--agent codex` 放行 |
 | `global/codex/rules/dispatch.md` §2「工作目錄與執行安全」 | 按需文字 | — | |
