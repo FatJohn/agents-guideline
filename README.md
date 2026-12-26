@@ -45,15 +45,15 @@ It does not suit you if:
 
 Installing changes your global agent setup in `~/.claude/`, `~/.codex/` and `~/.agents/`, so it affects every project on the machine. The commands are in [`docs/install.md`](docs/install.md) (Chinese only); these steps are the route through it on macOS and Linux.
 
-1. Clone this repo and note its path. The commands in the guide use the maintainer's path, so set `REPO` to yours.
+1. Clone this repo and note its path. The commands in the guide use the maintainer's path, so set `REPO` to yours. You need Python 3.11 or later.
 2. Create a facts file for your machine by following [`docs/new-host.md`](docs/new-host.md). The files already in `global/shared/hosts/` describe the maintainer's machines.
 3. Back up `~/.claude` or `~/.codex` with the first command of your platform's section.
-4. Run the rest of that section: [Claude Code](docs/install.md#安裝-claude-code) or [Codex](docs/install.md#安裝-codex). For Claude Code, replace `macos.md` with your facts file.
+4. Run the rest of that section: [Claude Code](docs/install.md#安裝-claude-code) or [Codex](docs/install.md#安裝-codex). They preview with `scripts/agl.py install`, then write with `--apply`. Add `--host-key <name>` to use your facts file.
 5. Merge by hand every file reported as 「略過（已存在，需手動處理）」. The commands skip files that already exist, so your own global `CLAUDE.md` or `AGENTS.md` stays and that part is not installed yet.
 6. On Claude Code, add the SessionStart hook to `~/.claude/settings.json` as described in [「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡). Without it the main conversation never gets its route card.
-7. Run the check that follows the commands in the section: one prompt for Claude Code, one named subagent spawn for Codex.
+7. Run `agl doctor`: it lists what is missing and how to fix it. Then run the check that follows the commands in the section: one prompt for Claude Code, one named subagent spawn for Codex.
 
-On Windows, use [the PowerShell section](docs/install.md#安裝windowspowershell) as administrator; steps 1, 2 and 6 apply there too, with `windows.md` as the facts file to replace. Its script moves an existing global `CLAUDE.md` and `AGENTS.md` to a dated `.bak` file before linking its own. Other install variants are under [Installation](#installation).
+On Windows, use [the PowerShell section](docs/install.md#安裝windowspowershell) as administrator; steps 1, 2 and 6 apply there too. Move an existing global `CLAUDE.md` or `AGENTS.md` aside yourself first. `agl.py` has not been run on Windows yet. Other install variants are under [Installation](#installation).
 
 ## How it works at a glance
 
@@ -238,12 +238,12 @@ Codex uses three tiers, Luna, Terra and Sol, from low to high. Only `brief_write
 
 ## Installation
 
-Full steps are in [`docs/install.md`](docs/install.md), whose 「安裝對應」 table lists where each file installs. Pick by platform and privilege:
+Full steps are in [`docs/install.md`](docs/install.md), whose 「安裝對應」 table lists where each file installs. Everything installs through one command, `agl` (`scripts/agl.py`): `agl install` previews and writes with `--apply`, `agl doctor` checks the setup without changing it, and `agl update` pulls the repo and reruns the sync your install needs. Pick by platform and privilege:
 
 - **Claude Code, macOS/Linux**: symlinks; edits to the repo take effect immediately.
 - **Codex, macOS/Linux**: symlinks for `AGENTS.md` and skills; a sync script writes agent TOML files as regular files.
 - **Windows (PowerShell)**: run in an administrator PowerShell, which installs both Claude Code and Codex.
-- **Regular-file sync**: for machines that cannot elevate; `scripts/sync-profile.py` writes copies; rerun it after every repo change.
+- **Regular-file sync**: for machines that cannot elevate; `agl install --copy` writes copies; run `agl update` after every repo change.
 - **Maintainers who commit to this repo** (an extra step on macOS, Linux and Windows): set `core.hooksPath` and the name-list path as described in 「本 repo 的 commit 閘門：擋專案真名」 of `docs/install.md`.
 
 For a new machine (no file in `global/shared/hosts/`), probe it and create its file by following 「新機器建檔（5 分鐘探測清單）」 in [`docs/new-host.md`](docs/new-host.md).

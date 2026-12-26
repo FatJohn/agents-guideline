@@ -43,15 +43,15 @@
 
 安裝會改到 `~/.claude/`、`~/.codex/` 與 `~/.agents/` 的全域 agent 設定，影響這台機器上的每個專案。指令都在 [`docs/install.md`](docs/install.md)，下面是 macOS 與 Linux 照著走的順序。
 
-1. clone 本 repo 並記下路徑。指南裡的指令寫的是維護者的路徑，把 `REPO` 改成你的。
+1. clone 本 repo 並記下路徑。指南裡的指令寫的是維護者的路徑，把 `REPO` 改成你的。需要 Python 3.11 以上。
 2. 照 [`docs/new-host.md`](docs/new-host.md) 替你的機器建一份本機事實檔。`global/shared/hosts/` 既有的檔描述的是維護者的機器。
 3. 用你那個平台段落的第一條指令備份 `~/.claude` 或 `~/.codex`。
-4. 跑完該段其餘指令：[安裝 Claude Code](docs/install.md#安裝-claude-code) 或[安裝 Codex](docs/install.md#安裝-codex)。Claude Code 要把 `macos.md` 換成你的本機事實檔。
+4. 跑完該段其餘指令：[安裝 Claude Code](docs/install.md#安裝-claude-code) 或[安裝 Codex](docs/install.md#安裝-codex)。先用 `scripts/agl.py install` 預覽，加 `--apply` 才寫入；加 `--host-key <名稱>` 用你的本機事實檔。
 5. 手動合併每個回報「略過（已存在，需手動處理）」的檔。指令遇到已存在的檔會略過，所以你自己的全域 `CLAUDE.md` 或 `AGENTS.md` 會留著，而那部分還沒裝上。
 6. Claude Code 要照[「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡)把 hook 加進 `~/.claude/settings.json`。少了它，主對話拿不到路由卡。
-7. 跑該段指令後面的驗證：Claude Code 是一句 prompt，Codex 是實際建立一次具名 subagent。
+7. 跑 `agl doctor`，它會列出缺什麼、怎麼修。再跑該段指令後面的驗證：Claude Code 是一句 prompt，Codex 是實際建立一次具名 subagent。
 
-Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝windowspowershell)，第 1、2、6 步同樣要做，要換掉的本機事實檔是 `windows.md`。它的腳本會先把既有的全域 `CLAUDE.md` 與 `AGENTS.md` 搬成帶日期的 `.bak` 檔，再連上自己的。其他安裝方式見[安裝](#安裝)。
+Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝windowspowershell)，第 1、2、6 步同樣要做。既有的全域 `CLAUDE.md` 與 `AGENTS.md` 要先自己搬開。`agl.py` 還沒在 Windows 實跑過。其他安裝方式見[安裝](#安裝)。
 
 ## 運作方式一眼看懂
 
@@ -232,12 +232,12 @@ Codex 用 Luna、Terra、Sol 三個由低到高的層級。只有 `brief_writer`
 
 ## 安裝
 
-完整步驟在 [`docs/install.md`](docs/install.md)，其「安裝對應」表列出每個檔裝到哪裡。依平台與權限擇一：
+完整步驟在 [`docs/install.md`](docs/install.md)，其「安裝對應」表列出每個檔裝到哪裡。安裝都走同一支指令 `agl`（`scripts/agl.py`）：`agl install` 先預覽、加 `--apply` 寫入，`agl doctor` 只檢查不改，`agl update` 拉 repo 並重跑這台需要的同步。依平台與權限擇一：
 
 - **Claude Code，macOS／Linux**：symlink 版，repo 即唯一事實來源，改 repo 即時生效。
 - **Codex，macOS／Linux**：`AGENTS.md` 與 skills 用 symlink，agent TOML 由同步器寫成實體檔。
 - **Windows（PowerShell）**：用系統管理員 PowerShell，一次裝好 Claude Code 與 Codex 兩側。
-- **實體檔同步版**：給不能提權的機器；用 `scripts/sync-profile.py` 寫成複本，改 repo 後要重跑。
+- **實體檔同步版**：給不能提權的機器；用 `agl install --copy` 寫成複本，改 repo 後要跑 `agl update`。
 - **要 commit 本 repo 的維護者**（另做，macOS／Linux／Windows 都要）：照 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」設 `core.hooksPath` 與名單路徑。
 
 新機器（`global/shared/hosts/` 沒有它的檔）照 [`docs/new-host.md`](docs/new-host.md)「新機器建檔（5 分鐘探測清單）」探測並建檔。裝好的東西在執行時怎麼運作（什麼時刻載入什麼、每支 hook 補哪條規則、`settings.json` 依賴哪些欄位、重建時兩半各要補什麼）見 [`docs/design/mechanism.md`](docs/design/mechanism.md)「運作機制」。`docs/install.md`、`docs/new-host.md`、`docs/design/mechanism.md`、`docs/repo-layout.md` 只有中文版。

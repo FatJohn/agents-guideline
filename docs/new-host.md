@@ -1,11 +1,11 @@
 # 新機器建檔（5 分鐘探測清單）
 
 > 這份清單只在裝新機器當下用得到，所以不放全域入口（每個 session 都會讀到）。
-> 裝完照 `install.md` 走，含 SessionStart hook 登記（controller 路由卡靠它注入主對話）。
+> 建完檔照 `install.md` 走（`python3 <REPO>/scripts/agl.py install --host-key <key>`，先預覽再加 `--apply`），含 SessionStart hook 登記（controller 路由卡靠它注入主對話）。
 
 `global/shared/hosts/` 沒有這台機器的檔時，照這份跑一輪，然後**自己建檔**（下列檔都可直接寫入，不用問）——**探測結果分三處寫**：
 
-- `global/shared/hosts/<key>.md`（常駐，但**每台機器只裝自己那份**）：標題以「# 本機事實：」開頭並寫 hostname；內容是機器身分、本系統 repo 位置、**驗證能力**、以及**陷阱**（不知道就會踩的那種，例如某 port 被系統佔用、`python3` 沒有別名）；專案路徑類事實不放這裡，由各專案自己的 `CLAUDE.md` 承接。然後照 `docs/install.md` 把它連／複製到 `~/.claude/host-facts.md`（`sync-profile.py` 要認得新 key 就在 `HOST_KEYS` 加一行）。
+- `global/shared/hosts/<key>.md`（常駐，但**每台機器只裝自己那份**）：標題以「# 本機事實：」開頭並寫 hostname；內容是機器身分、本系統 repo 位置、**驗證能力**、以及**陷阱**（不知道就會踩的那種，例如某 port 被系統佔用、`python3` 沒有別名）；專案路徑類事實不放這裡，由各專案自己的 `CLAUDE.md` 承接。然後用 `agl install --host-key <key>` 把它裝到 `~/.claude/host-facts.md`（`sync-profile.py` 要認得新 key 就在 `HOST_KEYS` 加一行）。
 - `<REPO>/global/codex/AGENTS.md` 的 Bootstrap 段：`<REPO>` 對照加一行「hostname → repo 路徑 → `global/shared/hosts/<key>.md`」。Claude 入口不用加，它靠 `~/.claude/host-facts.md` 匯入與 readlink 取得 `<REPO>`。
 - `docs/hosts-detail.md`（非常駐）：OS／shell／套件管理器版本、CLI 版本、工具盤點清單——這些是加速用快照，不佔每 session 的固定成本。
 
