@@ -10,6 +10,7 @@
 
 ## 2026-12-26
 
+- **Codex brief 草稿改用有界分流**（#236）：簡單單票、已有資料或缺少可確認的 named role／runtime evidence 時由主對話直接寫；需要查資料的多票同批只派一個 named `brief_writer`，重查詢單票才派；不設固定 token、檔案數或字數門檻。Claude 的 brief-writer 與其他入口不變。
 - **Codex 盤點可在 compact 後提醒重讀自己的交接卡與票佇列**（#234）。依 `docs/install.md` 安裝並手動登記、信任選配 hook，按 handoff §4 加上盤點標記。舊授權不延續。
 - **Codex 盤點分開存交接卡，查票與草稿可交給 `brief_writer`**（#233）。授權仍由主對話填寫，換手門檻不變。入口補上整份規則檢查與 zsh 指引。執行 `python3 scripts/sync-codex-agents.py --apply` 後另開 session。
 
