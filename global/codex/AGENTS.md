@@ -24,7 +24,7 @@ skill 照寫出的全名叫用：不帶前綴的是本系統或內建，plugin �
 | 開工建 worktree、盤點可做的票與票佇列、多個獨立 issue 分 session、使用者要求開新 session、清 worktree | `worktree-session` skill |
 | Codex 啟動互動分頁、確認 brief 送達、收交付檔 | `<REPO>/global/codex/rules/dispatch.md` §1「Codex 頂層 session」 |
 | 整理、檢查或瘦身整份專案 AGENTS.md／CLAUDE.md | `<REPO>/docs/agents-md-tidy.md` |
-| 寫或改長存文件 | `writing-principles` skill |
+| 寫或改長存文件、ADR | `writing-principles` skill |
 | 建立或稽核專案的 AGENTS.md／CLAUDE.md 程式碼規則 | `agent-rules` skill |
 | 寫或改程式碼的範圍、完成、證據、驗收狀態 | `<REPO>/global/shared/rules/judgment.md` |
 | HTTP／port／hook 異常、除錯前 | `<REPO>/docs/debug-environment-first.md` |
