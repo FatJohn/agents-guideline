@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-26
+
+- **盤點 session 的 issue brief 改由 `brief-writer` 查資料並寫草稿**（#232）：新 agent（Sonnet、medium）讀票與 source、寫好草稿，盤點 session 讀一遍、填授權段再起 session，查到的原文不再留在盤點 session 的 context。資料已經在 context 裡時照舊自己寫；Codex 不變。symlink 安裝 pull 後要補一條連結：`ln -s ~/Projects/FatJohn/agents-guideline/global/claude/agents/brief-writer.md ~/.claude/agents/brief-writer.md`（repo 放別處就換掉前面的路徑），或重跑 `docs/install.md` 的主安裝指令。沒裝時盤點 session 照舊自己寫。
+
 ## 2026-12-25
 
 - **新增整理專案 `AGENTS.md`／`CLAUDE.md` 的檢查清單**（#231）：對 session 說「幫我檢查某 repo 的 AGENTS.md」，它會照 [docs/agents-md-tidy.md](docs/agents-md-tidy.md) 先出盤點報告，列出哪些段落可以搬到按需讀的文件、哪些「開工先讀」太大、哪些過時或矛盾，你選了才改。要稽核程式碼規則時照舊走 `agent-rules`。symlink 安裝 pull 後新開的 session 生效。
