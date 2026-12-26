@@ -40,7 +40,7 @@
 
 - 已存在而不是本 repo 裝的檔不覆蓋、不刪除，逐個點名；`--apply` 有項目因此沒裝上時 exit 1。
 - `agl doctor` 檢查：連結或複本的內容、Codex agent TOML、必裝 hook 的登記、主 checkout 有沒有落後 origin/main（會連線問 remote，但不更新本機的 ref）。
-- `agl update` 在工作區不乾淨、不在 main 或不能快轉時拒絕。複本安裝與 Codex agent TOML 只換掉內容等於本 repo 某個版本的檔，換之前先備份。你改過的檔會點名並留著。
+- `agl update` 在工作區不乾淨、不在 main 或不能快轉時拒絕。複本安裝與 Codex agent TOML 只換掉內容等於本 repo 某個版本的檔，換之前先備份。同一批裡只要有你改過的檔，就點名它、整批都不換，處理完再跑一次。
 - 安裝來源一律是主 checkout；從 issue worktree 跑 `install`、`update` 會被拒絕，因為 worktree 刪掉後連結就斷了。
 - 規則、hook 與 permission 設定裡的 `python3 <REPO>/scripts/…` 照舊，不改寫成 `agl`：permission 規則比對的是指令開頭的字串。
 
@@ -57,9 +57,9 @@ python3 "$REPO/scripts/agl.py" install --only claude            # 先預覽
 python3 "$REPO/scripts/agl.py" install --only claude --apply    # 寫入
 ```
 
-Claude Code 與 Codex 都要裝就拿掉 `--only claude`。本機事實依平台選 `macos.md` 或 `windows.md`，那是維護者的機器；你自己的機器先照 `docs/new-host.md` 建檔，再加 `--host-key <key>`。
+Claude Code 與 Codex 都要裝就拿掉 `--only claude`；已經裝過的機器不帶 `--only` 時，只動已裝的那幾側。本機事實先找標題寫著這台 hostname 的檔，找不到才依平台用 `macos.md` 或 `windows.md`，那是維護者的機器。你自己的機器先照 `docs/new-host.md` 建檔；自動選的不對就加 `--host-key <key>`。
 
-指令可重跑（已存在就略過不覆蓋）。若「已存在」的是你自己的舊全域 CLAUDE.md，手動把本 repo 的路由表與邊界段落合併進去，不要直接覆蓋。從 v1 升級的機器，舊連結一律先清掉，見下方「從 v1 升級」。
+指令可重跑（已存在就略過不覆蓋）。若「已存在」的是你自己的舊全域 CLAUDE.md，手動把本 repo 的 `global/claude/CLAUDE.md` 整份併進去，不要直接覆蓋；`agl doctor` 會核對每一行都在。複本安裝不支援保留自己的入口檔，要先搬開。從 v1 升級的機器，舊連結一律先清掉，見下方「從 v1 升級」。
 
 把印出的「必裝」片段併進 `~/.claude/settings.json`（見下方「SessionStart hook」），再跑 `agl doctor`，應該 exit 0。
 
@@ -428,7 +428,7 @@ python scripts/sync-codex-agents.py --apply                             # Codex 
 
 ## 從 v1 升級
 
-v1 是舊目錄結構（repo 根目錄的 `rules/`、`rules-controller/`、`skills/`、`hosts/` 等）。切到本結構的機器要清掉舊安裝，否則 `~/.claude/rules/` 會同時載入舊的 `20-judgment.md` 與新的 `judgment.md`，主安裝迴圈也會因為「已存在」而略過全部舊連結。
+v1 是舊目錄結構（repo 根目錄的 `rules/`、`rules-controller/`、`skills/`、`hosts/` 等）。切到本結構的機器要清掉舊安裝，否則 `~/.claude/rules/` 會同時載入舊的 `20-judgment.md` 與新的 `judgment.md`，主安裝也會因為「已存在」而略過全部舊連結。
 
 | 舊安裝 | 處理 |
 |---|---|

@@ -44,10 +44,10 @@
 安裝會改到 `~/.claude/`、`~/.codex/` 與 `~/.agents/` 的全域 agent 設定，影響這台機器上的每個專案。指令都在 [`docs/install.md`](docs/install.md)，下面是 macOS 與 Linux 照著走的順序。
 
 1. clone 本 repo 並記下路徑。指南裡的指令寫的是維護者的路徑，把 `REPO` 改成你的。需要 Python 3.11 以上。
-2. 照 [`docs/new-host.md`](docs/new-host.md) 替你的機器建一份本機事實檔。`global/shared/hosts/` 既有的檔描述的是維護者的機器。
+2. 照 [`docs/new-host.md`](docs/new-host.md) 替你的機器建一份本機事實檔。`global/shared/hosts/` 既有的檔描述的是維護者的機器。你的檔放在自己的 fork，commit 並 push：工作區有未 commit 的改動或歷史分岔時，`agl update` 會拒絕。
 3. 用你那個平台段落的第一條指令備份 `~/.claude` 或 `~/.codex`。
 4. 跑完該段其餘指令：[安裝 Claude Code](docs/install.md#安裝-claude-code) 或[安裝 Codex](docs/install.md#安裝-codex)。先用 `scripts/agl.py install` 預覽，加 `--apply` 才寫入；加 `--host-key <名稱>` 用你的本機事實檔。
-5. 手動合併每個回報「略過（已存在，需手動處理）」的檔。指令遇到已存在的檔會略過，所以你自己的全域 `CLAUDE.md` 或 `AGENTS.md` 會留著，而那部分還沒裝上。
+5. 手動合併每個回報「略過（已存在，需手動處理）」的檔。指令遇到已存在的檔會略過，所以你自己的全域 `CLAUDE.md` 或 `AGENTS.md` 會留著，而那部分還沒裝上。把 repo 那份整份併進你的檔，`agl doctor` 會核對每一行都在。
 6. Claude Code 要照[「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡)把 hook 加進 `~/.claude/settings.json`。少了它，主對話拿不到路由卡。
 7. 跑 `agl doctor`，它會列出缺什麼、怎麼修。再跑該段指令後面的驗證：Claude Code 是一句 prompt，Codex 是實際建立一次具名 subagent。
 

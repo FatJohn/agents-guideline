@@ -76,8 +76,8 @@ def out(result: subprocess.CompletedProcess) -> str:
 
 
 def err(result: subprocess.CompletedProcess) -> str:
-    lines = result.stderr.decode("utf-8", "replace").strip().splitlines()
-    return lines[-1] if lines else f"git exit {result.returncode}"
+    lines = [line.strip() for line in result.stderr.decode("utf-8", "replace").splitlines()]
+    return " ".join(line for line in lines if line and not line.startswith("hint:")) or f"git exit {result.returncode}"
 
 
 @functools.cache
@@ -94,7 +94,7 @@ def main_checkout() -> Path:
 
 def require_main_checkout() -> Path:
     repo = main_checkout()
-    if repo != SCRIPTS.parent:
+    if not repo.samefile(SCRIPTS.parent):
         raise AglError(f"這裡是 issue worktree，不能當安裝來源；改跑 {python()} {repo / 'scripts' / 'agl.py'}")
     return repo
 
@@ -144,14 +144,18 @@ class Install:
         ]
 
     def _installed_host_key(self) -> str | None:
-        """已裝的是哪一台的本機事實；複本可能是舊版，所以比標題行，不比全文。"""
+        """已裝的是哪一台的本機事實（複本可能是舊版，所以比標題行）；沒裝就找標題寫著這台 hostname 的。"""
 
         hosts = sorted((self.repo / "global" / "shared" / "hosts").glob("*.md"))
         for facts in hosts:
             if profile._is_owned_link(self.host_facts, facts):
                 return facts.stem
         title = _title(self.host_facts)
-        return next((facts.stem for facts in hosts if title and _title(facts) == title), None)
+        same_title = (facts.stem for facts in hosts if title and _title(facts) == title)
+        hostname = socket.gethostname().lower()
+        return next(same_title, None) or next(
+            (facts.stem for facts in hosts if hostname in (_title(facts) or "").lower()), None
+        )
 
     def side(self, mapping) -> str:
         return "claude" if mapping.destination.is_relative_to(self.homes["claude"]) else "codex"
@@ -206,6 +210,17 @@ class Install:
             if blob.returncode == 0 and git(self.repo, "cat-file", "-e", out(blob)).returncode == 0:
                 return True
         return False
+
+    def merged(self, mapping) -> bool:
+        """使用者保留自己的全域入口檔，並把本 repo 那份的每一行都併進去了。"""
+
+        if mapping.source.name not in {"CLAUDE.md", "AGENTS.md"} or profile._lkind(mapping.destination) != "regular file":
+            return False
+        ours, theirs = (
+            {line.strip() for line in (_read(path) or b"").decode("utf-8", "replace").splitlines()}
+            for path in (mapping.source, mapping.destination)
+        )
+        return bool(ours) and ours - {""} <= theirs
 
     def differing(self, mappings: list) -> list[Path]:
         """目的地是實體檔、內容和 repo 現在不同的檔。"""
@@ -368,6 +383,8 @@ def install_links(mappings: list, install: Install, apply: bool) -> bool:
         target = mapping.destination
         if install.linked(mapping):
             unchanged += 1
+        elif install.merged(mapping):
+            print(f"保留你自己的檔（本 repo 的內容已併入）：{target}")
         elif profile._lkind(target) is not None:
             print(f"略過（已存在，需手動處理）：{target}")
             clean = False
@@ -383,9 +400,13 @@ def install_links(mappings: list, install: Install, apply: bool) -> bool:
 def cmd_install(args: argparse.Namespace) -> int:
     repo = require_main_checkout()
     install = Install(repo, args.host_key)
-    if install.host_key is None:
-        raise AglError("這個平台沒有預設的本機事實檔；照 docs/new-host.md 建一份，再加 --host-key <key>")
     copy = args.copy or install.is_copy_install()
+    if not copy and args.only is None and len(install.sides()) == 1:
+        args.only = install.sides()[0]
+        other = {"claude": "codex", "codex": "claude"}[args.only]
+        print(f"這台只裝了 {args.only} 側，沿用；另一側要裝就加 --only {other}")
+    if install.host_key is None and args.only != "codex":
+        raise AglError("這個平台沒有預設的本機事實檔；照 docs/new-host.md 建一份，再加 --host-key <key>")
     if copy and args.only:
         raise AglError("複本安裝一次裝兩側，不能配 --only")
     mappings = [m for m in install.mappings if args.only in (None, install.side(m))]
@@ -408,6 +429,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         for path in foreign:
             print(f"略過（內容不是本 repo 的任何版本，需手動處理）：{path}")
             clean = False
+        if foreign:
+            print("因為上面的檔，這一批都沒有更新；處理完再跑一次 update")
         return not foreign
 
     def synchronize(call, **kwargs) -> None:
@@ -490,8 +513,6 @@ def cmd_update(_: argparse.Namespace) -> int:
     arguments = ["install", "--apply", "--replace-old"]
     if copy:
         arguments.append("--copy")
-    elif len(sides) == 1:
-        arguments += ["--only", sides[0]]
     if install.host_key:
         arguments += ["--host-key", install.host_key]
     return subprocess.call([sys.executable, str(SCRIPTS / "agl.py"), *arguments])
@@ -516,12 +537,24 @@ class Report:
         print(f"提醒（不算問題）：{what}")
 
 
-def check_mapping(install: Install, mapping, report: Report) -> None:
+def repair(install: Install, differing: list[Path]) -> str:
+    """同步器整批成功或整批不動，所以缺檔、舊檔的修法要看同一批裡還有什麼。"""
+
+    if any(not install.from_this_repo(path) for path in differing):
+        return f"先處理內容不是本 repo 任何版本的檔，再跑 {command()} update"
+    return f"{command()} update" if differing else f"{command()} install --apply"
+
+
+def check_mapping(install: Install, mapping, report: Report, copy: bool, copy_fix: str) -> None:
     target = mapping.destination
     apply = f"{command()} install --apply"
     kind = profile._lkind(target)
     if kind is None:
-        report.problem(f"缺 {target}", apply)
+        report.problem(f"缺 {target}", copy_fix if copy else apply)
+        return
+    if not copy and install.merged(mapping):
+        report.ok += 1
+        report.note(f"{target} 是你自己的檔，已併入本 repo 的內容；本 repo 之後改了要再併一次")
         return
     if kind == "symlink" and not install.linked(mapping):
         report.problem(
@@ -533,6 +566,7 @@ def check_mapping(install: Install, mapping, report: Report) -> None:
         report.unknown(f"{target} 讀不到")
         return
 
+    move_away = f"{target} 裡要留的內容先另存，移走它再跑 {apply}"
     missing, old, foreign, unreadable = [], [], [], []
     for entry in install.files(mapping):
         actual = _read(entry.destination)
@@ -545,16 +579,18 @@ def check_mapping(install: Install, mapping, report: Report) -> None:
         else:
             (old if install.from_this_repo(entry.destination) else foreign).append(entry.destination)
     if missing:
-        fix = apply if install.is_copy_install() else f"{target} 裡自己的內容先另存，移走它再跑 {apply}"
-        report.problem(f"缺 {_join(missing)}", fix)
+        report.problem(f"缺 {_join(missing)}", copy_fix if copy else move_away)
     if old:
-        report.problem(f"{_join(old)} 是舊版內容", f"{command()} update")
+        report.problem(f"{_join(old)} 是舊版內容", copy_fix if copy else move_away)
     if foreign:
-        report.problem(
-            f"{_join(foreign)} 的內容不是本 repo 的任何版本",
-            f"要留的內容先另存；複本安裝跑 {command()} sync-profile --apply --update（會先備份），"
-            f"symlink 安裝移走它再跑 {apply}",
-        )
+        if copy:
+            key = f" --host-key {install.host_key}" if install.host_key else ""
+            fix = f"要留的內容先另存，再跑 {command()} sync-profile --apply --update{key}（會先備份）"
+        elif mapping.source.name in {"CLAUDE.md", "AGENTS.md"}:
+            fix = f"要保留就把 {mapping.source} 整份併進去；不保留就移走它，再跑 {apply}"
+        else:
+            fix = move_away
+        report.problem(f"{_join(foreign)} 的內容不是本 repo 的任何版本", fix)
     if unreadable:
         report.unknown(f"{_join(unreadable)} 存在但打不開")
     if not (missing or old or foreign or unreadable):
@@ -572,18 +608,19 @@ def check_toml(install: Install, report: Report) -> None:
     except (OSError, ValueError) as exc:
         report.problem(f"Codex agent TOML：{exc}", f"處理點名的檔，再跑 {command()} sync-codex --apply")
         return
+    fix = repair(install, [op.destination for op in operations if op.action == "update-required"])
     for operation in operations:
         target = operation.destination
         if operation.action == "unchanged":
             report.ok += 1
         elif operation.action == "install":
-            report.problem(f"缺 {target}", f"{command()} install --apply")
+            report.problem(f"缺 {target}", fix)
         elif operation.action == "migrate-symlink":
-            report.problem(f"{target} 是連結，Codex 要實體檔", f"{command()} sync-codex --apply")
+            report.problem(f"{target} 是連結，Codex 要實體檔", fix)
         elif operation.action == "prune-pending":
             report.note(f"{target} 是已停用的角色；不要了就跑 {command()} sync-codex --apply --prune")
         elif install.from_this_repo(target):
-            report.problem(f"{target} 是舊版內容", f"{command()} update")
+            report.problem(f"{target} 是舊版內容", fix)
         else:
             report.problem(
                 f"{target} 的內容不是本 repo 的任何版本",
@@ -669,9 +706,11 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     for side, name in (("claude", "Claude Code"), ("codex", "Codex")):
         if sides and side not in sides:
             report.note(f"{name} 側沒裝；要裝就跑 {command()} install --only {side} --apply")
+    copy = install.is_copy_install()
+    copy_fix = repair(install, install.differing(install.mappings)) if copy else ""
     for mapping in install.mappings:
         if install.side(mapping) in sides:
-            check_mapping(install, mapping, report)
+            check_mapping(install, mapping, report, copy, copy_fix)
     if "claude" in sides:
         if install.host_key is None:
             report.unknown(f"{install.host_facts} 該對照哪個 global/shared/hosts/<key>.md")
@@ -709,8 +748,8 @@ def build_parser() -> argparse.ArgumentParser:
     install = commands.add_parser("install", help="安裝；預設只預覽，加 --apply 才寫入")
     install.add_argument("--apply", action="store_true", help="真的寫入")
     install.add_argument("--copy", action="store_true", help="寫成實體檔複本，不用 symlink（已是複本安裝時自動採用）")
-    install.add_argument("--only", choices=("claude", "codex"), help="只裝一側（symlink 安裝才能用）")
-    install.add_argument("--host-key", help="本機事實用哪個 global/shared/hosts/<key>.md；預設看已裝的或平台")
+    install.add_argument("--only", choices=("claude", "codex"), help="只裝一側（symlink 安裝才能用）；預設沿用已裝的，全新安裝裝兩側")
+    install.add_argument("--host-key", help="本機事實用哪個 global/shared/hosts/<key>.md；預設依序看已裝的、hostname、平台")
     install.add_argument("--replace-old", action="store_true", help=argparse.SUPPRESS)
     install.set_defaults(run=cmd_install)
 

@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,107 @@ class AglTests(unittest.TestCase):
         self.assert_doctor(0)
         self.assertEqual(self.agl("update")[0], 0)
         self.assertFalse((self.home / ".codex").exists())
+
+    def test_printed_fixes_stay_on_the_installed_side(self) -> None:
+        for side, other, link in (
+            ("codex", ".claude", ".agents/skills/handoff"),
+            ("claude", ".codex", ".claude/skills/handoff"),
+        ):
+            with self.subTest(side=side):
+                shutil.rmtree(self.home)
+                self.home.mkdir()
+                self.install("--only", side)
+                (self.home / link).unlink()
+                self.assert_doctor(1, "install --apply")
+                self.assertEqual(self.agl("install", "--apply")[0], 0)
+                self.assert_doctor(0)
+                self.assertFalse((self.home / other).exists())
+
+    def test_an_old_copy_inside_a_symlink_install_is_not_sent_to_update(self) -> None:
+        self.install()
+        card = self.home / ".claude" / "route-card.md"
+        old = card.read_bytes()
+        card.unlink()
+        card.write_bytes(old)
+        self.push_upstream("global/claude/route-card.md", "# new\n")
+        self.agl("update")
+        output = self.agl("doctor")[1]
+        line = next(line for line in output.splitlines() if "舊版內容" in line)
+        self.assertIn("移走它再跑", line)
+        card.unlink()
+        self.assertEqual(self.agl("install", "--apply")[0], 0)
+        self.assert_doctor(0)
+
+    def test_fixes_for_a_copy_install_follow_the_whole_batch(self) -> None:
+        self.install("--copy")
+        self.push_upstream("global/claude/route-card.md", "# new\n")
+        self.git("pull", "-q", "--ff-only", "origin", "main")
+        missing = self.home / ".claude" / "ripgreprc"
+        missing.unlink()
+        (self.home / ".claude" / "skills" / "handoff" / "SKILL.md").unlink()
+        self.assertEqual(self.agl("doctor")[1].count("agl.py\" update"), 3)
+        edited = self.home / ".claude" / "CLAUDE.md"
+        edited.write_text("edited", encoding="utf-8")
+        output = self.agl("doctor")[1]
+        self.assertEqual(output.count("先處理內容不是本 repo 任何版本的檔"), 3, output)
+        code, update = self.agl("update")
+        self.assertEqual(code, 1)
+        self.assertIn("這一批都沒有更新", update)
+        command = re.search(r"sync-profile --apply --update --host-key \w+", output)
+        assert command
+        self.assertEqual(self.agl(*command.group().split())[0], 0)
+        self.assert_doctor(0)
+
+    def test_the_host_file_titled_with_this_hostname_wins_over_the_platform_default(self) -> None:
+        mine = self.repo / "global" / "shared" / "hosts" / "zz-mine.md"
+        mine.write_text(f"# 本機事實：我的機器（hostname：`{socket.gethostname()}`）\n", encoding="utf-8")
+        for other in mine.parent.glob("*.md"):
+            if other != mine:
+                other.write_text("# 本機事實：別台\n", encoding="utf-8")
+        self.commit("hosts")
+        self.assertEqual(self.agl("install", "--apply")[0], 0)
+        facts = self.home / ".claude" / "host-facts.md"
+        self.assertEqual(Path(os.readlink(facts)), mine)
+
+    def test_codex_side_needs_no_host_facts_on_other_platforms(self) -> None:
+        for facts in (self.repo / "global" / "shared" / "hosts").glob("*.md"):
+            facts.write_text("# 本機事實：別台\n", encoding="utf-8")
+        self.commit("hosts")
+        self.git("push", "-q", "origin", "main")
+        patch = self.root / "patch"
+        patch.mkdir()
+        (patch / "sitecustomize.py").write_text("import platform\nplatform.system = lambda: 'Linux'\n", encoding="utf-8")
+        self.env["PYTHONPATH"] = str(patch)
+        for command in (("install", "--apply", "--only", "codex"), ("update",), ("install", "--apply"), ("doctor",)):
+            code, output = self.agl(*command)
+            self.assertEqual(code, 0, output)
+        self.assertEqual(self.agl("install", "--apply", "--only", "claude")[0], 1)
+
+    def test_an_own_entry_file_counts_only_when_everything_is_merged(self) -> None:
+        entry = self.home / ".claude" / "CLAUDE.md"
+        entry.parent.mkdir()
+        entry.write_text("my own rules\n", encoding="utf-8")
+        self.assertEqual(self.agl("install", "--apply")[0], 1)
+        shutil.copy(self.repo / "global" / "claude" / "settings.snippets.json", self.settings)
+        self.assert_doctor(1, str(entry))
+        ours = (self.repo / "global" / "claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        merged = "my own rules\n\n" + ours
+        entry.write_text(merged, encoding="utf-8")
+        self.assert_doctor(0)
+        self.assertEqual(self.agl("update")[0], 0)
+        self.assertEqual(entry.read_text(encoding="utf-8"), merged)
+        entry.write_text(merged.replace(ours.splitlines()[-1], ""), encoding="utf-8")
+        self.assert_doctor(1, str(entry))
+
+    def test_git_failures_keep_the_real_reason(self) -> None:
+        self.install()
+        ssh = self.root / "ssh"
+        ssh.write_text("#!/bin/sh\necho 'ssh: Could not resolve hostname example.invalid' >&2\nexit 255\n", encoding="utf-8")
+        ssh.chmod(0o755)
+        self.env["GIT_SSH"] = str(ssh)
+        self.git("remote", "set-url", "origin", "git@example.invalid:a/b.git")
+        self.assert_doctor(1, "Could not resolve hostname")
+        self.assertIn("Could not resolve hostname", self.agl("update")[1])
 
     def test_install_keeps_and_names_files_it_did_not_create(self) -> None:
         mine = {

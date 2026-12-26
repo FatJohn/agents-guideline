@@ -46,10 +46,10 @@ It does not suit you if:
 Installing changes your global agent setup in `~/.claude/`, `~/.codex/` and `~/.agents/`, so it affects every project on the machine. The commands are in [`docs/install.md`](docs/install.md) (Chinese only); these steps are the route through it on macOS and Linux.
 
 1. Clone this repo and note its path. The commands in the guide use the maintainer's path, so set `REPO` to yours. You need Python 3.11 or later.
-2. Create a facts file for your machine by following [`docs/new-host.md`](docs/new-host.md). The files already in `global/shared/hosts/` describe the maintainer's machines.
+2. Create a facts file for your machine by following [`docs/new-host.md`](docs/new-host.md). The files already in `global/shared/hosts/` describe the maintainer's machines. Keep yours in a fork, committed and pushed: `agl update` refuses a checkout with uncommitted changes or diverged history.
 3. Back up `~/.claude` or `~/.codex` with the first command of your platform's section.
 4. Run the rest of that section: [Claude Code](docs/install.md#安裝-claude-code) or [Codex](docs/install.md#安裝-codex). They preview with `scripts/agl.py install`, then write with `--apply`. Add `--host-key <name>` to use your facts file.
-5. Merge by hand every file reported as 「略過（已存在，需手動處理）」. The commands skip files that already exist, so your own global `CLAUDE.md` or `AGENTS.md` stays and that part is not installed yet.
+5. Merge by hand every file reported as 「略過（已存在，需手動處理）」. The commands skip files that already exist, so your own global `CLAUDE.md` or `AGENTS.md` stays and that part is not installed yet. Copy the whole repo version into yours; `agl doctor` checks that every line is there.
 6. On Claude Code, add the SessionStart hook to `~/.claude/settings.json` as described in [「SessionStart hook：注入 controller 路由卡」](docs/install.md#sessionstart-hook注入-controller-路由卡). Without it the main conversation never gets its route card.
 7. Run `agl doctor`: it lists what is missing and how to fix it. Then run the check that follows the commands in the section: one prompt for Claude Code, one named subagent spawn for Codex.
 
