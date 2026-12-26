@@ -18,7 +18,7 @@
 | `~/.claude/host-facts.md` | `global/shared/hosts/<key>.md`（每台只裝自己那份） | 檔 |
 | `~/.claude/rules/` | `global/shared/rules/`（目前只有 `judgment.md`） | 目錄 |
 | `~/.claude/route-card.md` | `global/claude/route-card.md`（SessionStart hook 注入主對話） | 檔 |
-| `~/.claude/agents/verifier.md` | `global/claude/agents/` | 檔 |
+| `~/.claude/agents/verifier.md`、`~/.claude/agents/brief-writer.md` | `global/claude/agents/` | 檔 |
 | `~/.claude/rubrics/` | `global/shared/rubrics/` | 目錄 |
 | `~/.claude/hooks/` | `global/claude/hooks/` | 目錄 |
 | `~/.claude/ripgreprc` | `global/claude/config/ripgreprc` | 檔 |
@@ -50,6 +50,7 @@ link_one "$G/shared/rubrics"            ~/.claude/rubrics
 link_one "$G/claude/hooks"              ~/.claude/hooks
 link_one "$G/claude/config/ripgreprc"   ~/.claude/ripgreprc
 link_one "$G/claude/agents/verifier.md" ~/.claude/agents/verifier.md
+link_one "$G/claude/agents/brief-writer.md" ~/.claude/agents/brief-writer.md
 for skill in handoff git-commit create-pr worktree-session writing-principles agent-rules layer-audit verify-recipes ticket-format k8s-manifest-review; do
   link_one "$G/shared/skills/$skill" ~/.claude/skills/$skill
 done
@@ -386,6 +387,7 @@ Link-One "$G\shared\rules"              "$HOME\.claude\rules"
 Link-One "$G\claude\route-card.md"      "$HOME\.claude\route-card.md"
 Link-One "$G\shared\rubrics"            "$HOME\.claude\rubrics"
 Link-One "$G\claude\agents\verifier.md" "$HOME\.claude\agents\verifier.md"
+Link-One "$G\claude\agents\brief-writer.md" "$HOME\.claude\agents\brief-writer.md"
 # hook 與 ripgreprc（只連結檔案，settings.json 另外加，見上方「SessionStart hook」與「選配」段）
 Link-One "$G\claude\hooks"              "$HOME\.claude\hooks"
 Link-One "$G\claude\config\ripgreprc"   "$HOME\.claude\ripgreprc"

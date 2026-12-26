@@ -72,6 +72,7 @@ def build_repo(root: Path) -> Path:
     (shared / "rubrics" / "code-change.md").write_text("# code change\n", encoding="utf-8")
     (shared / "rubrics" / "document-quality.md").write_text("# document quality\n", encoding="utf-8")
     (claude / "agents" / "verifier.md").write_text("# verifier\n", encoding="utf-8")
+    (claude / "agents" / "brief-writer.md").write_text("# brief-writer\n", encoding="utf-8")
     (claude / "hooks" / "block-ci-edit.sh").write_text("#!/bin/bash\n# hook\n", encoding="utf-8")
     (claude / "hooks" / "controller-context.sh").write_text("#!/bin/bash\n# context\n", encoding="utf-8")
     (claude / "config" / "ripgreprc").write_text("--hidden\n", encoding="utf-8")
@@ -138,9 +139,12 @@ class SyncProfileTests(unittest.TestCase):
             self.assertFalse((self.claude / "skills" / name).exists())
             self.assertFalse((self.agents / "skills" / name).exists())
 
-        # worker.md was retired in v4; only verifier.md is installed.
+        # worker.md was retired in v4.
         self.assertFalse((self.claude / "agents" / "worker.md").exists())
         self.assertEqual((self.claude / "agents" / "verifier.md").read_text(encoding="utf-8"), "# verifier\n")
+        self.assertEqual(
+            (self.claude / "agents" / "brief-writer.md").read_text(encoding="utf-8"), "# brief-writer\n"
+        )
         self.assertEqual(
             (self.claude / "rubrics" / "code-change.md").read_text(encoding="utf-8"), "# code change\n"
         )

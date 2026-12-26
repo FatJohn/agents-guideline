@@ -212,7 +212,7 @@ The rules for acceptance, fresh review, side research, post-review fixes, changi
 
 ## Agents
 
-Claude defines only `verifier`; Codex keeps its own role set. Each definition file pins model and effort.
+Claude defines only `verifier` and `brief-writer`; Codex keeps its own role set. Each definition file pins model and effort.
 
 ### Claude Code
 
@@ -221,6 +221,7 @@ Claude defines only `verifier`; Codex keeps its own role set. Each definition fi
 | Name | Role | model | effort | tools |
 |---|---|---|---|---|
 | `verifier` | Fresh-context acceptance: PASS/FAIL/UNSURE per criterion | `opus` | `high` | Read, Bash, Glob, Grep, LSP |
+| `brief-writer` | Reads tickets and source for the inventory session and drafts issue briefs | `sonnet` | `high` | Read, Bash, Glob, Grep, Write, ToolSearch, ClickUp read tools |
 
 ### Codex
 

@@ -206,7 +206,7 @@ Claude 與 Codex 的入口是同一組邊界與路由表，只有平台措辭不
 
 ## Agents
 
-Claude 側只自建 `verifier`，Codex 側維持自己的角色集；model 與 effort 鎖在各自的定義檔。
+Claude 側只自建 `verifier` 與 `brief-writer`，Codex 側維持自己的角色集；model 與 effort 鎖在各自的定義檔。
 
 ### Claude Code
 
@@ -215,6 +215,7 @@ Claude 側只自建 `verifier`，Codex 側維持自己的角色集；model 與 e
 | 名稱 | 職責 | model | effort | tools |
 |---|---|---|---|---|
 | `verifier` | fresh-context 驗收：逐條判 PASS／FAIL／UNSURE，不參與製作 | `opus` | `high` | Read, Bash, Glob, Grep, LSP |
+| `brief-writer` | 替盤點 session 查票與 source，寫 issue brief 草稿 | `sonnet` | `high` | Read, Bash, Glob, Grep, Write, ToolSearch、ClickUp 讀取工具 |
 
 ### Codex
 

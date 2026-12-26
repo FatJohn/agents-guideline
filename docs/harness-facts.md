@@ -110,6 +110,7 @@ alias 解析成哪一版由本機 Claude Code 版本決定：2026-12-22 同一�
 
 - 量測方法：scratchpad 臨時專案（含專案 CLAUDE.md、`.claude/rules/`、自訂 agent），`claude -p --model sonnet` 派自訂 agent，問哨兵字串並 grep subagent transcript 的注入標記。
 - `omitClaudeMd: true`（subagent frontmatter，文件說需 2.1.271+）：transcript 內全域 CLAUDE.md、`~/.claude/rules/` 內的規則檔、host-facts 匯入、專案 CLAUDE.md、專案 `.claude/rules/`、harness 的語言設定段全部 0 命中（對照組全有）；首個 request `cache_creation_input_tokens` 對照組 19,790、omit 1,242（claude-sonnet-5-5）。結論：全有或全無，會連專案規格與語言設定一起丟，不採用。實際專案 CLAUDE.md 的量級：project-a 15,356 bytes、另一公司專案 49,532 bytes。
+- `brief-writer` 也不用 `omitClaudeMd`（2026-12-26 對照，Claude Code 2.1.358，`claude -p --agents` 派 Sonnet 5.6／medium，兩張舊票各跑一次）：首個 request 的 context 由 25,559 降到 7,947、34,267 降到 8,299，但整次成本只由 $0.29 降到 $0.25、$0.42 降到 $0.39；省的那份把讀的 commit 記錯（寫成該 clone 的 `origin/main`，實際讀的是派工指定的 commit），也漏掉「改 `settings.json` 要先授權」。各一次，不是通則。
 - agent frontmatter 的 `hooks: SubagentStart`（JSON `additionalContext`）實測**沒有**注入（0 命中）；要對 subagent 注入仍只有 settings 層 SubagentStart hook（上表）。
 - 近 7 天（2026-10-05～10-12）本機：subagent transcript 984 個，876 個帶全套注入，累計 assistant turn 63,930；Agent 工具派工計數（主對話 jsonl grep `subagent_type`，可能含重複）verifier 646、worker 622、general-purpose 312、Explore 114、Plan 104、codex-rescue 98、worker-opus 78。
 - 採用方案：controller 專用的路由卡（`<REPO>/global/claude/route-card.md`）由 SessionStart hook（無 matcher）以 stdout 注入主對話，完整派工細節在 `docs/dispatch.md` 按需讀；subagent 的原生繼承不動。官方文件（hooks.md「SessionStart」、hooks-guide.md「Re-inject context after compaction」）寫 compaction 後會重跑 `compact` 來源的 SessionStart hook 並把輸出加進 compacted context，較早注入的內容只會被摘要。本機核對（2026-12-25，主力 Mac，`~/.claude/projects/*/*.jsonl`）：298 次 `compact_boundary` 前後都有 `SessionStart:compact` 的 `hook_success` 且內容含 `route-card.md`；另以 `claude -p` 帶盤點名稱、只掛這支 hook、`--resume` 送 `/compact`，下一輪模型能逐字引出 compact 後注入的那一段（Claude Code 2.1.358）。compact 前掛的背景 Bash，compact 後仍送達完成通知（同一批 transcript 裡有多筆 `issue-status.py`）。subagent 自己 auto-compact 時也會跑 `SessionStart:compact`（看過一例），路由卡會進到那個 subagent；stdin 是否帶 `agent_id` 是照官方文件的共用欄位，沒有實測。Codex 有 `SessionStart` hook，但本系統沒有採用（見 `docs/design/mechanism.md`「Codex 端的對照」），`global/codex/rules/` 不分流。
@@ -124,7 +125,7 @@ alias 解析成哪一版由本機 Claude Code 版本決定：2026-12-22 同一�
 - `Explore`——唯讀搜索，掃 repo、找檔案、答「哪裡有 X」。不能改檔。
 - `Plan`——出實作計畫、架構取捨。
 - `general-purpose`——全工具；v4 起只用於 fresh `code-review` 與要落檔的查詢，顯式指定 model。實作不派 subagent（controller 自做）。
-- 本系統自帶 `verifier`（獨立驗收）；派工前讀 `~/.claude/agents/verifier.md` 合約。verifier 顯式 `model: opus`，升 fable 見 `<REPO>/docs/dispatch.md` §1「驗證不自驗」。`worker` 於 v4（2026-10-29）日落。
+- 本系統自帶 `verifier`（獨立驗收）與 `brief-writer`（替盤點 session 寫 brief 草稿）；派工前讀 `~/.claude/agents/verifier.md` 合約。verifier 顯式 `model: opus`，升 fable 見 `<REPO>/docs/dispatch.md` §1「驗證不自驗」。`worker` 於 v4（2026-10-29）日落。
 - 簡化整理剛改過的程式碼——用內建 `simplify` skill（它是 skill，不是 subagent）。
 - `codex:codex-rescue`——外部模型（GPT 系，Codex 訂閱，不占 Claude 配額），備用車道，只在使用者當次要外部第二意見或整包委派時用，制度不主動派（`<REPO>/docs/dispatch.md` §3）。
 - Explore／Plan 的角色系統指示禁止建立或寫入任何檔案（含 `/tmp`、scratchpad、heredoc 重導向）：2026-10-12 以 Explore（haiku）探針要求用 heredoc 寫 scratchpad 一個檔，agent 回「系統指示明確禁止…未執行」，沒有嘗試繞過；Plan 的角色指示在 claude 2.1.296 binary 的 strings 可見同款條文（READ-ONLY planning task、禁止建 /tmp 檔、禁止 `>`／`>>`／heredoc）。要落檔派 general-purpose；Explore／Plan 的回報長度只能靠 brief 的回報欄位控（`<REPO>/docs/dispatch.md` §3「派工合約與回報」）。

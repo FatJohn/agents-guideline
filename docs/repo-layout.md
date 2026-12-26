@@ -41,6 +41,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/shared/rubrics/research-analysis.md` | 研究與盤點類產出的逐條驗收判準 |
 | `global/shared/rubrics/review-findings.md` | review finding 的品質判準（失敗情境、斷言前查證、嚴重度、不要留言的事）；fresh code-review 的 brief 與 Codex `reviewer` 合約引用 |
 | `global/claude/agents/verifier.md` | fresh-context 驗收者：含「找碴範圍」與收斂標記；高風險驗收用同一個角色，派工一律顯式 `model: opus`（升 `fable` 的條件見 `docs/dispatch.md` §1『驗證不自驗』） |
+| `global/claude/agents/brief-writer.md` | 替盤點 session 查票與 source、寫 issue session 的 brief 草稿（Sonnet high）；只寫草稿，授權段由盤點 session 填 |
 | `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話，盤點 session compact 後另加「先重讀交接卡與票佇列檔」；卡片不存在就靜默略過。另往 `CLAUDE_ENV_FILE` 寫一行，讓 Bash 工具的 zsh 不帶使用者 alias、glob 比對不到時不報錯 |
 | `global/claude/hooks/block-ci-edit.sh` | PreToolUse hook，擋主對話用 Edit／Write 靜默改 `.github/workflows` 與 `.github/actions`，訊息要求先給使用者看 diff 取授權（選配） |
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py` 與 worktree-session `references/cli.md`（選配） |
@@ -124,9 +125,9 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `tests/test_*.py` | sync 腳本、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），也由 `tests/test_shell_guards.py` 包進 pytest |
 
-## 為什麼 Claude 側只自建 verifier
+## 為什麼 Claude 側只自建 verifier 與 brief-writer
 
-Claude 側沒有 `scanner`／`explorer`／`planner` 的等價 custom agent：內建 `Explore`／`Plan`／`general-purpose` 加上逐次指定 `model` 已經涵蓋唯讀掃描與規劃。`verifier` 需要獨立定義檔：驗收要固定綁 `opus`，寫成 standalone agent 才能把 model、effort 與角色合約一起鎖成預設，不靠每次呼叫都記得帶參數。`worker`（Sonnet 5.5 實作者）於 v4（2026-10-29）日落：controller 自己實作，平行開發改以多個頂層 session 各在自己的 worktree 進行，實作型 subagent 沒有剩餘用途（量測見 `docs/reviews/v4-2026-10.md`）。Agent 工具本身可以逐次帶 `effort`（見 `docs/harness-facts.md`「沒有 frontmatter effort 的 subagent」），所以獨立定義檔的價值是鎖預設，不是補足做不到的事。
+Claude 側沒有 `scanner`／`explorer`／`planner` 的等價 custom agent：內建 `Explore`／`Plan`／`general-purpose` 加上逐次指定 `model` 已經涵蓋唯讀掃描與規劃。`verifier` 需要獨立定義檔：驗收要固定綁 `opus`，寫成 standalone agent 才能把 model、effort 與角色合約一起鎖成預設，不靠每次呼叫都記得帶參數。`brief-writer` 需要獨立定義檔：除了鎖 Sonnet high，還要把 ClickUp 工具限在讀取類、把 brief 的固定段落放進角色合約，盤點 session 派工時就不必重講。`worker`（Sonnet 5.5 實作者）於 v4（2026-10-29）日落：controller 自己實作，平行開發改以多個頂層 session 各在自己的 worktree 進行，實作型 subagent 沒有剩餘用途（量測見 `docs/reviews/v4-2026-10.md`）。Agent 工具本身可以逐次帶 `effort`（見 `docs/harness-facts.md`「沒有 frontmatter effort 的 subagent」），所以獨立定義檔的價值是鎖預設，不是補足做不到的事。
 
 ## 為什麼 Claude 側沒有派工模板檔
 
