@@ -90,7 +90,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 |------|------|
 | `README.md`／`README.zh-TW.md` | repo 概覽入口（英文／繁體中文，章節對應）：定位、核心概念、安裝入口、目錄地圖 |
 | `CHANGELOG.md` | 制度的行為變更紀錄（按日期，附 PR 編號與使用者要做的事），給裝了這套制度的人 pull 後看；記錄門檻與時點見 `.claude/skills/maintain-guideline/SKILL.md` §2；只有中文 |
-| `docs/install.md` | 完整安裝步驟：Claude Code、Codex、Windows（PowerShell）、實體檔同步版、從 v1 升級、本 repo 的 commit 閘門；只有中文 |
+| `docs/install.md` | 完整安裝步驟：`agl` 指令、Claude Code、Codex、Windows（PowerShell）、實體檔同步版、從 v1 升級、本 repo 的 commit 閘門；只有中文 |
 | `docs/new-host.md` | 新機器建檔（5 分鐘探測清單）；只有中文 |
 | `docs/design/mechanism.md` | 運作機制說明：五個時刻各載入什麼、各支 hook 補哪條規則、`settings.json` 依賴的欄位、重建一台機器兩半各要補什麼；只有中文 |
 | `docs/repo-layout.md` | 本檔 |
@@ -109,6 +109,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `docs/reviews/orca-cli-probes.md` | worktree-session `references/cli.md` 各條規則背後帶日期的 Orca／Claude CLI 實跑與量測紀錄（原文搬出，現行做法以 cli.md 為準） |
 | `docs/reviews/verification-policy-history.md` | 驗收政策的歷史背景與 `fable` 升檔訊號清單 |
 | `docs/reviews/` | 帶日期的量測、試行、審查、計畫與 brief，查詢用、不是現行規則：`dispatch-cost-review-*`、`worker-sonnet55-trial-*`、`issue-session-trial-*`、`v3-trial-*`、`v4-*`、`workflow-cost-improvement-brief-*`（派工成本與 model 試行）；`parallel-dispatch-design-*`（2026-09 同 issue 內切片平行的設計，v4 日落）；`codex-tooling-audit-*`、`codex-named-agent-registration`（Codex 工具鏈盤點與 named agent 診斷）；`restructure-plan-*`、`global-policy-ownership-review-*`、`global-rules-token-review-*`、`agents-guideline-self-review-*`（全域規則重構的計畫與輸入審查）；`verification-policy-history`、`verification-round-inventory-*`（驗收政策的歷史背景與輪次盤點）；`ade-survey-*`（issue session 容器的調查：Orca 近況、Herdr 評估、搬移成本與決定）；`decision-triage-ab-*`（`handoff` §5 決策題分流上線前的新舊版夾具對照）；`watch-gap-*`（盤點 session 有沒清的 issue worktree 卻沒有監看的實例、成因與夾具重現）；`superpowers/`（2026-07 的 Codex 路由 plan／spec） |
+| `scripts/agl.py` | 給人打的指令入口 `agl`：`install`、`doctor`、`update`，並轉呼叫人會手打的腳本；安裝清單取自 `sync-profile.py`，用法見 `docs/install.md`「agl：安裝、檢查、更新用的指令」 |
 | `scripts/sync-profile.py` | 把 `global/` 寫成 `~/.claude`、`~/.codex`、`~/.agents` 的實體檔複本（不能提權的機器用），偵測並列出 v1 舊安裝殘留 |
 | `scripts/sync-codex-agents.py` | 把 `global/codex/agents/*.toml` 寫成 `~/.codex/agents` 的實體檔 |
 | `scripts/dispatch-usage.py` | 日落審查用：量主對話自寫與派 subagent 的使用率（量法見 `maintain-guideline` §5） |
@@ -124,8 +125,8 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析；`--template` 印出可直接填的模板與會被擋的寫法 |
 | `scripts/queue-diff.py` | 票佇列檔的格式檢查；給 tracker 回應的 JSON 檔時再印「檔裡缺的票」與「檔裡多的票」（盤點 session 用，唯讀、不連 tracker） |
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
+| `tests/test_*.py` | `agl.py`、sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`frontmatter.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |
-| `tests/test_*.py` | sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），也由 `tests/test_shell_guards.py` 包進 pytest |
 
 ## 為什麼 Claude 側只自建 verifier 與 brief-writer

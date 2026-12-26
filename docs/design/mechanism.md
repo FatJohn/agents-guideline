@@ -12,7 +12,7 @@
 
 | 承載 | 內容 | 誰管 | 改了怎麼生效 |
 |---|---|---|---|
-| repo 檔（symlink 進 `~/.claude`、`~/.agents`、`~/.codex`） | 入口、host facts、judgment、路由卡、agent 合約、rubrics、skills、hook **腳本**、ripgreprc、選配的 Codex compact hook | 本 repo，`git` 版控 | symlink 版改 repo 即時生效；複本版要重跑 `scripts/sync-profile.py --apply --update` |
+| repo 檔（symlink 進 `~/.claude`、`~/.agents`、`~/.codex`） | 入口、host facts、judgment、路由卡、agent 合約、rubrics、skills、hook **腳本**、ripgreprc、選配的 Codex compact hook | 本 repo，`git` 版控 | symlink 版改 repo 即時生效；複本版要跑 `agl update`（或重跑 `scripts/sync-profile.py --apply --update`） |
 | `~/.claude/settings.json`／`~/.codex/hooks.json` | hook **登記**（哪個事件跑哪支腳本）；Claude 另有 `language`、`env.RIPGREP_CONFIG_PATH`、permissions、`model`／`effortLevel`、statusline、plugins | 本機手動；repo 只提供 Claude 的片段與兩平台 `docs/install.md` 的追加說明 | 新開的 session 生效 |
 
 hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了，但 `settings.json` 沒有對應的 hook 元素，腳本永遠不會被叫到；反過來，`settings.json` 登記了而腳本缺檔，Claude Code 只在 transcript 留一則 hook error、session 照常跑。
@@ -98,7 +98,7 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 | language | `global/claude/settings.snippets.json` | `settings.json` 頂層 | 回覆是繁體中文 |
 | Codex 端 | `global/codex/AGENTS.md`、`global/codex/hooks/inventory-session-start.py`、`global/shared/skills/`、`global/codex/agents/*.toml` | `~/.codex/AGENTS.md`、`~/.codex/hooks/inventory-session-start.py`、`~/.agents/skills/`、`~/.codex/agents/`（TOML 由 `scripts/sync-codex-agents.py` 寫成實體檔） | hook 只有在 `~/.codex/hooks.json` 手動追加並經 `/hooks` 信任後才觸發；TOML 檔 bytes 與 repo 一致；named spawn 實際起得來 |
 
-「本機位置」欄的檔案與目錄由 `docs/install.md` 的主安裝一次連好。標「＋`settings.json`」的部分全部要手動追加，片段在 `global/claude/settings.snippets.json`；`tests/test_settings_snippets.py` 保證片段、hook 腳本與 `docs/install.md` 的 JSON 區塊三者一致。
+「本機位置」欄的檔案與目錄由 `docs/install.md` 的主安裝（`agl install`）一次連好，`agl doctor` 檢查有沒有缺。標「＋`settings.json`」的部分全部要手動追加，片段在 `global/claude/settings.snippets.json`；`tests/test_settings_snippets.py` 保證片段、hook 腳本與 `docs/install.md` 的 JSON 區塊三者一致。
 
 ## 不在 repo 管轄、但會影響觀感的東西
 

@@ -4,7 +4,7 @@
 
 型別：接入指南
 
-> 本檔是 `README.md` 安裝入口指向的完整安裝步驟：Claude Code（macOS／Linux）→ Codex（macOS／Linux）→ Windows（PowerShell，兩側一起裝）→ 實體檔同步版（不能提權的機器）→ 從 v1 升級 → 本 repo 的 commit 閘門（維護者用）。
+> 本檔是 `README.md` 安裝入口指向的完整安裝步驟：`agl` 指令 → Claude Code（macOS／Linux）→ Codex（macOS／Linux）→ Windows（PowerShell，兩側一起裝）→ 實體檔同步版（不能提權的機器）→ 從 v1 升級 → 本 repo 的 commit 閘門（維護者用）。
 > 想先懂「哪些東西在什麼時刻生效、各裝在哪、少了會怎樣」再動手，讀 `docs/design/mechanism.md`「運作機制」。
 > `REPO` 依機器而異：macOS 主力機是 `~/Projects/FatJohn/agents-guideline`，Windows 桌機是 `D:\Projects\FatJohn\agents-guideline`，兩者的對照在 `global/codex/AGENTS.md`「Bootstrap」；新機器先照 `docs/new-host.md` 建檔。
 
@@ -27,6 +27,23 @@
 | `~/.codex/hooks/inventory-session-start.py` | `global/codex/hooks/inventory-session-start.py` | 檔，登記方式見下方選配說明 |
 | `~/.codex/agents/*.toml` | `global/codex/agents/*.toml` | 實體檔（`scripts/sync-codex-agents.py`） |
 
+## agl：安裝、檢查、更新用的指令
+
+`scripts/agl.py` 是給人打的入口，需要 Python 3.11 以上與 `git`。第一次用完整路徑跑，安裝時會在 `~/.local/bin` 建立 `agl` 指令（不需要 sudo），之後直接打 `agl`；該目錄不在 PATH 時會提醒。
+
+| 指令 | 做什麼 |
+|---|---|
+| `agl install` | 預覽，不寫入任何檔；加 `--apply` 才寫入。結尾印出 `~/.claude/settings.json` 還缺的片段，要自己併入 |
+| `agl doctor` | 唯讀檢查，每個問題一行並附修法；有問題或查不出來時 exit 1，選配項目沒裝只提醒 |
+| `agl update` | 把主 checkout 快轉到 origin/main，再重跑這台需要的同步 |
+| `agl <腳本>` | 轉呼叫 `scripts/` 裡人會手打的腳本，參數與 exit code 原樣；清單看 `agl --help` |
+
+- 已存在而不是本 repo 裝的檔不覆蓋、不刪除，逐個點名；`--apply` 有項目因此沒裝上時 exit 1。
+- `agl doctor` 檢查：連結或複本的內容、Codex agent TOML、必裝 hook 的登記、主 checkout 有沒有落後 origin/main（會連線問 remote，但不更新本機的 ref）。
+- `agl update` 在工作區不乾淨、不在 main 或不能快轉時拒絕。複本安裝與 Codex agent TOML 只換掉內容等於本 repo 某個版本的檔，換之前先備份。同一批裡只要有你改過的檔，就點名它、整批都不換，處理完再跑一次。
+- 安裝來源一律是主 checkout；從 issue worktree 跑 `install`、`update` 會被拒絕，因為 worktree 刪掉後連結就斷了。
+- 規則、hook 與 permission 設定裡的 `python3 <REPO>/scripts/…` 照舊，不改寫成 `agl`：permission 規則比對的是指令開頭的字串。
+
 ## 安裝 Claude Code
 
 macOS／Linux，symlink 版：repo 即唯一事實來源，改 repo 即時生效。Windows 用下方「安裝（Windows／PowerShell）」。
@@ -36,28 +53,15 @@ macOS／Linux，symlink 版：repo 即唯一事實來源，改 repo 即時生效
 cp -r ~/.claude ~/.claude.backup-$(date +%F) 2>/dev/null
 
 REPO=~/Projects/FatJohn/agents-guideline   # macOS 主力機；其他機器見上方
-G="$REPO/global"
-link_one() {   # link_one <來源> <目的>；已存在就略過，不覆蓋
-  if [ -e "$2" ] || [ -L "$2" ]; then echo "略過（已存在，需手動處理）：$2"; else ln -s "$1" "$2"; fi
-}
-mkdir -p ~/.claude/agents ~/.claude/skills
-
-# host-facts 只裝本機那份（主力 Mac 是 macos.md；其他機器換成自己的 key），CLAUDE.md 用 @~/.claude/host-facts.md 匯入
-link_one "$G/claude/CLAUDE.md"          ~/.claude/CLAUDE.md
-link_one "$G/shared/hosts/macos.md"     ~/.claude/host-facts.md
-link_one "$G/shared/rules"              ~/.claude/rules
-link_one "$G/claude/route-card.md"      ~/.claude/route-card.md
-link_one "$G/shared/rubrics"            ~/.claude/rubrics
-link_one "$G/claude/hooks"              ~/.claude/hooks
-link_one "$G/claude/config/ripgreprc"   ~/.claude/ripgreprc
-link_one "$G/claude/agents/verifier.md" ~/.claude/agents/verifier.md
-link_one "$G/claude/agents/brief-writer.md" ~/.claude/agents/brief-writer.md
-for skill in handoff git-commit create-pr worktree-session writing-principles agent-rules layer-audit verify-recipes ticket-format k8s-manifest-review; do
-  link_one "$G/shared/skills/$skill" ~/.claude/skills/$skill
-done
+python3 "$REPO/scripts/agl.py" install --only claude            # 先預覽
+python3 "$REPO/scripts/agl.py" install --only claude --apply    # 寫入
 ```
 
-指令可重跑（已存在就略過不覆蓋）。若「已存在」的是你自己的舊全域 CLAUDE.md，手動把本 repo 的路由表與邊界段落合併進去，不要直接覆蓋。從 v1 升級的機器，舊連結一律先清掉，見下方「從 v1 升級」。
+Claude Code 與 Codex 都要裝就拿掉 `--only claude`；已經裝過的機器不帶 `--only` 時，只動已裝的那幾側。本機事實先找標題寫著這台 hostname 的檔，找不到才依平台用 `macos.md` 或 `windows.md`，那是維護者的機器。你自己的機器先照 `docs/new-host.md` 建檔；自動選的不對就加 `--host-key <key>`。
+
+指令可重跑（已存在就略過不覆蓋）。若「已存在」的是你自己的舊全域 CLAUDE.md，手動把本 repo 的 `global/claude/CLAUDE.md` 整份併進去，不要直接覆蓋；`agl doctor` 會核對每一行都在。複本安裝不支援保留自己的入口檔，要先搬開。從 v1 升級的機器，舊連結一律先清掉，見下方「從 v1 升級」。
+
+把印出的「必裝」片段併進 `~/.claude/settings.json`（見下方「SessionStart hook」），再跑 `agl doctor`，應該 exit 0。
 
 裝完驗證本機事實真的被匯入（`@import` 缺檔是**靜默略過**，不會報錯）：`claude -p --allowed-tools "" <<< '不准用工具，引用 context 裡「# 本機事實」那段的標題與 hostname'`——回不出標題就是 `~/.claude/host-facts.md` 沒連上，或 CLAUDE.md 少了 `@~/.claude/host-facts.md` 那行。
 
@@ -85,7 +89,7 @@ symlink 的好處：session 依規則更新事實、寫教訓時直接改到 rep
   - 安裝：登記上面那個元素就有，不用另外設定；已經登記的機器 pull（複本安裝重跑 `sync-profile.py`）後，新開的 session 生效，開著的 session 要到 resume、`/clear` 或 compact 之後。驗證：請 agent 用 Bash 工具執行 `g() { echo hi; }; g` 印 `hi`、`echo /tmp/no-such-*.zzz && echo done` 最後印 `done`。
   - 移除：刪掉 `global/claude/hooks/controller-context.sh` 裡從 `env_line=` 到它下面第一個 `fi` 的幾行（複本安裝再重跑 `sync-profile.py`），然後開新 session；路由卡不受影響，`tests/test-controller-context.sh` 裡 env file 與 zsh／bash 那幾項會變紅，要一起刪。不要為此刪掉 `settings.json` 的元素，那會連路由卡一起拿掉。
 - 腳本缺卡片檔時 exit 0、無輸出，不會讓 session 啟動失敗；`CLAUDE_ROUTE_CARD` 環境變數可改卡片路徑（測試用，`bash tests/test-controller-context.sh`）。
-- Windows 與複本安裝：symlink 版用 `Link-One`（見下方 Windows 腳本），複本版由 `sync-profile.py` 一併複製 `route-card.md` 與 `hooks/`，`settings.json` 一樣要手動加。
+- Windows 與複本安裝：`agl install`（複本加 `--copy`）一併裝好 `route-card.md` 與 `hooks/`，`settings.json` 一樣要手動加。
 
 ### 選配：擋主對話改 CI 設定的 hook 與 ripgrep 預設設定
 
@@ -295,19 +299,8 @@ macOS／Linux，symlink 版。
 cp -r ~/.codex ~/.codex.backup-$(date +%F) 2>/dev/null
 
 REPO=~/Projects/FatJohn/agents-guideline   # macOS 主力機；其他機器見上方
-link_one() {   # link_one <來源> <目的>；已存在就略過，不覆蓋
-  if [ -e "$2" ] || [ -L "$2" ]; then echo "略過（已存在，需手動處理）：$2"; else ln -s "$1" "$2"; fi
-}
-mkdir -p ~/.codex/agents ~/.codex/hooks ~/.agents/skills
-link_one "$REPO/global/codex/AGENTS.md" ~/.codex/AGENTS.md
-link_one "$REPO/global/codex/hooks/inventory-session-start.py" ~/.codex/hooks/inventory-session-start.py
-for skill in handoff git-commit create-pr worktree-session writing-principles agent-rules layer-audit verify-recipes ticket-format k8s-manifest-review; do
-  link_one "$REPO/global/shared/skills/$skill" ~/.agents/skills/$skill
-done
-
-# Codex agent TOML：先預覽，再寫入實體 regular files
-python3 "$REPO/scripts/sync-codex-agents.py" --destination "$HOME/.codex/agents"
-python3 "$REPO/scripts/sync-codex-agents.py" --destination "$HOME/.codex/agents" --apply
+python3 "$REPO/scripts/agl.py" install --only codex            # 先預覽
+python3 "$REPO/scripts/agl.py" install --only codex --apply    # 寫入；agent TOML 寫成實體檔，其餘是 symlink
 ```
 
 同步後用 `cmp "$REPO/global/codex/agents/brief_writer.toml" "$HOME/.codex/agents/brief_writer.toml"` 核對新角色。另開 Codex session 確認能選到 `brief_writer`，缺少角色或權限證據時由主對話寫 brief。
@@ -393,55 +386,13 @@ Codex 的 LSP／語意工具、plugin／skill context 盤點與瘦身，按需�
 
 ```powershell
 $REPO = 'D:\Projects\FatJohn\agents-guideline'   # 本機 repo 位置；其他機器見上方
-$G = "$REPO\global"
-
-# 備份會被取代的既有設定（只備份實際衝突的檔案，不整包複製 ~/.claude——裡面有大量 cache/sessions）
-# 兩道保護缺一不可，否則同日重跑會用 symlink 蓋掉第一次跑時保存的那份真備份（$stamp 同一天相同），
-# 使用者的原始設定永久消失，而事後 read-back 只查 LinkType，連結照樣全綠、看不出來。
-$stamp = Get-Date -Format 'yyyy-MM-dd'
-foreach ($f in "$HOME\.claude\CLAUDE.md", "$HOME\.codex\AGENTS.md") {
-  $i = Get-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
-  if (-not $i) { "無需備份（不存在）：$f"; continue }
-  if ($i.LinkType -eq 'SymbolicLink') { "已是 symlink，不重複備份：$f"; continue }   # 保護一：已安裝過就不動
-  $bak = "$f.bak-$stamp"
-  if (Get-Item -LiteralPath $bak -Force -EA SilentlyContinue) { "備份已存在，停手請自行處理：$bak"; continue }  # 保護二：不覆蓋既有備份
-  Move-Item -LiteralPath $f $bak      # 刻意不加 -Force
-  "已備份：$f -> $bak"
-}
-
-function Link-One($src, $dst) {
-  # 用 Get-Item -Force 而非 Test-Path：斷掉的 symlink 在 Test-Path 會回 False，會誤判成「不存在」而覆蓋失敗
-  if (Get-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue) { "略過（已存在，需手動處理）：$dst"; return }
-  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-  New-Item -ItemType SymbolicLink -Path $dst -Target $src | Out-Null
-  "已連結：$dst -> $src"
-}
-
-# Claude Code
-Link-One "$G\claude\CLAUDE.md"          "$HOME\.claude\CLAUDE.md"
-Link-One "$G\shared\hosts\windows.md"   "$HOME\.claude\host-facts.md"   # 本機那份；其他機器換 hosts\<key>.md
-Link-One "$G\shared\rules"              "$HOME\.claude\rules"
-Link-One "$G\claude\route-card.md"      "$HOME\.claude\route-card.md"
-Link-One "$G\shared\rubrics"            "$HOME\.claude\rubrics"
-Link-One "$G\claude\agents\verifier.md" "$HOME\.claude\agents\verifier.md"
-Link-One "$G\claude\agents\brief-writer.md" "$HOME\.claude\agents\brief-writer.md"
-# hook 與 ripgreprc（只連結檔案，settings.json 另外加，見上方「SessionStart hook」與「選配」段）
-Link-One "$G\claude\hooks"              "$HOME\.claude\hooks"
-Link-One "$G\claude\config\ripgreprc"   "$HOME\.claude\ripgreprc"
-$skills = 'handoff','git-commit','create-pr','worktree-session','writing-principles','agent-rules','layer-audit','verify-recipes','ticket-format','k8s-manifest-review'
-foreach ($s in $skills) { Link-One "$G\shared\skills\$s" "$HOME\.claude\skills\$s" }
-
-# Codex
-Link-One "$G\codex\AGENTS.md" "$HOME\.codex\AGENTS.md"
-Link-One "$G\codex\hooks\inventory-session-start.py" "$HOME\.codex\hooks\inventory-session-start.py"
-foreach ($s in $skills) { Link-One "$G\shared\skills\$s" "$HOME\.agents\skills\$s" }
-
-# Codex agent TOML：先預覽，再寫入實體 regular files
-python "$REPO\scripts\sync-codex-agents.py" --destination "$HOME\.codex\agents"
-python "$REPO\scripts\sync-codex-agents.py" --destination "$HOME\.codex\agents" --apply
+python "$REPO\scripts\agl.py" install            # 先預覽
+python "$REPO\scripts\agl.py" install --apply    # 寫入；不是系統管理員時會拒絕
 ```
 
-指令可重跑：連結部分已存在就略過不覆蓋，備份部分已安裝過就整段跳過（見上方兩道保護）。Codex agent TOML 由同步器寫成實體 regular files；read-back 驗證時只確認 Claude／AGENTS／skills 的連結，agent TOML 另看同步器輸出與檔案 bytes：
+預覽點名「略過（已存在，需手動處理）」的檔，先自己搬成 `.bak-<日期>` 再加 `--apply`；`agl` 不搬動也不覆蓋它們。`agl` 指令在 Windows 是 `~/.local/bin/agl.cmd`。
+
+⚠️ `agl.py` 在 Windows 沒有實跑過（`install`、`doctor`、`update`、`agl.cmd` 與系統管理員檢查都是）。裝完除了 `agl doctor`，照上方警告用 `Get-Content` 實際讀一個檔。連結的 read-back：
 
 ```powershell
 Get-ChildItem "$HOME\.claude","$HOME\.claude\agents","$HOME\.claude\skills","$HOME\.codex","$HOME\.codex\agents","$HOME\.agents\skills" -Force |
@@ -451,13 +402,17 @@ Get-ChildItem "$HOME\.claude","$HOME\.claude\agents","$HOME\.claude\skills","$HO
 Windows 專屬注意：
 
 - **目錄可用 symlink 或 junction，檔案只能用 symlink**——`~/.claude/CLAUDE.md` 這種跨磁碟的檔案不能用 hardlink（hardlink 不可跨磁碟區）。
-- **Windows 檔名不分大小寫**：既有的 `~/.claude/claude.md` 與本 repo 的 `CLAUDE.md` 是同一個檔，所以上面腳本一定會動到它。跑完務必打開 `.bak-<日期>` 檔看一次——舊的全域 CLAUDE.md 若有值得保留的個人偏好，照 macOS 安裝段落「指令可重跑」後的說明手動併進 repo 的 `global/claude/CLAUDE.md`（腳本只負責搬開，不負責合併）。
+- **Windows 檔名不分大小寫**：既有的 `~/.claude/claude.md` 與本 repo 的 `CLAUDE.md` 是同一個檔，所以上面的預覽會點名它。搬成 `.bak-<日期>` 之後打開看一次——舊的全域 CLAUDE.md 若有值得保留的個人偏好，照 macOS 安裝段落「指令可重跑」後的說明手動併進 repo 的 `global/claude/CLAUDE.md`（`agl` 不搬開也不合併）。
 - 上方 Codex 的 `~/.codex/config.toml` 合併說明（model／`[agents]`／`[features] memories`）**兩個平台都適用**，Windows 也要照做。
 - 要在這台機器 commit 本 repo 時，另照最後一節「本 repo 的 commit 閘門：擋專案真名」的 PowerShell 指令啟用。
 
 ## 安裝實體檔同步版
 
 **不能提權的機器**用這個。連結建得起來卻讀不到（Level 1／os error 448，見上方警告、`global/shared/hosts/windows.md` 與 `docs/hosts-detail.md`）而又拿不到 admin 時，改用同步器把 repo 寫成**實體檔複本**，裝的是跟 symlink 版同一份清單（上方「安裝對應」的所有列，除了 `~/.codex/agents/*.toml` 由另一支 `sync-codex-agents.py` 負責）：`global/shared/hosts/<key>.md`→`~/.claude/host-facts.md` 依平台自動選 `macos`／`windows`，`--host-key` 可覆寫；`hooks/` 與 `ripgreprc` 只寫檔，`settings.json` 仍要手動加（見上方「SessionStart hook」與「選配」）。
+
+全新安裝用 `python scripts/agl.py install --copy`（先預覽，再加 `--apply`），Codex agent TOML 也一起裝。更新用 `agl update`。
+
+從既有的 symlink 換成複本時，用下面的同步器：
 
 ```bash
 python scripts/sync-profile.py --prune                                  # 先預覽
@@ -469,11 +424,11 @@ python scripts/sync-codex-agents.py --apply                             # Codex 
 
 `--replace-symlinks` 是防呆閘門：只要計畫要把既有 symlink（或整棵 symlink 目錄）換成實體檔複本，`--apply` 沒帶這個旗標就會被 `SyncError` 擋下、不寫入任何東西——避免在其實是 symlink 安裝的機器（例如主力 Mac）上誤跑這支腳本，把整套 symlink 靜默換成複本。日常重跑（計畫裡已經沒有 migrate 動作）用 `python scripts/sync-profile.py --apply --update` 即可，不必再帶它。
 
-⚠️ **代價：改了 repo 不會自動生效**。symlink 版改完即時生效，複本版要重跑 `python scripts/sync-profile.py --apply --update`。這條寫在 `global/shared/hosts/windows.md`。
+⚠️ **代價：改了 repo 不會自動生效**。symlink 版改完即時生效，複本版要跑 `agl update`，或手動 pull 後重跑 `python scripts/sync-profile.py --apply --update`。這條寫在 `global/shared/hosts/windows.md`。
 
 ## 從 v1 升級
 
-v1 是舊目錄結構（repo 根目錄的 `rules/`、`rules-controller/`、`skills/`、`hosts/` 等）。切到本結構的機器要清掉舊安裝，否則 `~/.claude/rules/` 會同時載入舊的 `20-judgment.md` 與新的 `judgment.md`，主安裝迴圈也會因為「已存在」而略過全部舊連結。
+v1 是舊目錄結構（repo 根目錄的 `rules/`、`rules-controller/`、`skills/`、`hosts/` 等）。切到本結構的機器要清掉舊安裝，否則 `~/.claude/rules/` 會同時載入舊的 `20-judgment.md` 與新的 `judgment.md`，主安裝也會因為「已存在」而略過全部舊連結。
 
 | 舊安裝 | 處理 |
 |---|---|
