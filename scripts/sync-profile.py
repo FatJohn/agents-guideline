@@ -155,7 +155,9 @@ def default_mappings(
     ``global/shared/hosts/<host_key>.md`` is the one per-machine file; the other
     machines' files stay in the repository and never reach the profile.
     ``global/codex/agents/*.toml`` is deliberately absent: ``sync-codex-agents.py``
-    already owns that directory and validates the TOML before writing.
+    already owns that directory and validates the TOML before writing.  The
+    optional Codex hook is a single profile file; registering it in
+    ``~/.codex/hooks.json`` remains a user action described in ``docs/install.md``.
     ``.claude/skills`` (maintain-guideline, usage-review) is repo-only and never
     installed.
     """
@@ -180,6 +182,11 @@ def default_mappings(
         Mapping(claude / "hooks", claude_home / "hooks", "tree"),
         Mapping(claude / "config" / "ripgreprc", claude_home / "ripgreprc", "file"),
         Mapping(repo / "global" / "codex" / "AGENTS.md", codex_home / "AGENTS.md", "file"),
+        Mapping(
+            repo / "global" / "codex" / "hooks" / "inventory-session-start.py",
+            codex_home / "hooks" / "inventory-session-start.py",
+            "file",
+        ),
     ]
     for name in SHARED_SKILLS:
         mappings.append(Mapping(shared / "skills" / name, claude_skills / name, "tree"))

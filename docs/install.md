@@ -24,6 +24,7 @@
 | `~/.claude/ripgreprc` | `global/claude/config/ripgreprc` | 檔 |
 | `~/.claude/skills/<name>`、`~/.agents/skills/<name>` | `global/shared/skills/<name>`，name ∈ handoff、git-commit、create-pr、worktree-session、writing-principles、agent-rules、layer-audit、verify-recipes、ticket-format、k8s-manifest-review | 目錄 |
 | `~/.codex/AGENTS.md` | `global/codex/AGENTS.md` | 檔 |
+| `~/.codex/hooks/inventory-session-start.py` | `global/codex/hooks/inventory-session-start.py` | 檔，登記方式見下方選配說明 |
 | `~/.codex/agents/*.toml` | `global/codex/agents/*.toml` | 實體檔（`scripts/sync-codex-agents.py`） |
 
 ## 安裝 Claude Code
@@ -297,8 +298,9 @@ REPO=~/Projects/FatJohn/agents-guideline   # macOS 主力機；其他機器見�
 link_one() {   # link_one <來源> <目的>；已存在就略過，不覆蓋
   if [ -e "$2" ] || [ -L "$2" ]; then echo "略過（已存在，需手動處理）：$2"; else ln -s "$1" "$2"; fi
 }
-mkdir -p ~/.codex/agents ~/.agents/skills
+mkdir -p ~/.codex/agents ~/.codex/hooks ~/.agents/skills
 link_one "$REPO/global/codex/AGENTS.md" ~/.codex/AGENTS.md
+link_one "$REPO/global/codex/hooks/inventory-session-start.py" ~/.codex/hooks/inventory-session-start.py
 for skill in handoff git-commit create-pr worktree-session writing-principles agent-rules layer-audit verify-recipes ticket-format k8s-manifest-review; do
   link_one "$REPO/global/shared/skills/$skill" ~/.agents/skills/$skill
 done
@@ -309,6 +311,39 @@ python3 "$REPO/scripts/sync-codex-agents.py" --destination "$HOME/.codex/agents"
 ```
 
 同步後用 `cmp "$REPO/global/codex/agents/brief_writer.toml" "$HOME/.codex/agents/brief_writer.toml"` 核對新角色。另開 Codex session 確認能選到 `brief_writer`，缺少角色或權限證據時由主對話寫 brief。
+
+### 選配：Codex compact `SessionStart` hook
+
+上方只安裝 hook 腳本，不會改寫或自動註冊使用者的 `~/.codex/hooks.json`。要啟用「compact 後重讀自己的交接卡與票佇列檔」提醒，先把下面的元素**追加**到既有的 `SessionStart` 陣列，保留既有元素。重新啟動 Codex 後，在 `/hooks` 檢查並信任這支 hook。Codex 可能將信任紀錄寫入 config.toml：
+
+```diff
+ "hooks": {
+   "SessionStart": [
++    {
++      "matcher": "^compact$",
++      "hooks": [
++        {
++          "type": "command",
++          "command": "python3 \"$HOME/.codex/hooks/inventory-session-start.py\"",
++          "commandWindows": "python \"C:/Users/USERNAME/.codex/hooks/inventory-session-start.py\"",
++          "statusMessage": "提醒重讀 Codex 盤點交接卡"
++        }
++      ]
++    },
+     ...既有元素...
+   ]
+ }
+```
+
+Windows 請先將 `commandWindows` 裡的範例路徑換成安裝腳本的絕對路徑，保留 JSON 的引號跳脫。
+
+1. 只有盤點主對話可建立盤點卡。請在主 checkout（非 Git 專案用專案根）建立 `.worktrees/handoff/codex/`。
+2. 用當前 `CODEX_THREAD_ID` 作為 `<session_id>`，卡片存成 `<session_id>.md`。所在位置一行以 `**所在位置**：inventory session_id=<同一值>；` 開頭。
+3. hook 收到 `SessionStart` 且 `source=compact` 時，讀取 `transcript_path` 首行的 `session_meta`。只有 `thread_source=user` 且 `id`、`session_id` 都符合事件的 session ID 才查卡。
+
+無法確認主對話、缺卡、錯卡、路徑逸出、卡片或交接目錄是 symlink、讀取失敗時都靜默略過。卡片只作線索，舊授權不延續。
+
+離線驗證可在不改設定的情況下重跑：`python3 -m unittest tests.test_codex_compact_recovery`。這是模擬 hook payload；註冊後要另外在有對應卡片的實際 session 執行 `/compact`，再送一輪訊息確認提醒進入 context，並把模擬證據與真實 compact 證據分開記錄。
 
 不要把本 repo 的 `.md` symlink 到 `~/.codex/rules/`。Codex 的 `~/.codex/rules/*.rules` 是命令權限規則（Starlark），不是 Markdown 工作守則；Codex 入口 `AGENTS.md` 會直接指向本 repo 的 `global/codex/rules/` 與 `global/shared/rules/` 文件。
 
@@ -322,7 +357,7 @@ model_reasoning_effort = "max"
 
 特定困難任務可在 UI 或 CLI 當次明確選擇 Terra／Sol 與相應 effort；這不代表要改掉一般預設。global instruction 無法在已啟動的主對話中自動切換主 agent，實際可控點是 delegated agent、direct CLI 與下一個 session。
 
-目前 Codex release 會從 `~/.codex/agents/*.toml` 探索 custom agents；這些檔案要用上方同步器安裝成實體 regular files，只有 `AGENTS.md` 與 skills 維持 symlink。repo 更新後先 dry-run，再執行 `python3 scripts/sync-codex-agents.py --apply`（Windows 用 `python`）；既有檔案內容不同時加上 `--update`，同步器會先把檔案或 symlink 備份到 `agents` 目錄外的唯一資料夾。不要預先替少數角色另寫 `[agents.<name>]`；若檔案已有 `[agents]`，只更新其中的並行設定，不可新增第二個 `[agents]` table；只有原本沒有時才新增整段。官方現行 key 是 `max_concurrent_threads_per_session`；`max_threads` 仍可讀取，但只是 legacy alias（見 [Codex subagents 設定](https://learn.chatgpt.com/docs/agent-configuration/subagents)）。
+目前 Codex release 會從 `~/.codex/agents/*.toml` 探索 custom agents；這些檔案要用上方同步器安裝成實體 regular files，`AGENTS.md`、hook 腳本與 skills 維持 symlink。repo 更新後先 dry-run，再執行 `python3 scripts/sync-codex-agents.py --apply`（Windows 用 `python`）；既有檔案內容不同時加上 `--update`，同步器會先把檔案或 symlink 備份到 `agents` 目錄外的唯一資料夾。不要預先替少數角色另寫 `[agents.<name>]`；若檔案已有 `[agents]`，只更新其中的並行設定，不可新增第二個 `[agents]` table；只有原本沒有時才新增整段。官方現行 key 是 `max_concurrent_threads_per_session`；`max_threads` 仍可讀取，但只是 legacy alias（見 [Codex subagents 設定](https://learn.chatgpt.com/docs/agent-configuration/subagents)）。
 
 Codex subagent 並行與遞迴上限建議固定：
 
@@ -398,6 +433,7 @@ foreach ($s in $skills) { Link-One "$G\shared\skills\$s" "$HOME\.claude\skills\$
 
 # Codex
 Link-One "$G\codex\AGENTS.md" "$HOME\.codex\AGENTS.md"
+Link-One "$G\codex\hooks\inventory-session-start.py" "$HOME\.codex\hooks\inventory-session-start.py"
 foreach ($s in $skills) { Link-One "$G\shared\skills\$s" "$HOME\.agents\skills\$s" }
 
 # Codex agent TOML：先預覽，再寫入實體 regular files

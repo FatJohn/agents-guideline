@@ -74,7 +74,7 @@ Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝wi
 
 - **獨立的判定角色**：驗收有自己的 agent 定義，判定的一方不帶製作者的脈絡。
 - **按需載入**：全域入口只有一份簡短的邊界清單，加一張指向其餘內容的路由表。
-- **部分規則由 hook 執行**：例如 Claude Code 有一支 hook，擋主對話用 Edit 與 Write 工具改 CI workflow。hook 要在 `settings.json` 登記才生效；其餘規則大多仍是要靠模型遵守的文字。
+- **部分規則由 hook 執行**：例如 Claude Code 有一支 hook，擋主對話用 Edit 與 Write 工具改 CI workflow；Codex 也有一支選配的 `SessionStart` compact hook，提醒盤點 session 重讀自己的交接卡。hook 要在平台設定檔登記才生效；其餘規則大多仍是要靠模型遵守的文字。
 - **agent 之間的固定格式**：brief、回報、判定與 session 交接都用同一組卡片。
 
 代價是設定步驟與要維護的檔案都比一份指示檔多。
@@ -179,7 +179,7 @@ verifier 第一行依優先序回報狀態，由高到低：
 Claude 與 Codex 的入口是同一組邊界與路由表，只有平台措辭不同。
 
 - `global/shared/`：共用的 skill、rubric、rules、hosts；改一處，兩邊同時生效。
-- `global/claude/`、`global/codex/`：平台獨有的內容；Claude 側有 hook 與路由卡，Codex 側有調度規則與派工模板，兩邊各有 agent 定義。
+- `global/claude/`、`global/codex/`：平台獨有的內容；Claude 側有 hook 與路由卡，Codex 側有調度規則、派工模板與選配 compact hook，兩邊各有 agent 定義。
 - 角色刻意分版時各寫各的：Claude 的 `verifier` 涵蓋高風險驗收，Codex 的高風險驗收派 `sol_verifier`。
 - 對照矩陣在 `.claude/skills/maintain-guideline/SKILL.md`「兩平台同步矩陣」。
 
@@ -253,7 +253,7 @@ pull 之後制度改了什麼、要不要動手，看 [`CHANGELOG.md`](CHANGELOG
 | `CLAUDE.md`、`AGENTS.md` | 本 repo 自己的專案規格，不是全域入口 |
 | `global/` | 會裝進 `~/.claude`、`~/.codex`、`~/.agents` 的全部內容 |
 | `global/claude/` | Claude Code 專用：入口、路由卡、hook、agent 定義 |
-| `global/codex/` | Codex 專用：入口、調度規則、派工模板、agent 定義 |
+| `global/codex/` | Codex 專用：入口、調度規則、派工模板、agent 定義與選配 compact hook |
 | `global/shared/` | 兩平台共用：judgment、skill、rubric、hosts |
 | `.claude/skills/` | repo-only skill，不裝進全域 |
 | `docs/` | 設計說明、理由、安裝指南與教訓日誌；不自動載入 |

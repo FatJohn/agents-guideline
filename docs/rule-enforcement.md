@@ -3,7 +3,7 @@
 讀者：在本 repo 維護全域制度的 session
 型別：參考
 
-本檔不安裝、不常駐；用法見 `.claude/skills/maintain-guideline/SKILL.md` §3「教訓寫回」與 §5「瘦身協議」。本檔只描述現況。改規則、hook 或腳本閘門的同一次修改一起改對應列；`tests/test_rule_enforcement.py` 在下列情況失敗：`judgment.md` 多一條而 Claude 段或 Codex 段沒有對應列、`global/claude/hooks/` 多一支 hook、`global/codex/AGENTS.md`「邊界」多一條、`global/codex/rules/` 多一份檔或 `global/codex/agents/` 多一個 TOML 而本表沒有對應列；也核對機械強制列的檔案與符號存在。
+本檔不安裝、不常駐；用法見 `.claude/skills/maintain-guideline/SKILL.md` §3「教訓寫回」與 §5「瘦身協議」。本檔只描述現況。改規則、hook 或腳本閘門的同一次修改一起改對應列；`tests/test_rule_enforcement.py` 在下列情況失敗：`judgment.md` 多一條而 Claude 段或 Codex 段沒有對應列、`global/claude/hooks/` 或 `global/codex/hooks/` 多一支 hook、`global/codex/AGENTS.md`「邊界」多一條、`global/codex/rules/` 多一份檔或 `global/codex/agents/` 多一個 TOML 而本表沒有對應列；也核對機械強制列的檔案與符號存在。
 
 前半段是 Claude 端，「Codex 端」以下各段是 Codex 端。同一條規則兩端的強制方式不同時，看兩段的同名列。
 
@@ -11,7 +11,7 @@
 
 | 值 | 意思 |
 |---|---|
-| hook | Claude Code hook 在違反時擋下或注入，不靠模型記得 |
+| hook | Claude Code 或 Codex hook 在違反時擋下或注入，不靠模型記得；本 repo 的 Codex hook 仍須使用者手動登記 |
 | 腳本 | 有人或流程呼叫時，腳本以 exit code 判過或不過 |
 | 測試 | `tests/`、`scripts/tests/` 的測試在違反時變紅 |
 | 設定 | 安裝的設定檔改了工具的預設行為，不照做也會得到正確結果；Codex 角色 TOML 的 model／effort 也算，但只在該角色真的被選中時生效。TOML 的 `sandbox_mode` 不算，理由見「Codex 端：角色」 |
@@ -106,7 +106,13 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 
 - 本 repo 裝進 Codex 的全域規則只有入口：Codex 在 session 開頭把全域 `~/.codex/AGENTS.md`（來源 `global/codex/AGENTS.md`）當「AGENTS.md instructions」注入，專案自己的 `AGENTS.md` 另外注入；`judgment.md` 不注入，只在入口「路由」表的「寫或改程式碼的範圍、完成、證據、驗收狀態」列指過去。依據：`scripts/sync-profile.py` 的 `default_mappings` 只把 `global/codex/AGENTS.md` 裝進 Codex 目錄；查過的一筆 session jsonl 有入口全文、沒有 `judgment.md` 的內文，已實測（2026-11-20，codex-cli 0.169.0），只查一筆，不代表每種啟動方式都一樣。所以 `judgment.md` 在 Codex 端是按需文字。
 - 沒有路由卡，`global/codex/rules/` 也不注入：`dispatch.md` 與 `delegation-templates.md` 要照入口路由表去讀，主對話與 subagent 讀的是同一份。
-- 本 repo 不提供、不安裝 Codex hook：`global/codex/` 只有 `AGENTS.md`、`rules/`、`agents/`，同步腳本不碰 `~/.codex/hooks.json`。Codex CLI 本身有 hook 機制，`codex features list` 列 `hooks` 為 stable，已實測（2026-11-20，codex-cli 0.169.0），只是本系統沒用。Claude 端這些 hook 補的規則，在 Codex 端最多是文字。
+- 本 repo 提供一支選配的 Codex compact hook：`global/codex/hooks/inventory-session-start.py` 由同步腳本安裝到 `~/.codex/hooks/`，但同步腳本不碰 `~/.codex/hooks.json`；使用者必須手動追加 `SessionStart` 的 `^compact$` 元素並用 `/hooks` review／trust。Codex CLI 本身的 hooks 不是本 repo 自動啟用的設定，未登記時這支腳本完全不執行。Claude 端其餘 hook 補的規則，在 Codex 端最多是文字。
+
+## Codex hooks（`global/codex/hooks/`）
+
+| 規則 | 由什麼強制 | 強制點 | 備註 |
+|---|---|---|---|
+| Codex 盤點 session compact 後先重讀自己的交接卡與票佇列檔 | hook | `global/codex/hooks/inventory-session-start.py` `context_for` | 只在使用者手動登記 `SessionStart`、matcher `^compact$` 且 `/hooks` 信任後生效；只提醒、不擋 session；缺卡、錯卡、subagent、symlink 或權限錯誤時 fail-open |
 
 ## Codex 端：judgment.md
 
