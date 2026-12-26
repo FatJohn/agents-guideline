@@ -48,6 +48,7 @@ def build_repo(root: Path) -> Path:
         claude / "hooks",
         claude / "config",
         repo / "global" / "codex",
+        repo / "global" / "codex" / "hooks",
         shared / "rules",
         shared / "rubrics",
         shared / "hosts",
@@ -66,6 +67,9 @@ def build_repo(root: Path) -> Path:
     (claude / "CLAUDE.md").write_text("# CLAUDE\n", encoding="utf-8")
     (claude / "route-card.md").write_text("# route card\n", encoding="utf-8")
     (repo / "global" / "codex" / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+    (repo / "global" / "codex" / "hooks" / "inventory-session-start.py").write_text(
+        "#!/usr/bin/env python3\n# hook\n", encoding="utf-8"
+    )
     (shared / "rules" / "judgment.md").write_text("# judgment\n", encoding="utf-8")
     (shared / "hosts" / "macos.md").write_text("# mac\n", encoding="utf-8")
     (shared / "hosts" / "windows.md").write_text("# win\n", encoding="utf-8")
@@ -130,6 +134,11 @@ class SyncProfileTests(unittest.TestCase):
         # and the six shared skills.
         self.assertEqual((self.claude / "CLAUDE.md").read_text(encoding="utf-8"), "# CLAUDE\n")
         self.assertEqual((self.codex / "AGENTS.md").read_text(encoding="utf-8"), "# AGENTS\n")
+        codex_hook = self.codex / "hooks" / "inventory-session-start.py"
+        self.assertTrue(codex_hook.is_file())
+        self.assertFalse(codex_hook.is_symlink())
+        self.assertEqual(codex_hook.read_text(encoding="utf-8"), "#!/usr/bin/env python3\n# hook\n")
+        self.assertFalse((self.codex / "hooks").is_symlink())
         for name in SHARED_SKILLS:
             self.assertTrue((self.claude / "skills" / name / "SKILL.md").is_file())
             self.assertTrue((self.agents / "skills" / name / "SKILL.md").is_file())

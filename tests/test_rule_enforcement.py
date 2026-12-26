@@ -2,7 +2,7 @@
 
 Fails when a source of rules gains an entry without a row in the table:
 global/shared/rules/judgment.md (needs a row in the Claude part and in the Codex
-part), global/claude/hooks/, every H2 section, every numbered 「邊界」 item and
+part), global/claude/hooks/, global/codex/hooks/, every H2 section, every numbered 「邊界」 item and
 every 「Codex 注意」 bullet of global/codex/AGENTS.md, every global/codex/rules/*.md and every numbered H2
 section in it, and every global/codex/agents/*.toml. Also fails when a row uses a
 value outside the fixed set, or when a mechanical row points at a file or symbol
@@ -21,6 +21,7 @@ TABLE = REPO_ROOT / "docs" / "rule-enforcement.md"
 JUDGMENT = REPO_ROOT / "global" / "shared" / "rules" / "judgment.md"
 HOOKS = REPO_ROOT / "global" / "claude" / "hooks"
 CODEX = REPO_ROOT / "global" / "codex"
+CODEX_HOOKS = CODEX / "hooks"
 
 VALUES = {"hook", "腳本", "測試", "設定", "verifier 合約", "注入文字", "按需文字"}
 MECHANICAL = VALUES - {"注入文字", "按需文字"}
@@ -130,6 +131,15 @@ class RuleEnforcementTableTests(unittest.TestCase):
             path = f"`global/claude/hooks/{name}`"
             with self.subTest(hook=name):
                 self.assertTrue(any(p.startswith(path) for p in points), f"no hook row whose 強制點 is {path}")
+
+    def test_every_codex_hook_has_a_row(self) -> None:
+        hooks = sorted(p.name for p in CODEX_HOOKS.iterdir() if p.is_file())
+        self.assertTrue(hooks, "no Codex hooks found")
+        points = [r[2] for codex, r in self.sectioned if codex and r[1] == "hook"]
+        for name in hooks:
+            path = f"`global/codex/hooks/{name}`"
+            with self.subTest(hook=name):
+                self.assertTrue(any(p.startswith(path) for p in points), f"no Codex hook row whose 強制點 is {path}")
 
     def test_every_codex_boundary_item_has_a_row(self) -> None:
         block = section_body(CODEX / "AGENTS.md", "邊界")

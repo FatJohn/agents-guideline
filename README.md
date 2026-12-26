@@ -76,7 +76,7 @@ A project's own `CLAUDE.md` or `AGENTS.md` stays in charge: it outranks this sys
 
 - **Separate judging roles**: agent definitions for acceptance, so the judge starts without the author's context.
 - **Load on demand**: the global entry point is a short list of boundaries plus a routing table that points to the rest.
-- **Hooks for some rules**: on Claude Code, for example, one hook blocks the main conversation from editing CI workflows with the Edit and Write tools. Hooks work only after you register them in `settings.json`; most other rules are still text the model has to follow.
+- **Hooks for some rules**: on Claude Code, for example, one hook blocks the main conversation from editing CI workflows with the Edit and Write tools. Codex also has an optional `SessionStart` compact hook that reminds an inventory session to reread its own handoff card. Hooks work only after you register them in the platform settings; most other rules are still text the model has to follow.
 - **Fixed formats between agents**: the same cards for briefs, reports, verdicts and session handoffs.
 
 The price is more setup and more files to maintain than one instruction file.
@@ -185,7 +185,7 @@ The principle is "fewer rules means a stronger model", not "more rules means saf
 The Claude and Codex entry points carry the same boundaries and routing table; only platform wording differs.
 
 - `global/shared/`: shared skills, rubrics, rules and hosts; one edit takes effect on both sides.
-- `global/claude/`, `global/codex/`: platform-only content; Claude has hooks and the route card, Codex has dispatch rules and prompt templates, and both have agent definitions.
+- `global/claude/`, `global/codex/`: platform-only content; Claude has hooks and the route card, Codex has dispatch rules, prompt templates and an optional compact hook, and both have agent definitions.
 - Deliberately split roles are written separately: Claude's `verifier` also covers high-risk acceptance, while Codex sends it to `sol_verifier`.
 - The mapping matrix is in 「兩平台同步矩陣」 of `.claude/skills/maintain-guideline/SKILL.md`.
 
@@ -263,7 +263,7 @@ Per-file purposes are in 「檔案結構」 of [`docs/repo-layout.md`](docs/repo
 | `CLAUDE.md`, `AGENTS.md` | This repo's own project spec, not a global entry point |
 | `global/` | What installs into `~/.claude`, `~/.codex`, `~/.agents` |
 | `global/claude/` | Claude Code only: entry, route card, hooks, agents |
-| `global/codex/` | Codex only: entry, dispatch rules, templates, agents |
+| `global/codex/` | Codex only: entry, dispatch rules, templates, agents and optional compact hook |
 | `global/shared/` | Shared: judgment, skills, rubrics, hosts |
 | `.claude/skills/` | Repo-only skills, not installed globally |
 | `docs/` | Design notes, rationale, install guides, lessons; on demand |

@@ -12,8 +12,8 @@
 
 | 承載 | 內容 | 誰管 | 改了怎麼生效 |
 |---|---|---|---|
-| repo 檔（symlink 進 `~/.claude`、`~/.agents`、`~/.codex`） | 入口、host facts、judgment、路由卡、agent 合約、rubrics、skills、hook **腳本**、ripgreprc | 本 repo，`git` 版控 | symlink 版改 repo 即時生效；複本版要重跑 `scripts/sync-profile.py --apply --update` |
-| `~/.claude/settings.json` | hook **登記**（哪個事件跑哪支腳本）、`language`、`env.RIPGREP_CONFIG_PATH`、permissions、`model`／`effortLevel`、statusline、plugins | 本機手動；repo 只提供 `global/claude/settings.snippets.json` 片段與 `docs/install.md` 的追加說明 | 新開的 session 生效 |
+| repo 檔（symlink 進 `~/.claude`、`~/.agents`、`~/.codex`） | 入口、host facts、judgment、路由卡、agent 合約、rubrics、skills、hook **腳本**、ripgreprc、選配的 Codex compact hook | 本 repo，`git` 版控 | symlink 版改 repo 即時生效；複本版要重跑 `scripts/sync-profile.py --apply --update` |
+| `~/.claude/settings.json`／`~/.codex/hooks.json` | hook **登記**（哪個事件跑哪支腳本）；Claude 另有 `language`、`env.RIPGREP_CONFIG_PATH`、permissions、`model`／`effortLevel`、statusline、plugins | 本機手動；repo 只提供 Claude 的片段與兩平台 `docs/install.md` 的追加說明 | 新開的 session 生效 |
 
 hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了，但 `settings.json` 沒有對應的 hook 元素，腳本永遠不會被叫到；反過來，`settings.json` 登記了而腳本缺檔，Claude Code 只在 transcript 留一則 hook error、session 照常跑。
 
@@ -96,7 +96,7 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 | agents、rubrics、skills | `global/claude/agents/`、`global/shared/rubrics/`、`global/shared/skills/` | `~/.claude/agents/`、`~/.claude/rubrics/`、`~/.claude/skills/`、`~/.agents/skills/` | 可用 agent 清單有 `verifier`；skill 清單有六個共用 skill |
 | ripgreprc | `global/claude/config/ripgreprc` | `~/.claude/ripgreprc`＋`settings.json` `env` | `tests/test-ripgreprc.sh`；Claude Code 的 Bash 裡 `rg` 不帶 `--hidden` 也搜到隱藏目錄 |
 | language | `global/claude/settings.snippets.json` | `settings.json` 頂層 | 回覆是繁體中文 |
-| Codex 端 | `global/codex/AGENTS.md`、`global/shared/skills/`、`global/codex/agents/*.toml` | `~/.codex/AGENTS.md`、`~/.agents/skills/`、`~/.codex/agents/`（實體檔，`scripts/sync-codex-agents.py`） | TOML 檔 bytes 與 repo 一致；named spawn 實際起得來 |
+| Codex 端 | `global/codex/AGENTS.md`、`global/codex/hooks/inventory-session-start.py`、`global/shared/skills/`、`global/codex/agents/*.toml` | `~/.codex/AGENTS.md`、`~/.codex/hooks/inventory-session-start.py`、`~/.agents/skills/`、`~/.codex/agents/`（TOML 由 `scripts/sync-codex-agents.py` 寫成實體檔） | hook 只有在 `~/.codex/hooks.json` 手動追加並經 `/hooks` 信任後才觸發；TOML 檔 bytes 與 repo 一致；named spawn 實際起得來 |
 
 「本機位置」欄的檔案與目錄由 `docs/install.md` 的主安裝一次連好。標「＋`settings.json`」的部分全部要手動追加，片段在 `global/claude/settings.snippets.json`；`tests/test_settings_snippets.py` 保證片段、hook 腳本與 `docs/install.md` 的 JSON 區塊三者一致。
 
@@ -109,8 +109,8 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 
 ## Codex 端的對照
 
-Codex CLI 有 hook 機制。codex-cli 0.169.0 的 `codex features list` 把 `hooks` 列為 stable、已啟用（2026-11-20 實跑）。官方文件 [Hooks](https://learn.chatgpt.com/docs/hooks) 的事件表列了 `SessionStart`、`PreToolUse`、`PostToolUse`，另有 `UserPromptSubmit`、`Stop`、`SubagentStart` 等。同一份文件寫：`SessionStart` 的 stdout 會加成 developer context；`PreToolUse` 回 `permissionDecision: "deny"` 或 exit code 2 可以擋下工具呼叫。
+Codex CLI 有 hook 機制。官方文件 [Hooks](https://developers.openai.com/codex/hooks/) 的事件表列了 `SessionStart`、`PreToolUse`、`PostToolUse`、`UserPromptSubmit`、`Stop`、`SubagentStart` 等；`SessionStart` 可用 `source` matcher 分辨 `startup`、`resume`、`clear`、`compact`、`fork`，hook 的 stdout／JSON `additionalContext` 會回到 session context。
 
-本機以 `codex exec` 實跑一次，`~/.codex/hooks.json` 裡 Orca 登記的 `PreToolUse`、`PostToolUse`、`Stop` 都有觸發，輸出裡有 `hook: PreToolUse` 這類行。`SessionStart` 注入與 `PreToolUse` 擋下本機未實測。
+本系統提供一支選配的 `global/codex/hooks/inventory-session-start.py`：只有 payload 是主對話的 `SessionStart`、`source=compact`，且主 checkout 下存在與精確 `session_id` 對應、marker 正確的 Codex 盤點卡時，才提醒重讀卡片及票佇列檔。它拒絕 subagent、錯卡、缺卡、symlink、路徑逃逸與權限錯誤，並明確提醒舊卡只作線索、舊授權不延續；錯誤時 fail-open，不阻擋 session。腳本由安裝步驟連到 `~/.codex/hooks/`，但同步腳本不碰 `~/.codex/hooks.json`，必須由使用者依 `docs/install.md` 手動追加 `^compact$` 元素並以 `/hooks` review／trust。
 
-本系統沒用這套機制：`global/codex/` 只有 `AGENTS.md`、`rules/`、`agents/`，同步腳本不碰 `~/.codex/hooks.json`（`docs/rule-enforcement.md`「Codex 端：載入方式」）。所以 `global/codex/rules/` 不分流，subagent 與主對話讀同一份；這些 hook 補的規則在 Codex 端最多是文字版（dispatch 規則與 `cli.md`），沒有機械擋板；`clickup-doc-nudge.sh` 沒有對應的文字規則，Codex 端連文字都沒有。這是本系統還沒採用，不是 Codex 做不到；要不要補另案決定。
+`global/codex/rules/` 仍是不分流的按需文字，subagent 與主對話仍照同一份規則；這支 hook 只補 compact 後的機械提醒，不改既有 context threshold、handoff、brief_writer 條件或 Claude 行為。
