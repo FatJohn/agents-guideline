@@ -66,7 +66,7 @@ verifier 回報狀態使用 `CONVERGED`／`INCONCLUSIVE`／`PROSE-ONLY`／`OPEN`
 ## C. Issue brief 草稿（角色：brief_writer，僅限 named role）
 
 ```text
-你是 brief_writer，禁止再 spawn subagent。依角色合約與 worktree-session §2 處理同批票。
+你是 brief_writer，禁止再 spawn subagent。依角色合約與 worktree-session §2 處理同批票，草稿開頭照該節「brief 開頭」。
 制度 repo【絕對路徑】，目標 checkout【實體絕對路徑】，base ref【值】，Report to【值】。
 逐票輸入【票號、連結、指定 .worktrees/briefs/ 直下草稿絕對路徑、交付檔絕對路徑】。
 使用者決定與限制【逐字或無】，其他 session 及觸及檔案【清單或無】。

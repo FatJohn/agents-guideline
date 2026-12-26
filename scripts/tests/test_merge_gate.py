@@ -145,6 +145,19 @@ class MergeGateTest(unittest.TestCase):
         self.brief.write_text("# Brief\n## 授權\n無。\n## 交付檔\n使用者原話：條件式 merge（別段不算）\n", encoding="utf-8")
         self.assert_verdict(world(), 1, "ASK  授權：授權段要剛好一行")
 
+    def test_brief_frontmatter_does_not_change_the_verdict(self):
+        head = "---\nissue: 7\nbase_ref: origin/main\nreport_to: main-wi-1226-1\n---\n"
+        quote = "使用者原話：「#7 條件式 merge」（對象 #7）\n"
+        for marker, code in ((quote + "條件式 merge：#7\n", 0), ("預設授權：push feature branch、開 PR\n", 1),
+                             (quote + "條件式 merge：#8\n", 1)):
+            with self.subTest(marker=marker):
+                body = f"# Brief\n## 授權\n{marker}## 交付檔\nx\n"
+                self.brief.write_text(body, encoding="utf-8")
+                plain = self.run_gate(world())
+                self.brief.write_text(head + body, encoding="utf-8")
+                self.assertEqual(self.run_gate(world()), plain)
+                self.assertEqual(plain[0], code, plain[1])
+
     def test_head_moved_after_green_not_merge(self):
         # PR 上的 head 已不是 worktree 驗過的 HEAD（別處 push 或驗收後才 commit）
         self.assert_verdict(world(head="b" * 40), 1, "ASK  PR 狀態：PR head " + "b" * 40)

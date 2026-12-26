@@ -1,6 +1,6 @@
 ---
 name: writing-principles
-description: 寫或改長存文件時使用——README、接入指南（quickstart／integration）、架構或設計說明、開發與發版流程、參考頁、wiki 頁（如 ClickUp、Confluence），新寫、改寫、整理都算；驗收這類文件時 verifier 也用本 skill 的判定與檢查腳本。Use for writing or cleaning up long-lived docs.不用於程式註解、commit message、PR 描述、issue、ADR、CHANGELOG，以及本工作系統的 rules／agent 定義／skill（那些走 maintain-guideline）。
+description: 寫或改長存文件時使用——README、接入指南（quickstart／integration）、架構或設計說明、開發與發版流程、參考頁、wiki 頁（如 ClickUp、Confluence），新寫、改寫、整理都算；寫或改 ADR 也用（只套原則 10）；驗收這類文件時 verifier 也用本 skill 的判定與檢查腳本。Use for writing or cleaning up long-lived docs, and for writing or editing ADRs.不用於程式註解、commit message、PR 描述、issue、CHANGELOG，以及本工作系統的 rules／agent 定義／skill（那些走 maintain-guideline）。
 allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 ---
 
@@ -11,7 +11,8 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 ## 何時用／不用
 
 - 用：新寫或改寫 README、接入指南、設計／架構說明、流程文件、參考頁、wiki 頁；驗收這類文件；專案要訂自己的文件規則時（先套本 skill，再在專案 AGENTS.md 加專案自訂值，見「專案自訂」）。
-- 不用：程式註解、commit message、PR／issue 描述、ADR、CHANGELOG（它們就是放歷史與票號的地方，原則 10）；本工作系統自己的 rules／agents／skills（走 `maintain-guideline`）；一次性的分析報告或交付包。
+- ADR 只用一部分：寫、改或驗收 ADR 時只套原則 10 判定 2（事實更正與局部調整直接改正文，推翻才開新 ADR）；其他原則、下面的「流程」與檢查腳本都不套，ADR 可以寫歷史、票號與當時的證據，也不加 `讀者：`／`型別：` 檔頭。
+- 不用：程式註解、commit message、PR／issue 描述、CHANGELOG（它們就是放歷史與票號的地方，原則 10）；本工作系統自己的 rules／agents／skills（走 `maintain-guideline`）；一次性的分析報告或交付包。
 
 ## 流程（寫文件時）
 

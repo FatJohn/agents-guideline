@@ -125,7 +125,7 @@ Windows 用系統管理員身分跑 [PowerShell 段落](docs/install.md#安裝wi
 
 兩個平台的入口共用同一組六條邊界。語意逐條對應 `global/claude/CLAUDE.md`「邊界」與 `global/codex/AGENTS.md`「邊界」。
 
-1. 專案規格優先於全域入口。
+1. 專案規格優先於全域入口；兩邊要求相反時照專案做，並在回報指出衝突（commit 訊息寫法等例外見入口原文）。
 2. 無證據不宣稱完成；回報分三級，分級定義見下一節。
 3. 對外或不可逆動作（發訊息、寄信、merge（worktree-session §2「條件式 merge」成立者除外）、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree、其 branch 與交付檔宣告的暫存副本除外））需本 session 當次授權，逐次、逐對象有效。
 4. 驗證不自驗：驗收派 fresh-context `verifier`；Codex 的高風險驗收派 `sol_verifier`。

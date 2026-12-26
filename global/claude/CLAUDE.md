@@ -6,7 +6,7 @@
 
 ## 邊界
 
-1. 專案 `CLAUDE.md` 優先於本檔。
+1. 專案 `CLAUDE.md` 優先於本檔。專案與全域（入口、規則、skill）的條文要求相反時照專案做，不停下來等。commit 訊息的語言與格式、其他全域寫了以專案為準的項目、專案寫明的刻意例外、只是較細的規定，照做就好，回報不提兩邊不同；其餘在回報用一兩句指出哪一條衝突、照了哪邊。
 2. 無證據不宣稱完成；回報分級：已驗證（附可重跑的指令與輸出）／待 CI／未驗證。
 3. 對外或不可逆動作（發訊息、寄信、merge（worktree-session §2「條件式 merge」成立者除外）、push 共享分支、發佈、刪除或覆蓋非自己建立的檔案（符合 worktree-session §3「直接清」的 issue worktree、其 branch 與交付檔宣告的暫存副本除外）、改 `~/.claude/settings.json`／`~/.codex/config.toml` 的任何欄位）需本 session 當次授權，逐次、逐對象有效；改這兩個設定檔一律先列出 diff、問過才動。
 4. 驗證不自驗：驗收派 fresh-context `verifier`（`<REPO>/docs/dispatch.md` §1）。
@@ -24,7 +24,7 @@ skill 照寫出的全名叫用：不帶前綴的是本系統或內建，plugin �
 | brief、回報、交接、收尾 | `handoff` skill |
 | commit／開 PR、寫 PR 描述／開票或改票的標題、描述 | `git-commit`／`create-pr`（不用 `mattpocock-skills:pr`）／`ticket-format` skill |
 | 開工建 worktree、盤點可做的票與票佇列、多個獨立 issue 分 session、使用者要求開新 session、清 worktree | `worktree-session` skill |
-| 寫或改長存文件 | `writing-principles` skill |
+| 寫或改長存文件、ADR | `writing-principles` skill |
 | 建立或稽核專案的 AGENTS.md／CLAUDE.md 程式碼規則 | `agent-rules` skill |
 | 寫或改程式碼的範圍、完成、證據、驗收狀態 | `~/.claude/rules/judgment.md` |
 | HTTP／port／hook 異常、除錯前 | `<REPO>/docs/debug-environment-first.md` |

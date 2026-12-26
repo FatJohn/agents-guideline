@@ -129,7 +129,7 @@ Each seat sets its model in one place. The main conversation takes `settings.jso
 
 Both entry points share one set of six boundaries, mapped one-to-one in 「邊界」 of `global/claude/CLAUDE.md` and `global/codex/AGENTS.md`.
 
-1. The project spec outranks the global entry point.
+1. The project spec outranks the global entry point; when the two demand opposite things, the agent follows the project and names the conflict in its report (exceptions such as commit message style are listed in the entry point).
 2. No completion claim without evidence; reports use three grades, defined in the next section.
 3. Outbound or irreversible actions (sending messages or email, merging, except when all conditions of 「條件式 merge」 in worktree-session §2 hold, pushing a shared branch, publishing, deleting or overwriting files you did not create, except an issue worktree, its branch and the scratch copies declared in its result file that meet 「直接清」 in worktree-session §3) need authorization in this session, valid per occasion and per target.
 4. No self-verification: acceptance goes to a fresh-context `verifier`; Codex sends high-risk acceptance to `sol_verifier`.

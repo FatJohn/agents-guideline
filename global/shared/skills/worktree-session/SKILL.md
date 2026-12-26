@@ -39,7 +39,19 @@ allowed-tools: Bash(git:*), Bash(gh:*), Bash(orca:*), Read, Grep, Glob
 - 收到回報後把草稿讀一遍，核對使用者的決定有沒有漏，並填授權段：草稿的授權段是佔位文字，由盤點 session 照下面「授權」的規則換掉，填完才起 session。回報列的待決事項先問完使用者，把答案寫進草稿的「使用者已決定」、從「待決」拿掉，再起。不重查草稿引用的 source。
 - 不派、直接自己寫的只有兩種：寫這份 brief 要用的內容已經在 context 裡；使用者只給一句指令，brief 不需要查任何東西。環境沒有可用的對應角色時也自己寫。
 
-**brief**：目標與動機、tracker 連結、base ref、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑（後面照抄一句「格式跑 `python3 <REPO>/scripts/result-check.py --template` 看，不必翻 skill」，`<REPO>` 換成絕對路徑）、`Report to: <main 原名>（有 (2)、(3) 這種編號的就送號碼最大的）`（`<main 原名>` 是盤點 session 的名稱去掉接手編號，括號那句照抄；名稱 pattern 與用途見 `references/cli.md`「session 名稱」），以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最後，每個待答題號都寫進 `result.json` 的 Open questions（有要授權的題時 Pending authorization 填「有」，有其餘待答題時 Blocker 填「有」，沒有就填「無」，這兩欄只收這兩個值；PR 的 merge 只寫在回覆，不列；答完的題從 Open questions 拿掉，已答的題、不在本票範圍的後續與補充說明寫在 Notes），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR，另加下面「條件式 merge」。例外是**預設授權句**：每份 brief 的授權段固定寫一行 `預設授權：push feature branch、開 PR`，issue session 照這行做這兩項、不出授權題。這行的依據是使用者 2026-12-18 在盤點 session 對制度（之後每份 brief）的回答：問「brief 模板要不要加常設授權句？我會加『push 與開 PR 不用問』，merge 維持現狀」，答「1 好」（issue #196）；不是 agent 自己放寬，範圍只有這兩項，不延伸到別的動作。使用者對某個 issue 說不要 push 或不要開 PR 時，那份 brief 逐字引用他的話（格式同上），預設句只留他沒拿掉的那一項（`預設授權：push feature branch` 或 `預設授權：開 PR`），issue session 照留下的那項做；兩項都不要時不寫預設句，也沒有其他授權就寫「無」。預設句只能是這三種寫法，不加別的動作。issue session 只認這段，merge（「條件式 merge」成立的除外）、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
+**brief 開頭**（frontmatter，從第一行開始；欄位只有這三個，每行 `key: value`，不加引號、註解、空行，寫錯時啟動腳本在建 worktree 前擋下）：
+
+```
+---
+issue: <代號，同 --issue 與 brief 檔名>
+base_ref: <ref 本身，不加說明>
+report_to: <main 原名>（有 (2)、(3) 這種編號的就送號碼最大的）
+---
+```
+
+`<main 原名>` 是盤點 session 的名稱去掉接手編號，括號那句照抄；名稱 pattern 與用途見 `references/cli.md`「session 名稱」，各處寫的 `Report to` 在 brief 裡就是 `report_to`。沒有 frontmatter 的舊 brief 照舊讀內文的 `Base ref：`、`Report to：`。
+
+**brief 內文**：目標與動機、tracker 連結、共用觸點與禁止碰的路徑、完成定義、授權、交付檔路徑（後面照抄一句「格式跑 `python3 <REPO>/scripts/result-check.py --template` 看，不必翻 skill」，`<REPO>` 換成絕對路徑），以及「待決選擇照 `<REPO>/global/shared/skills/handoff/SKILL.md` §5『決策題分流』：符合直接做的照建議做，列進回報的『已照建議做，可改』；要問的照該節格式編號、放在回報最後，每個待答題號都寫進 `result.json` 的 Open questions（有要授權的題時 Pending authorization 填「有」，有其餘待答題時 Blocker 填「有」，沒有就填「無」，這兩欄只收這兩個值；PR 的 merge 只寫在回覆，不列；答完的題從 Open questions 拿掉，已答的題、不在本票範圍的後續與補充說明寫在 Notes），繼續做不被該答案擋住的部分，不用等鍵盤回答的工具停住等」。**授權**以 session 為單位（全域邊界 3）：brief 只能逐字引用使用者在盤點 session 對**該 issue** 明說的動作與對象，以「使用者原話：」開頭並註明對象 issue，上限 push feature branch＋開 PR，另加下面「條件式 merge」。例外是**預設授權句**：每份 brief 的授權段固定寫一行 `預設授權：push feature branch、開 PR`，issue session 照這行做這兩項、不出授權題。這行的依據是使用者 2026-12-18 在盤點 session 對制度（之後每份 brief）的回答：問「brief 模板要不要加常設授權句？我會加『push 與開 PR 不用問』，merge 維持現狀」，答「1 好」（issue #196）；不是 agent 自己放寬，範圍只有這兩項，不延伸到別的動作。使用者對某個 issue 說不要 push 或不要開 PR 時，那份 brief 逐字引用他的話（格式同上），預設句只留他沒拿掉的那一項（`預設授權：push feature branch` 或 `預設授權：開 PR`），issue session 照留下的那項做；兩項都不要時不寫預設句，也沒有其他授權就寫「無」。預設句只能是這三種寫法，不加別的動作。issue session 只認這段，merge（「條件式 merge」成立的除外）、對外訊息與 brief 沒列的動作一律等使用者在該 issue 的分頁親口授權。
 
 **issue session result**（issue session → 盤點 session）：落地位置 `$(git rev-parse --show-toplevel)/.worktrees/result.json`（自己的 worktree 內）。每個被起、有自己 worktree 的 session 都寫這份檔，有沒有 PR 都一樣（驗證、評估、調查、只改 tracker 的工作也寫；使用者只給一句指令，例如一個 slash command，也照寫 brief、把那句指令寫進目標並列交付檔，不能只把那句指令當 prompt 送出：沒有交付檔的 worktree，監看永遠報不到它交付）；沒有自己 worktree 的旁支 session 寫 brief 指定的結果檔，見 `references/cli.md`「旁支 session」。**只要查格式就跑 `python3 <REPO>/scripts/result-check.py --template`**（印出模板與會被擋的寫法，哪裡都能跑），不必為此讀本節。填不出來的欄寫 `unknown`＋原因，不留空。多 repo issue 在每個子 repo 的 worktree 各寫一份（`Issue` 相同，其餘欄寫該 worktree 自己的事實，`Pending authorization` 與 `Blocker` 也寫該 worktree 自己的，不寫「見另一份 result.json」）；一個 repo 一個 session 時各 session 寫自己那份，一個 session 跨多個 repo 時由它逐份寫。**每次寫完或改完就跑 `python3 <REPO>/scripts/result-check.py`**（在 worktree 內跑；別處跑加 `--worktree <wt>`），exit 0 才算寫好，非 0 照它印的原因改到 exit 0；它只查格式與值，做完沒由盤點 session 的清理檢查判。Orca 的看板欄位由 hook 跟著 `Status` 自動設定，issue session 不自己同步（對照與登記見 `references/cli.md`「query status／collect」；看板只給人看，不進判定）：
 
