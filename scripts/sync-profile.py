@@ -174,6 +174,7 @@ def default_mappings(
         Mapping(claude / "route-card.md", claude_home / "route-card.md", "file"),
         Mapping(shared / "rubrics", claude_home / "rubrics", "tree"),
         Mapping(claude / "agents" / "verifier.md", claude_home / "agents" / "verifier.md", "file"),
+        Mapping(claude / "agents" / "brief-writer.md", claude_home / "agents" / "brief-writer.md", "file"),
         # Files only: wiring them into ~/.claude/settings.json (hook entries,
         # RIPGREP_CONFIG_PATH) stays manual, see docs/install.md.
         Mapping(claude / "hooks", claude_home / "hooks", "tree"),
