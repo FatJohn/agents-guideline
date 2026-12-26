@@ -11,6 +11,7 @@
 ## 2026-12-26
 
 - **新增 `agl` 指令，負責安裝、檢查、更新和執行常用腳本**（#239）：`agl install` 先預覽、加 `--apply` 才寫入；`agl doctor` 只檢查不改，逐項列出問題與修法；`agl update` 把主 checkout 快轉到 origin/main，再重跑這台需要的同步。`docs/install.md` 的手抄安裝指令換成它，舊的裝法不受影響，原本的腳本照舊可用。要用就 pull 後跑一次 `python3 <REPO>/scripts/agl.py install --apply`，會在 `~/.local/bin` 建立 `agl`。需要 Python 3.11 以上；Windows 還沒實跑過。
+- **issue brief 給腳本讀的欄位改放檔案開頭的 frontmatter**（#238）：`issue`、`base_ref`、`report_to` 三個欄位寫在第一行的 `---` 與下一個 `---` 之間，範本在 worktree-session §2「brief 開頭」。寫錯或跟 `--issue` 不同時，`launch-issue-session.py` 在建 worktree 前就停下並指出行號。沒有 frontmatter 的舊 brief 照舊讀，不必改。symlink 安裝 pull 後生效；已經開著的盤點 session 照舊寫法寫的 brief 仍可用。
 - **專案規則跟全域規則衝突時，agent 會在回報指出**（#237）：照舊以專案規則為準、不停下來等，只多一兩句說明哪一條衝突、照了哪邊。commit 訊息的語言與格式、全域本來就寫以專案為準的項目、專案寫明的刻意例外、只是較細的規定不提。Claude 與 Codex 兩邊都有；Codex 端的回報還沒實跑驗證。symlink 安裝 pull 後新開的 session 生效。
 - **寫或改 ADR 時也會載入 `writing-principles`**（#235）：skill 說明原本把 ADR 列為不適用，agent 讀不到「事實更正與局部調整直接改正文、推翻才開新 ADR」這條。現在會載入，但 ADR 只套這一條，其他原則與檢查腳本照舊不套；專案自己的 ADR 規則仍優先。symlink 安裝 pull 後新開的 session 生效。
 - **Codex 盤點可在 compact 後提醒重讀自己的交接卡與票佇列**（#234）。依 `docs/install.md` 安裝並手動登記、信任選配 hook，按 handoff §4 加上盤點標記。舊授權不延續。

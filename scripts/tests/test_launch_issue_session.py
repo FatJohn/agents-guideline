@@ -287,6 +287,80 @@ class Names(Base):
         self.assertEqual(calls, [])
 
 
+def fm_brief(*lines, end="---\n"):
+    return "---\n" + "".join(l + "\n" for l in lines) + end + "# Brief：內文\n"
+
+
+FM_OK = ("issue: 42", "base_ref: origin/release-1", "report_to: main-wpp-1226-2（有 (2)、(3) 這種編號的就送號碼最大的）")
+
+
+class BriefFrontmatter(Base):
+    def launch_with(self, text, *extra):
+        self.brief.write_text(text)
+        return self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]}, *extra)
+
+    def refused(self, text, line, part, *extra):
+        p, calls = self.launch_with(text, *extra)
+        self.assertEqual(p.returncode, lis.EXIT_USAGE, p.stdout + p.stderr)
+        self.assertIn(f"第 {line} 行", p.stdout)
+        self.assertIn(part, p.stdout)
+        self.assertEqual(len(p.stdout.splitlines()), 1)
+        self.assertEqual(calls, [])
+
+    def launched(self, text, base, name, *extra):
+        p, calls = self.launch_with(text, *extra)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        c = self.creates(calls)[0]
+        self.assertEqual(c[c.index("--base-branch") + 1], base)
+        self.assertEqual(self.claude_argv(calls)[0][1:3], ["-n", name])
+        self.assertIn(f"session={name}", p.stdout)
+
+    def test_valid(self):
+        self.launched(fm_brief(*FM_OK), "origin/release-1", "sub-wpp-42")
+
+    def test_body_fields_are_ignored(self):
+        self.launched(fm_brief(*FM_OK) + BRIEF, "origin/release-1", "sub-wpp-42")
+
+    def test_flags_win(self):
+        self.launched(fm_brief(*FM_OK), "origin/x", "sub-zz-42", "--base", "origin/x", "--abbr", "zz")
+
+    def test_flags_fill_missing_fields(self):
+        self.launched(fm_brief("issue: 42"), "origin/x", "sub-zz-42", "--base", "origin/x", "--abbr", "zz")
+
+    def test_missing_field_is_not_taken_from_the_body(self):
+        for i, key in enumerate(lis.BRIEF_KEYS):
+            with self.subTest(key=key):
+                self.refused(fm_brief(*FM_OK[:i], *FM_OK[i + 1:]) + BRIEF, 1, f"缺 {key}")
+
+    def test_unknown_key(self):
+        self.refused(fm_brief(*FM_OK, "model: opus"), 5, "'model'")
+
+    def test_duplicate_key(self):
+        self.refused(fm_brief(*FM_OK, "base_ref: origin/main"), 5, "base_ref 重複")
+
+    def test_unclosed(self):
+        self.refused(fm_brief(*FM_OK, end=""), 5, "結尾")
+        self.refused("---\n" + "\n".join(FM_OK) + "\n", 1, "沒有結尾")
+
+    def test_empty_value(self):
+        self.refused(fm_brief(FM_OK[0], "base_ref:", FM_OK[2]), 3, "base_ref 是空的")
+
+    def test_unsupported_syntax(self):
+        self.refused(fm_brief(FM_OK[0], "base_ref: [origin/main]", FM_OK[2]), 3, "不支援的寫法")
+        self.refused(fm_brief(FM_OK[0], "  base_ref: origin/main", FM_OK[2]), 3, "key: value")
+
+    def test_syntax_error_is_refused_even_with_flags(self):
+        self.refused(fm_brief(*FM_OK, "model: opus"), 5, "'model'", "--base", "origin/x", "--abbr", "zz")
+
+    def test_blank_line_before_it_does_not_skip_the_issue_check(self):
+        self.refused("\n" + fm_brief("issue: 99", *FM_OK[1:]), 2, "檔案第一行", "--base", "origin/x", "--abbr", "zz")
+
+    def test_values_the_script_cannot_use(self):
+        self.refused(fm_brief("issue: 43", *FM_OK[1:]), 2, "--issue '42'")
+        self.refused(fm_brief(FM_OK[0], "base_ref: origin/main（abc1234）", FM_OK[2]), 3, "只寫 ref 本身")
+        self.refused(fm_brief(*FM_OK[:2], "report_to: someone"), 4, "main-<縮寫>")
+
+
 class Launch(Base):
     def test_model_and_effort_always_passed(self):
         p, calls = self.run_launch({"create": create_ok(), "reads": [{"screen": DELIVERED}]})
