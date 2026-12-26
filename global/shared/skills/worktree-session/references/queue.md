@@ -84,7 +84,7 @@ Tracker：ClickUp，folder_ids 90120001，assignee 是我、未關、含子票
 
 1. 照「位置與檔名」找佇列檔。沒有就照 SKILL §2 現查 tracker，不自己建檔。
 2. 有檔就讀它回答，不呼叫 tracker 的列表或搜尋工具。回答先照線列 `ready` 的票（照檔內順序），再列 `waiting-me`（使用者動手就能解），`blocked` 與 `doing` 各報張數，使用者問才展開。
-3. 只有三種情況碰 tracker：要為某一張票寫 brief 時讀那一張票；使用者要求比對；檔頭 `比對：` 的日期距今滿 7 天或是 `未比對`，這時先跑下面的比對再回答。
+3. 只有三種情況碰 tracker：要為某一張票寫 brief 時讀那一張票（Claude 交給 `brief-writer` 讀，見 SKILL §2「brief 草稿」）；使用者要求比對；檔頭 `比對：` 的日期距今滿 7 天或是 `未比對`，這時先跑下面的比對再回答。
 4. open PR 與 issue worktree 的狀態不在佇列檔裡，需要時照 SKILL §2 用 `gh` 與 `issue-status.py` 現查。
 
 ## 與 tracker 比對
