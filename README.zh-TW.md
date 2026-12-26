@@ -219,10 +219,11 @@ Claude 側只自建 `verifier` 與 `brief-writer`，Codex 側維持自己的角�
 
 ### Codex
 
-Codex 用 Luna、Terra、Sol 三個由低到高的層級。五個角色都是唯讀或只寫探針；實作與規劃留在主對話（實作型與規劃型角色於 v4，2026-10-29 日落）。
+Codex 用 Luna、Terra、Sol 三個由低到高的層級。只有 `brief_writer` 可在 checkout 新建草稿，其餘五個角色唯讀或只寫探針。實作與規劃留在主對話（實作型與規劃型角色於 v4，2026-10-29 日落）。
 
 | 名稱 | 職責 | model | reasoning effort |
 |---|---|---|---|
+| `brief_writer` | 替盤點 session 查票並撰寫 issue brief 草稿 | `gpt-5.6-terra` | `high` |
 | `scanner` | 答案在檔案裡的旁支查詢：精確清單、分類、格式檢查、結構化抽取 | `gpt-5.6-luna` | `medium` |
 | `explorer` | 要歸納推理的旁支查詢：跨檔追蹤、長文件與外部文件研究、影響範圍 | `gpt-5.6-terra` | `medium` |
 | `reviewer` | 程式碼 diff 的 fresh-context 對抗式 review | `gpt-5.6-terra` | `high` |

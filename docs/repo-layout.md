@@ -63,8 +63,9 @@ Codex 只自動取得 `~/.codex/AGENTS.md` 的路由，依其中條件按需讀�
 | 檔案 | 用途 |
 |------|------|
 | `global/codex/AGENTS.md` | Codex 全域入口：與 Claude 入口同組的邊界六條、路由表、Codex 注意事項、Bootstrap |
-| `global/codex/rules/dispatch.md` | Codex 調度：五個唯讀／探針角色的 mapping、named-first → `default` runtime adapter、controller 開工前的 plan、三類 subagent、卡住換路、驗證不自驗 |
-| `global/codex/rules/delegation-templates.md` | A／B／F／G／J／L 六份 logical-role 派工模板與共用 adapter envelope |
+| `global/codex/rules/dispatch.md` | Codex 調度：六個角色的 mapping、named-first → `default` runtime adapter、controller 開工前的 plan、四類 subagent、卡住換路、驗證不自驗 |
+| `global/codex/rules/delegation-templates.md` | A／B／C／F／G／J／L 七份 logical-role 派工模板與共用 adapter envelope |
+| `global/codex/agents/brief_writer.toml` | Terra／high／workspace-write，只新建指定 issue brief 草稿 |
 | `global/codex/agents/scanner.toml` | Luna／medium／read-only，答案在檔案裡的精確掃描 |
 | `global/codex/agents/explorer.toml` | Terra／medium／read-only，要歸納推理的 repo 探索與外部研究 |
 | `global/codex/agents/reviewer.toml` | Terra／high／read-only，程式碼 diff 的 fresh review |

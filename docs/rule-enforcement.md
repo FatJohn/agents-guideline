@@ -142,7 +142,8 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/AGENTS.md`「路由」：各情境先讀哪份檔 | 注入文字 | — | 路由表本身隨入口注入；指過去的檔是按需文字 |
 | `global/codex/AGENTS.md`「Codex 注意」1：不把本 repo 的 `.md` 連進 `~/.codex/rules/` | 注入文字 | — | `docs/install.md` 與 `scripts/sync-profile.py` 都不寫 `~/.codex/rules/`，照安裝步驟不會做錯；手動連結不擋 |
 | `global/codex/AGENTS.md`「Codex 注意」2：派工揭露與 fallback 標記 | 注入文字 | — | 細則在 `dispatch.md` §3「派工三件套」 |
-| `global/codex/AGENTS.md`「Codex 注意」3：實作留在主對話，subagent 只派三類 | 注入文字 | — | Claude 端是路由卡注入文字；兩端都沒有東西擋實作型派工 |
+| `global/codex/AGENTS.md`「Codex 注意」3：實作留在主對話，subagent 只派四類 | 注入文字 | — | Claude 端是路由卡注入文字；兩端都沒有東西擋實作型派工 |
+| `global/codex/AGENTS.md`「Codex 注意」4：zsh 使用完整命令並避開未匹配的 glob | 注入文字 | — | Codex 沒有 Claude 的環境 hook |
 | `global/codex/AGENTS.md`「Bootstrap」：認機器、展開 `<REPO>` | 注入文字 | — | |
 
 ## Codex 端：規則檔（`global/codex/rules/`）
@@ -158,10 +159,10 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 | `global/codex/rules/dispatch.md` §1：多 issue 分 session、主對話 context 到換手門檻且還有未做的 phase 時開新 session | 按需文字 | — | 門檻是 300K 與視窗 75% 取小的，controller 自己跑 §1「量主對話 context」的指令，沒有東西提醒它量；指令本身由 `tests/test_codex_session.py` 實跑。Claude 端 300K 由 `context-size-nudge.sh` 提醒；開 issue session 帶 model／effort 由 `require-issue-session-model.sh` 擋，該 hook 對 `--agent codex` 放行 |
 | `global/codex/rules/dispatch.md` §2「工作目錄與執行安全」 | 按需文字 | — | |
 | `global/codex/rules/dispatch.md` §3「派工三件套」 | 按需文字 | — | |
-| `global/codex/rules/dispatch.md` §4「回報與證據合約」 | 按需文字 | — | 五個角色 TOML 都寫「依 §4 回報」，派了角色時由各 TOML 帶著，但沒有檢查 |
+| `global/codex/rules/dispatch.md` §4「回報與證據合約」 | 按需文字 | — | 草稿以外的五個角色 TOML 都寫「依 §4 回報」，派了角色時由各 TOML 帶著，但沒有檢查 |
 | `global/codex/rules/dispatch.md` §5「卡住時」 | 按需文字 | — | |
 | `global/codex/rules/dispatch.md` §6「驗證語意」 | 按需文字 | — | 派了驗收角色後的判定由 verifier 合約承接；派不派、派哪個沒有東西會失敗 |
-| `global/codex/rules/delegation-templates.md`：六份派工模板與 adapter envelope | 按需文字 | — | Claude 端沒有對應檔，brief 格式在 `handoff` skill §1 |
+| `global/codex/rules/delegation-templates.md`：七份派工模板與 adapter envelope | 按需文字 | — | Claude 端沒有對應檔，brief 格式在 `handoff` skill §1 |
 
 ## Codex 端：角色（`global/codex/agents/`）
 
@@ -169,10 +170,11 @@ TOML 由 `scripts/sync-codex-agents.py` 複製成 `~/.codex/agents/` 的實體�
 
 TOML 的 `sandbox_mode` 不當成機器擋：選中 named `explorer` 時 model／effort 對得上 TOML，live `sandbox_policy` 卻繼承父 session 的 `workspace-write`，已實測（2026-09-08，codex-cli 0.153.4；`docs/reviews/codex-named-agent-registration.md`）；0.169.0 未實測。`dispatch.md` §0「Runtime adapter」要求 controller 選一條權限唯讀的路徑：named role 的權限 metadata 要符合角色表（第 1 項；surface metadata 只算工具宣告值，child metadata 讀回才算 runtime 已驗證），generic `default` 只在父 session 已是 read-only 時可派，否則走 `--sandbox read-only` 的 direct CLI 或停止（第 3 項）。只有 effective sandbox 確認是 read-only 的那次派送，唯讀才由 runtime 擋；選哪條路徑、有沒有讀回確認都只有文字，named role 在權限不符時照樣派得出去，所以唯讀角色列記為注入文字。
 
-「不再 spawn subagent」五份 TOML 都寫在合約裡；`docs/install.md` 建議的 `[agents] max_depth = 1` 用意是限制遞迴，但沒有實跑 nested spawn 驗證，本表不把它算成機器擋。
+「不再 spawn subagent」六份 TOML 都寫在合約裡；`docs/install.md` 建議的 `[agents] max_depth = 1` 用意是限制遞迴，但沒有實跑 nested spawn 驗證，本表不把它算成機器擋。
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
+| `global/codex/agents/brief_writer.toml`：只新建指定草稿，授權留給主對話 | 注入文字 | — | workspace-write 沒有限定到草稿目錄，路徑與授權限制靠角色合約及主對話讀回 |
 | `global/codex/agents/scanner.toml`：唯讀掃描、不寫 repo | 注入文字 | — | 派出的 scanner 讀到自己的合約；「不寫 repo」「超界交回」都沒有東西擋 |
 | `global/codex/agents/explorer.toml`：唯讀探索、不寫 repo | 注入文字 | — | 同 scanner |
 | `global/codex/agents/reviewer.toml`：唯讀 fresh review | 注入文字 | — | finding 自查照 `review-findings.md` 也是合約文字。Claude 端的 fresh review 是 `general-purpose` 跑內建 `code-review`，不寫 repo 同樣只靠 brief |

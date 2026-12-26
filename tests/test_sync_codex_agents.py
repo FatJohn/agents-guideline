@@ -49,6 +49,7 @@ class SyncTests(unittest.TestCase):
     def test_default_source_is_the_repository_codex_agents_directory(self) -> None:
         self.assertEqual(sync_codex_agents.DEFAULT_SOURCE, REPO_ROOT / "global" / "codex" / "agents")
         expected = sorted(path.stem for path in (REPO_ROOT / "global" / "codex" / "agents").glob("*.toml"))
+        self.assertIn("brief_writer", expected)
         self.assertIn("scanner", expected)
         self.assertIn("verifier", expected)
         # v4 retired the implementer and planner roles; the repo must not ship them.
