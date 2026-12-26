@@ -10,6 +10,7 @@
 
 ## 2026-12-26
 
+- **專案規則跟全域規則衝突時，agent 會在回報指出**（#237）：照舊以專案規則為準、不停下來等，只多一兩句說明哪一條衝突、照了哪邊。commit 訊息的語言與格式、全域本來就寫以專案為準的項目、專案寫明的刻意例外、只是較細的規定不提。Claude 與 Codex 兩邊都有；Codex 端的回報還沒實跑驗證。symlink 安裝 pull 後新開的 session 生效。
 - **寫或改 ADR 時也會載入 `writing-principles`**（#235）：skill 說明原本把 ADR 列為不適用，agent 讀不到「事實更正與局部調整直接改正文、推翻才開新 ADR」這條。現在會載入，但 ADR 只套這一條，其他原則與檢查腳本照舊不套；專案自己的 ADR 規則仍優先。symlink 安裝 pull 後新開的 session 生效。
 - **Codex 盤點可在 compact 後提醒重讀自己的交接卡與票佇列**（#234）。依 `docs/install.md` 安裝並手動登記、信任選配 hook，按 handoff §4 加上盤點標記。舊授權不延續。
 - **Codex 盤點分開存交接卡，查票與草稿可交給 `brief_writer`**（#233）。授權仍由主對話填寫，換手門檻不變。入口補上整份規則檢查與 zsh 指引。執行 `python3 scripts/sync-codex-agents.py --apply` 後另開 session。
