@@ -305,6 +305,19 @@ python3 "$REPO/scripts/agl.py" install --only codex --apply    # 寫入；agent 
 
 同步後用 `cmp "$REPO/global/codex/agents/brief_writer.toml" "$HOME/.codex/agents/brief_writer.toml"` 核對新角色。另開 Codex session 確認能選到 `brief_writer`，缺少角色或權限證據時由主對話寫 brief。
 
+### Codex issue session 的退出前檢查（不改設定）
+
+`scripts/codex-exit-check.py` 隨 repo 提供，不需要 symlink、`~/.codex/config.toml`、`~/.codex/hooks.json` 或正式 hook 登記，也不會自行送 `/exit`。啟動 target 時先從該次 rollout 的 `session_meta.session_id` 記下 target Codex session ID，盤點 session 在清理一個仍開著的 Codex issue worktree 前，連同實際的 inventory 與 target terminal handle 執行：
+
+```bash
+python3 "$REPO/scripts/codex-exit-check.py" \
+  --repo "$REPO" --worktree <wt 絕對路徑> \
+  --inventory-terminal <盤點 terminal handle> --target-terminal <issue terminal handle> \
+  --target-session-id <target rollout 的 session_meta.session_id>
+```
+
+只有 exit 0 才能對該精確 target 使用 `orca terminal send --terminal <target handle> --text '/exit' --enter --json`；exit 1 要保留並回報原因。送出後仍須重跑完整 `worktree-clean-check.py`，再依 `worktree-session` 的 scratch-clean 與 Orca 流程清理。任何未知、工作中、待 tool、其他 terminal 或 detached daemon 都 fail closed；這個退出前檢查不等於使用者的 `--user-authorized` 清理許可。
+
 ### 選配：Codex compact `SessionStart` hook
 
 上方只安裝 hook 腳本，不會改寫或自動註冊使用者的 `~/.codex/hooks.json`。要啟用「compact 後重讀自己的交接卡與票佇列檔」提醒，先把下面的元素**追加**到既有的 `SessionStart` 陣列，保留既有元素。重新啟動 Codex 後，在 `/hooks` 檢查並信任這支 hook。Codex 可能將信任紀錄寫入 config.toml：
