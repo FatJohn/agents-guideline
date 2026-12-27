@@ -2674,10 +2674,10 @@ class IdleShapes(unittest.TestCase):
             out += f"{row[0]} {row[5] if len(row) == 6 else (args.split() or [''])[0]}\n"
         return out
 
-    def run_it(self, rows, lsof_rows, ps_rows, files_out=""):
+    def run_it(self, rows, lsof_rows, ps_rows, files_out="", allowed_pids=()):
         with mock.patch.object(wcc.os.path, "realpath", side_effect=lambda p: p):
             return wcc.idle_problems(self.WT, rows, self.lsof(*lsof_rows), self.ps(*ps_rows), self.SELF,
-                                     self.comm(*ps_rows), files_out)
+                                     self.comm(*ps_rows), files_out, allowed_pids)
 
     def test_nothing_running(self):
         self.assertEqual(self.run_it([], [], []), [])
@@ -2688,6 +2688,15 @@ class IdleShapes(unittest.TestCase):
     def test_idle_claude_passes_by_pid_not_name(self):
         rows = [{"pid": 6, "state": "idle", "cwd": self.WT}]
         self.assertEqual(self.run_it(rows, [(6, "2.1.319", self.WT)], [(6, 1, "claude")]), [])
+
+    def test_allowed_codex_pid_is_exact_and_detached_app_server_still_blocks(self):
+        lsof = [(6, "codex", self.WT), (7, "codex", self.WT)]
+        ps = [(6, 1, "codex --target"), (7, 1, "codex app-server --listen unix:// --managed-daemon")]
+        default_problems = self.run_it([], lsof, ps)
+        self.assertTrue(any("6 codex" in problem for problem in default_problems), default_problems)
+        problems = self.run_it([], lsof, ps, allowed_pids={6})
+        self.assertFalse(any("6 codex" in problem for problem in problems), problems)
+        self.assertTrue(any("7 codex" in problem for problem in problems), problems)
 
     def test_login_shell_parent_of_idle_claude_passes(self):
         rows = [{"pid": 6, "state": "idle", "cwd": self.WT}]

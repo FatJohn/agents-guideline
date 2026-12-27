@@ -71,9 +71,20 @@
 
 採 `worktree.md`「清理的證據條件」；確認後，非 Orca 建的 worktree 用 `git -C <repo> worktree remove <絕對路徑>` 與 `git -C <repo> branch -D <branch>`。`claude -w` 建的 worktree 帶 `locked claude session <name> (pid <n> …)`，process 被停掉後 lock 仍在（使用者 `/exit` 未實跑；process 停掉後 `worktree remove` 回 `cannot remove a locked working tree`，紀錄見 `<REPO>/docs/reviews/orca-cli-probes.md`「清理」）：`ps -p <n>` 確認該 pid 已不存在才 `git -C <repo> worktree unlock <絕對路徑>` 再 remove；pid 還在就是 session 沒關，不 unlock、不用 `remove -f -f`。容器內的 session／workspace 由容器自己關，與 git 清理是兩件事，先關 session 再清 worktree（避免清理時仍有 process 在寫）。使用者自己開的分頁（fallback `claude -w`、Codex）盤點 session 關不了：session 還在就保留並回報，請使用者 `/exit`。
 
+**Codex issue session 的退出前例外**：現行 `worktree-clean-check.py` 仍會把尚未退出的 Codex process 視為未閒置。盤點 session 只能先對指定的自家 target 跑下列唯讀檢查。`--target-session-id` 必須是該 target 啟動時 read-back 的 Codex rollout `session_meta.session_id`，不能用 Orca 的 `orcaSessionId` 或目前盤點 session 的 ID。這個 ID 是 transcript 與 target process 的綁定證據（`--inventory-terminal` 是盤點分頁，`--target-terminal` 是該 issue 分頁）：
+
+```bash
+python3 <REPO>/scripts/codex-exit-check.py \
+  --repo <主 checkout 絕對路徑> --worktree <wt 絕對路徑> \
+  --inventory-terminal <盤點 terminal handle> --target-terminal <issue terminal handle> \
+  --target-session-id <target rollout 的 session_meta.session_id>
+```
+
+啟動 issue session 時，把該次新 rollout 的 `session_meta.session_id` 與 target handle 一起記下來。只有 exit 0 代表所有證據已對上，盤點 session 才能用 `orca terminal send --terminal <target handle> --text '/exit' --enter --json` 送給該精確 target；這支檢查不會自己送指令，也不接受 `--user-authorized`，不能把退出前許可當成清除 worktree 的許可。exit 1（含 handle／tab 不符、目前就是 target、其他 terminal、Codex transcript 工作中／待 tool、detached daemon、來源關聯不明或任何讀取失敗）都保留並回報原因，不自動 kill。送出後由盤點 session read-back target process 已消失，再跑下方完整 `worktree-clean-check.py`；接著才照 scratch-clean 與 Orca 清理步驟收尾。不能用標題、PID、靜默或 `tui-idle` 代替這支檢查。
+
 直接清（SKILL §3）不分容器，都先做這兩步，成功才往下：
 
-1. `python3 <REPO>/scripts/worktree-clean-check.py --repo <repo> --worktree <wt>`，exit 0 才繼續。使用者當次對這個 worktree 說做完或授權清時加 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）。exit 1 時把腳本列的原因回報給使用者（SKILL §3「要先問」）。使用者看過原因仍說清時，`worktree.md`「清理的證據條件」照樣要成立才往下做：第 1 條沒有例外，工作區不乾淨或還有 session、process 在用就不清，回報未提交的檔等使用者決定，下面的步驟不帶 `--force`；第 2 條只在使用者明確撤銷該交付時略過。原因是 `Keep ignored` 或憑證形狀的檔時，先把腳本列出的檔轉述給使用者，講明它們會跟著刪（`Keep ignored` 那條列的是會一起刪的 ignored 項目，不含 `.worktrees/`；`/` 結尾代表整個目錄，總數算項目不算檔，最多列 20 個）。
+1. 若仍有 Codex issue process，先依上面的 `codex-exit-check.py` 通過後送 `/exit`，讀回 process 已消失；沒有通過就停在這裡回報。接著跑 `python3 <REPO>/scripts/worktree-clean-check.py --repo <repo> --worktree <wt>`，exit 0 才繼續。使用者當次對這個 worktree 說做完或授權清時加 `--user-authorized`（SKILL §3「使用者說『做完』或授權清」）。exit 1 時把腳本列的原因回報給使用者（SKILL §3「要先問」）。使用者看過原因仍說清時，`worktree.md`「清理的證據條件」照樣要成立才往下做：第 1 條沒有例外，工作區不乾淨或還有 session、process 在用就不清，回報未提交的檔等使用者決定，下面的步驟不帶 `--force`；第 2 條只在使用者明確撤銷該交付時略過。原因是 `Keep ignored` 或憑證形狀的檔時，先把腳本列出的檔轉述給使用者，講明它們會跟著刪（`Keep ignored` 那條列的是會一起刪的 ignored 項目，不含 `.worktrees/`；`/` 結尾代表整個目錄，總數算項目不算檔，最多列 20 個）。
 2. 讀 `<wt>/.worktrees/` 底下的交付檔（`result.json` 或過渡期的 `result.md`），把後續事項帶進下一個相關 brief 或 handoff；檔案隨 worktree 一起刪。帶 `--user-authorized` 且 worktree 沒有交付檔時略過這一步。
 
 session 關掉、確認沒有殘留 process 之後，刪 worktree 之前（交付檔會跟著 worktree 消失），再跑 `python3 <REPO>/scripts/scratch-clean.py --repo <repo> --worktree <wt>`，刪交付檔宣告的暫存副本（SKILL §3「暫存副本」）；第 1 步帶了 `--user-authorized` 這裡也帶。它的輸出每行一條路徑，記下來寫進事後回報，不自己補刪它保留的。exit 0（含有保留的）與 exit 3（讀不出可信的宣告，一份都沒刪）都往下清 worktree。exit 1 是重跑的清理檢查沒過，一份都沒刪：停下，照第 1 步的 exit 1 處理；使用者看過原因仍說清時照清 worktree，暫存副本留著，回報寫明路徑。

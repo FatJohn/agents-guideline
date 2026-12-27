@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-28
+
+- **Codex issue session 清理前新增退出檢查**（#241）：清理仍開著的 Codex issue worktree 前，先以唯讀、fail-closed 的 `scripts/codex-exit-check.py` 綁定 inventory／target terminal、physical checkout、brief 關聯、canonical rollout session ID、完整 transcript 與 process ownership；通過後仍須由原流程 read-back `/exit` 結果並重跑完整 checker。未知狀態、其他 terminal、detached daemon、待 tool 或無法唯一綁定時保留，不提供公開 PID bypass，也不自動送 `/exit` 或刪除資源。
+
 ## 2026-12-26
 
 - **新增 `agl` 指令，負責安裝、檢查、更新和執行常用腳本**（#239）：`agl install` 先預覽、加 `--apply` 才寫入；`agl doctor` 只檢查不改，逐項列出問題與修法；`agl update` 把主 checkout 快轉到 origin/main，再重跑這台需要的同步。`docs/install.md` 的手抄安裝指令換成它，舊的裝法不受影響，原本的腳本照舊可用。要用就 pull 後跑一次 `python3 <REPO>/scripts/agl.py install --apply`，會在 `~/.local/bin` 建立 `agl`。需要 Python 3.11 以上；Windows 還沒實跑過。

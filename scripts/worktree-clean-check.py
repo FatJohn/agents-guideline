@@ -1045,10 +1045,12 @@ def tool_daemon(pid, parent, comms, listed, hits, args=None):
         and all(c in listed and c not in hits for c in chain)
 
 
-def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out=""):
+def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out="", allowed_pids=()):
     """第 3 條。純函式：所有輸入都已取得（ps_out 的欄位是 PS_FORMAT，comm_out 是 `ps -axo pid=,comm=`，files_out 是 cwd 在
-    worktree 內的 process 與它們的祖先的 `lsof -p … -Fpftn`）。self_pid 必須出現在 lsof 輸出，證明 lsof 真的列得到 process。"""
+    worktree 內的 process 與它們的祖先的 `lsof -p … -Fpftn`）。self_pid 必須出現在 lsof 輸出，證明 lsof 真的列得到 process。
+    allowed_pids 只供 codex-exit-check.py 在已完成全部前置證據後傳入精確的 target PID；正常 CLI 入口永遠不傳。"""
     problems, idle = [], set()
+    allowed_pids = {int(pid) for pid in allowed_pids}
     sessions = {int(r["pid"]) for r in rows if str(r.get("pid", "")).isdigit()}  # 別處 session 的列缺 pid 不影響這裡
     for r in rows:
         if under(os.path.realpath(lsof_name(r.get("cwd") or "")), wt):  # stall-check 的 cwd 是 lsof 原樣輸出
@@ -1081,6 +1083,8 @@ def idle_problems(wt, rows, lsof_out, ps_out, self_pid, comm_out="", files_out="
     comms = {int(m[1]): m[2] for m in map(COMM_RE.match, comm_out.splitlines()) if m}
     listed, hits = open_files_under(files_out, wt)
     for pid, comm in sorted(procs.items()):
+        if pid in allowed_pids:
+            continue
         if pid in idle:
             continue
         name = (comm or "").lstrip("-")
@@ -1119,7 +1123,7 @@ def daemon_candidates(wt, lsof_out, ps_out):
     return pids
 
 
-def check_idle(wt):
+def check_idle(wt, allowed_pids=()):
     rc, out = run([sys.executable, str(STALL_CHECK), "--json"])
     if rc != 0:
         return ["stall-check.py 失敗，判不出 session 狀態"]
@@ -1137,12 +1141,13 @@ def check_idle(wt):
         pids = daemon_candidates(wt, lsof_out, ps_out)
         if pids:  # 讀不到就沒有 daemon 放行（tool_daemon 要求鏈上每個 pid 都列得到）
             _, files_out = run(["lsof", "-n", "-P", "-p", ",".join(map(str, sorted(pids))), "-Fpftn"], env=lsof_env)
-        return idle_problems(wt, rows, lsof_out, ps_out, os.getpid(), comm_out, files_out)
+        return idle_problems(wt, rows, lsof_out, ps_out, os.getpid(), comm_out, files_out, allowed_pids)
     except (ValueError, KeyError, TypeError) as e:
         return [f"process 清單讀不懂：{e}"]
 
 
-def evaluate(repo, wt, fetch=True, authorized=False):
+def evaluate(repo, wt, fetch=True, authorized=False, allowed_pids=()):
+    # allowed_pids 是 Codex 唯讀 /exit 前檢查的內部接點，不是新的 CLI 旗標，也不取代 authorized。
     repo, wt = os.path.realpath(repo), os.path.realpath(wt)
     entries = worktree_entries(repo)
     if entries is None:
@@ -1192,7 +1197,10 @@ def evaluate(repo, wt, fetch=True, authorized=False):
     problems += check_delivery(repo, wt, fields or {}, branch, head, fetch, authorized, mtime, others or (),
                                result.name if result else "result.md")
     problems += check_tree(wt, fields, authorized)
-    problems += check_idle(wt)
+    if allowed_pids:
+        problems += check_idle(wt, allowed_pids=allowed_pids)
+    else:
+        problems += check_idle(wt)
     return problems, {**(fields or {}), "head": head, "branch": branch}
 
 

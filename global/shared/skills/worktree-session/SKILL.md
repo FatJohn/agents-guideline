@@ -174,7 +174,7 @@ report_to: <main 原名>（有 (2)、(3) 這種編號的就送號碼最大的）
 | 交付檔 與 PR 都對，base 在 PR merge 之後又改了同一批檔（例如後一個 PR 也改 `CHANGELOG.md`） | 直接清 | 交付已在 base 的歷史上（merge commit 裡這些檔就是 HEAD 的版本） |
 | 交付檔 與 PR 都對，但 merge 前 base 已改過同一批檔（squash 或沒先 rebase 就 merge），之後又改 | 要先問 | merge commit 裡的版本不是 HEAD 的，只比 git 物件證明不了 HEAD 的改動都在裡面 |
 | 交付檔 與 PR 都對，但 base 之後把交付的檔改回 branch 之前的內容或刪掉 | 要先問 | 像是被 revert，問使用者是不是刻意撤回 |
-| Codex issue session 還開著 | 要先問 | `stall-check.py` 讀不到 Codex，它的 process 不會被算成閒置 |
+| Codex issue session 還開著 | 先跑 `python3 <REPO>/scripts/codex-exit-check.py`；exit 0 才能對該次檢查綁定的自家 target handle 送 `/exit` | Codex 不使用 `stall-check.py` 判定；檢查會核對 inventory／target 關聯、Orca handle／tab、physical checkout、brief 的 `report_to`、完整 Codex transcript、其他 terminal 與 process，任何不明或 fail 都保留並精確詢問；`/exit` 前檢查不是 `--user-authorized` 或刪除許可，退出後仍要重跑完整 `worktree-clean-check.py` |
 | worktree 內有 ignored 的 `build/`、`.tools/`、`test-results/`，`Keep ignored` 是「無」，其餘條件成立 | 直接清 | ignored 檔預設可清 |
 | worktree 內有 ignored 的 `.env` 或 `build/certs/server.pem`，`Disposable secrets` 沒列 | 要先問 | 憑證形狀照擋 |
 | 交付檔沒有 `Keep ignored` 欄（舊格式的 result.md），或欄裡列了路徑 | 先送回 issue session 補；列了路徑就保留 | 判不出或已宣告要保留 |
