@@ -32,13 +32,15 @@ esac
 
 printf '%s\n' "$cmd" | perl -0777 -ne '
   s/\\\n/ /g;
-  s/(<<-?\s*(["\x27]?)(\w+)\2[^\n]*\n).*?^\s*\3[ \t]*$/$1/msg;
-  s/\x27([^\x27\s]*)\x27/$1/g;
-  s/\x27[^\x27]*\x27/Q/g;
-  s/"([^"\s]*)"/$1/g;
-  s/"((?:[^"\\]|\\.)*)"/index($1, "\$(") >= 0 ? $1 : "Q"/gse;
+  s/(<<-?\s*(["\x27]?)([\w-]+)\2[^\n]*\n).*?^\s*\3[ \t]*$/$1/msg;
+  # One left-to-right pass, so an apostrophe in a comment or in "..." does not open a quoted string.
+  s{(?:^|(?<=[\s;&|(]))\#[^\n]*|\x27([^\x27]*)\x27|"((?:[^"\\]|\\.)*)"|(\\.)}{
+    my ($sq, $dq, $esc) = ($1, $2, $3);
+    defined $esc ? $esc : defined $sq ? ($sq =~ /\s/ ? "Q" : $sq)
+    : defined $dq ? ($dq !~ /\s/ || index($dq, "\$(") >= 0 ? $dq : "Q") : ""
+  }gmsex;
   my $wrap = qr/(?:(?:[A-Za-z_]\w*=\S*|env|command|nohup|exec|time|timeout\s+\S+|if|then|else|do|while|until|!)\s+)*/;
-  my $tool = qr/(?:(?:\S*\/)?xcrun\s+)?(?:\S*\/)?simctl\s+(?:--set\s+\S+\s+)?(?:create|clone)\b
+  my $tool = qr/(?:(?:\S*\/)?xcrun\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*)?(?:\S*\/)?simctl\s+(?:--set\s+\S+\s+)?(?:create|clone)\b
     |(?:(?:\S*\/)?avdmanager|\$\{?\w+\}?)\s+(?:-\S+\s+)*create\s+avd\b
     |(?:\S*\/)?flutter\s+emulators\s+(?:\S+\s+)*?--create\b
     |(?:\S*\/)?android\s+(?:-\S+\s+)*emulator\s+create\b/x;
