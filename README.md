@@ -205,6 +205,7 @@ Shared skills come from `global/shared/skills/` and install into `~/.claude/skil
 | `layer-audit` | Only when you type its command: read-only audit of a repo's checks and CI gates | Both platforms |
 | `verify-recipes` | Only when you type its command: writing user-level verification recipes for a project | Both platforms |
 | `k8s-manifest-review` | After writing or changing K8s manifests or Dockerfiles, or when asked to review them | Both platforms |
+| `mobile-simulator` | Before booting an iOS simulator or Android emulator, or to clean up leftover ones (macOS) | Both platforms |
 | `maintain-guideline` | Changing this system itself (`global/**`, entry points) | repo-only |
 | `usage-review` | Measuring Claude Code usage and dispatch behavior | repo-only |
 
