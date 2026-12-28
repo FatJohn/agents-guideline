@@ -62,6 +62,7 @@ SHARED_SKILLS = (
     "verify-recipes",
     "ticket-format",
     "k8s-manifest-review",
+    "mobile-simulator",
 )
 
 # Files a v1 install put in ~/.claude/rules.

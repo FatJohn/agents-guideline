@@ -35,6 +35,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/shared/skills/layer-audit/SKILL.md` | 唯讀稽核任何 repo 的防線層：結構、機器擋、跑起來驗、文字規則、獨立審查各查有沒有啟用、CI 有沒有跑、違規會不會讓 CI 失敗，輸出狀態與證據、不打分數；`scripts/layer_audit.py`（純標準庫，解析 GitHub Actions 並展開 package scripts／Makefile／shell 腳本）、`agents/openai.yaml`（Codex 端只允許顯式呼叫）；列出啟用規則指向 `agent-rules` 的語言頁 |
 | `global/shared/skills/ticket-format/SKILL.md` | ClickUp 票與 GitHub issue 共用的標題與描述格式：標題規則、prefix 與 label 何時加、段落（情況、要做什麼、驗收條件、不含、背景）加五個選填段（重現步驟、設計稿、待決、完成後回報、子票順序）、依賴與母子關係走 tracker 原生欄位、不寫路徑與程式碼片段、括號補充拆句、後續變動寫留言；舊段落名的去處對照表；外部出處在 `references/sources.md`；沒有腳本 |
 | `global/shared/skills/k8s-manifest-review/SKILL.md` | 寫或改 K8s manifest、Dockerfile 之後或被要求審查時的步驟：先讀被審 repo 的專案規定（讀不到要寫明，衝突時專案優先）、對展開後的結果跑 `kustomize build`／`kubeconform -strict`（加 CRD schema）／`kube-linter`（預設規則）與 `hadolint`，工具沒跑不算通過；再由沒參與撰寫的 reviewer 照判斷清單（manifest、Dockerfile、兩者之間要對上的值）判，每條結論附出處；不連 cluster；沒有腳本，驗收夾具在 `tests/fixtures/k8s-manifest-review/` |
+| `global/shared/skills/mobile-simulator/SKILL.md` | 需要模擬器時怎麼開、怎麼收、怎麼清舊的（macOS）；`scripts/sim.sh`（bash，要 `jq`）：iOS 用 iPhone 17e，被占用時臨時建一台備用機；Android 每個 session 現建一台繁體中文、可用鍵盤的 AVD；`stop` 時刪掉備用機與 AVD，它下載的系統映像只留最新的 |
 | `global/shared/skills/verify-recipes/SKILL.md` | 替任何專案 repo 寫使用者視角的驗證食譜（`docs/verify-recipes.md`）：每個使用者看得到的功能一節，固定欄位怎麼走到、驅動、看到什麼算過、陷阱、驗證紀錄；不放實作細節，每條在本機 clone 實跑過才算，至少一節做反向驗證；`agents/openai.yaml`（Codex 端只允許顯式呼叫）；沒有腳本 |
 | `global/shared/rubrics/document-quality.md` | 文件類產出的逐條驗收判準（verifier 讀） |
 | `global/shared/rubrics/code-change.md` | 程式碼變更的逐條驗收判準（含殘留掃描、作假偵測與失敗路徑） |
@@ -45,6 +46,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話，盤點 session compact 後另加「先重讀交接卡與票佇列檔」；卡片不存在就靜默略過。另往 `CLAUDE_ENV_FILE` 寫一行，讓 Bash 工具的 zsh 不帶使用者 alias、glob 比對不到時不報錯 |
 | `global/claude/hooks/block-ci-edit.sh` | PreToolUse hook，擋主對話用 Edit／Write 靜默改 `.github/workflows` 與 `.github/actions`，訊息要求先給使用者看 diff 取授權（選配） |
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py` 與 worktree-session `references/cli.md`（選配） |
+| `global/claude/hooks/block-adhoc-simulator.sh` | PreToolUse hook，擋主對話與 subagent 自己跑 `simctl create`／`clone`、`avdmanager create avd` 這類建裝置的指令，訊息指向 `mobile-simulator` skill 的 `sim.sh`（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
 | `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句提醒（一般 session 寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁），每跨一個 100K 級距一次；subagent 不提醒（選配） |
 | `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱與它自己的交接卡路徑 |
@@ -131,7 +133,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
 | `tests/test_*.py` | `agl.py`、sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`frontmatter.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |
-| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），也由 `tests/test_shell_guards.py` 包進 pytest |
+| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），以及 `mobile-simulator` 的 `sim.sh`（假的 `xcrun` 與 Android SDK，不碰真的裝置），也由 `tests/test_shell_guards.py` 包進 pytest |
 
 ## 為什麼 Claude 側只自建 verifier 與 brief-writer
 
