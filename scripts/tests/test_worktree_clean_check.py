@@ -404,6 +404,17 @@ class Delivery(Base):
             (template / "config").write_text('[merge "keep"]\n\tdriver = true\n')
             with mock.patch.dict(os.environ, {"GIT_TEMPLATE_DIR": str(template)}):
                 self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
+        attributes_blob = subprocess.run(
+            ["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
+            input=b"C.md merge=ours\n", capture_output=True, check=True,
+        ).stdout.decode().strip()
+        attributes_tree = subprocess.run(
+            ["git", "-C", str(self.repo), "mktree"],
+            input=f"100644 blob {attributes_blob}\t.gitattributes\n".encode(),
+            capture_output=True, check=True,
+        ).stdout.decode().strip()
+        with mock.patch.dict(os.environ, {"GIT_ATTR_SOURCE": attributes_tree}):
+            self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
 
     def test_base_deletes_modified_file_is_blocked(self):
         """branch 改過的檔在 merge 後被 base 刪掉：交付已不在 base，當成撤回照擋（code-review 第 2 輪）。"""
