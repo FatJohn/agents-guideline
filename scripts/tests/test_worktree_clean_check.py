@@ -333,22 +333,76 @@ class Delivery(Base):
             problems = self.check(m, authorized=auth, files=files, changedFiles=2)
             self.assertTrue(any("交付內容" in p and "old.txt" in p and "不是這個 branch 改的檔" in p for p in problems), (auth, problems))
 
-    def test_change_before_merge_is_blocked(self):
-        """merge 前 base 已在同一個檔別處加行（merge commit 與 squash 兩種）：merge commit 裡的版本不是 HEAD 的版本，照擋
-        （2026-12-11 使用者決定不模擬 merge）。"""
-        for squash in (True, False):
-            with self.subTest(squash=squash):
-                self.setUp()
-                self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
-                (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
-                self.commit_wt()
-                (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
-                b1 = self.commit_repo("concurrent")
-                if squash:
-                    (self.repo / "C.md").write_text("# C\n\n- X\n- a\n- b\n- tail\n")
-                    m = self.commit_repo("squash", push=True)
-                else:
-                    m = self.merge_commit()
+    def test_two_parent_merge_over_concurrent_base_change_passes(self):
+        """兩親 merge 在同檔不同區段保留兩邊的修改時，應證明完整交付並放行。"""
+        self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
+        (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
+        self.commit_wt()
+        (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+        b1 = self.commit_repo("concurrent")
+        m = self.merge_commit()
+        self.assertEqual(git(self.repo, "merge-tree", "--write-tree", b1, self.head),
+                         git(self.repo, "rev-parse", f"{m}^{{tree}}"))
+        self.write(m)
+        for authorized in (False, True):
+            with self.subTest(authorized=authorized):
+                self.assertEqual(self.check(m, authorized=authorized, baseRefOid=b1), [])
+
+    def test_two_parent_merge_with_missing_feature_change_blocks(self):
+        """實際 merge commit 漏掉 feature 的非衝突區段時，不能只因它有兩親就放行。"""
+        self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
+        (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
+        self.commit_wt()
+        (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+        b1 = self.commit_repo("concurrent")
+        git(self.repo, "merge", "-q", "--no-commit", "feat/x")
+        (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+        git(self.repo, "add", "C.md")
+        git(self.repo, "commit", "-qm", "manual merge drops feature")
+        m = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertNotEqual(git(self.repo, "merge-tree", "--write-tree", b1, self.head),
+                            git(self.repo, "rev-parse", f"{m}^{{tree}}"))
+        self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
+
+    def test_conflict_resolution_that_drops_head_change_blocks(self):
+        """衝突解決把 feature 的修改丟掉時，merge-tree 無法重建，應維持阻擋。"""
+        self.restart_from({"C.md": "# C\n\n- base\n- keep\n"})
+        (self.wt / "C.md").write_text("# C\n\n- feature\n- keep\n")
+        self.commit_wt()
+        (self.repo / "C.md").write_text("# C\n\n- other\n- keep\n")
+        b1 = self.commit_repo("concurrent")
+        merge = subprocess.run(["git", "-C", str(self.repo), "merge", "--no-commit", "feat/x"],
+                               capture_output=True, text=True)
+        self.assertNotEqual(merge.returncode, 0, merge.stdout + merge.stderr)
+        (self.repo / "C.md").write_text("# C\n\n- other\n- keep\n")
+        git(self.repo, "add", "C.md")
+        git(self.repo, "commit", "-qm", "resolve conflict without feature")
+        m = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
+
+    def test_repo_merge_driver_cannot_hide_missing_feature_change(self):
+        """原 repo 的 merge driver／info attributes 不能讓漏合的 merge tree 看起來完整。"""
+        self.restart_from({"C.md": "# C\n\n- a\n- b\n"})
+        (self.wt / "C.md").write_text("# C\n\n- X\n- a\n- b\n")
+        self.commit_wt()
+        (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+        b1 = self.commit_repo("concurrent")
+        git(self.repo, "merge", "-q", "--no-commit", "feat/x")
+        (self.repo / "C.md").write_text("# C\n\n- a\n- b\n- tail\n")
+        git(self.repo, "add", "C.md")
+        git(self.repo, "commit", "-qm", "manual merge drops feature")
+        m = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "push", "-q", "origin", "main")
+        git(self.repo, "config", "merge.keep.driver", "true")
+        (self.repo / ".git" / "info" / "attributes").write_text("C.md merge=keep\n")
+        with tempfile.TemporaryDirectory() as template_text:
+            template = Path(template_text)
+            (template / "info").mkdir()
+            (template / "info" / "attributes").write_text("C.md merge=keep\n")
+            (template / "config").write_text('[merge "keep"]\n\tdriver = true\n')
+            with mock.patch.dict(os.environ, {"GIT_TEMPLATE_DIR": str(template)}):
                 self.assert_blocked(m, "merge commit 裡", baseRefOid=b1)
 
     def test_base_deletes_modified_file_is_blocked(self):
