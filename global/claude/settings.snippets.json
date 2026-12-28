@@ -72,6 +72,15 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/block-adhoc-simulator.sh\""
+          }
+        ]
+      },
+      {
         "matcher": "mcp__claude_ai_ClickUp__clickup_(get_document_pages|update_document_page)",
         "hooks": [
           {

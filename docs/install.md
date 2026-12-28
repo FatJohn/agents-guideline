@@ -290,6 +290,23 @@ push 形狀是為了讓遵守 `<REPO>/global/shared/rules/judgment.md` 第 11 �
 
 裝完驗證（離線、需要 `jq`）：`bash tests/test-require-issue-session-model.sh ~/.claude/hooks/require-issue-session-model.sh`。設 `ISSUE_SESSION_MODEL_LOG=/path/to/file` 會逐筆 append 決定與原因（平常不設）。
 
+### 選配：擋自己建模擬器
+
+`hooks/block-adhoc-simulator.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。目的：各 session 自己 `simctl create`、`avdmanager create avd`，用完沒刪，占硬碟，語言與鍵盤設定也不一致。這個 `PreToolUse` hook 擋下建裝置的指令（`simctl create`／`clone`、`avdmanager create avd`、`flutter emulators --create`、`android emulator create`），訊息指向 `mobile-simulator` skill 的 `sim.sh`。搜尋字串、heredoc 內文、commit 訊息裡提到這些指令不擋；使用者明說要另外建一台時，在指令前加 `SIM_ALLOW_CREATE=1`。腳本內部的建立看不到，專案 CI 的模擬器腳本不受影響。缺 `jq` 或 `perl` 時不擋（exit 1，非阻擋錯誤）。
+
+**追加**到既有的 `hooks.PreToolUse` 陣列（不要取代其他元素；片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
+
+```json
+{
+  "matcher": "Bash",
+  "hooks": [
+    { "type": "command", "command": "bash \"$HOME/.claude/hooks/block-adhoc-simulator.sh\"" }
+  ]
+}
+```
+
+裝完驗證（離線）：`bash tests/test-block-adhoc-simulator.sh ~/.claude/hooks/block-adhoc-simulator.sh`。
+
 ## 安裝 Codex
 
 macOS／Linux，symlink 版。

@@ -84,6 +84,7 @@
 | ClickUp 文件頁讀寫省 context（不重讀、不整頁讀回、只新增時用 append 不重送整頁） | hook | `global/claude/hooks/clickup-doc-nudge.sh` 的 `case "$tool"` | PreToolUse 注入提醒，不阻擋；規則本文只在腳本裡，沒有對應的文字規則 |
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |
 | worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
+| mobile-simulator「開」：不自己建模擬器或 AVD | hook | `global/claude/hooks/block-adhoc-simulator.sh` 的 `SIM_ALLOW_CREATE` | 只看 Bash 指令本身，腳本內部或 `bash -c` 裡的建立看不到；用完要跑 `sim.sh stop` 沒有東西擋，漏跑的 Android 由下一次 `sim.sh android` 清掉；Codex 端沒有對應 hook |
 | worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策；經 `scripts/launch-issue-session.py` 起的 session，hook 看不到腳本裡的 `orca` 呼叫，旗標由腳本固定帶 |
 
 ## 腳本閘門與測試
