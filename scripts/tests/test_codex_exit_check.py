@@ -87,6 +87,10 @@ class CodexExitFixture(unittest.TestCase):
             "agentWait": None,
         }
         self.codex_home = self.root / "codex-home"
+        self.thread_locks = self.codex_home / "thread-writer-locks"
+        self.thread_locks.mkdir(parents=True)
+        self.process_lock_id = "session-fixture"
+        (self.thread_locks / f"{self.process_lock_id}.lock").touch()
         session_dir = self.codex_home / "sessions" / "2026" / "12" / "26"
         session_dir.mkdir(parents=True)
         self.transcript = session_dir / "rollout-2026-12-26T22-30-53-session-fixture.jsonl"
@@ -112,6 +116,13 @@ class CodexExitFixture(unittest.TestCase):
             items.append({"type": "response_item", "payload": {"type": "message", "role": "user", "status": "completed"}})
         self.transcript.write_text("\n".join(json.dumps(item) for item in items) + "\n")
 
+    def append_event_user_message(self, text):
+        event = {"type": "event_msg", "payload": {
+            "type": "item_completed",
+            "item": {"type": "UserMessage", "content": [{"type": "text", "text": text}]},
+        }}
+        self.transcript.write_text(self.transcript.read_text() + json.dumps(event) + "\n")
+
     def fake_json(self, _orca, args):
         if args[:2] == ["terminal", "show"]:
             handle = args[-1]
@@ -134,6 +145,9 @@ class CodexExitFixture(unittest.TestCase):
         if command[:2] == ["ps", "-p"]:
             return 0, "Sat Dec 26 22:30:53 2026\n", ""
         if command[:2] == ["lsof", "-a"]:
+            if "-d" not in command:
+                lock = self.thread_locks / f"{self.process_lock_id}.lock"
+                return 0, f"p123\nn{lock}\n", ""
             return 0, f"p123\nfcwd\nn{self.worktree}\n", ""
         return REAL_RUN_COMMAND(command)
 
@@ -164,6 +178,297 @@ class CodexExitFixture(unittest.TestCase):
         self.assertEqual(info["session_id"], "session-fixture")
         self.assertEqual(info["target_pid"], 123)
         self.assertEqual(evaluate.call_args.kwargs, {"authorized": False, "allowed_pids": {123}})
+
+    def test_agents_envelope_is_not_original_user_message(self):
+        lines = self.transcript.read_text().splitlines()
+        envelope = {"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": (
+                f"# AGENTS.md instructions for {self.worktree}\n\n<INSTRUCTIONS>\n"
+                "injected instructions\n</INSTRUCTIONS>\n") }],
+        }}
+        self.transcript.write_text("\n".join([lines[0], json.dumps(envelope), *lines[1:]]) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertTrue(safe, info)
+        evaluate.assert_called_once()
+
+    def test_user_authored_agents_heading_is_not_skipped(self):
+        original_brief = self.brief.with_name("original-prefix-collision.md")
+        original_brief.write_text(
+            "---\nissue: original\nbase_ref: origin/main\n"
+            "report_to: main-ag-1226-1\n---\n# original\n"
+        )
+        items = self.transcript.read_text().splitlines()
+        assistant = items.pop()
+        original = json.loads(items[1])
+        original["payload"]["content"][0]["text"] = (
+            "# AGENTS.md instructions for a normal user-authored example\n\n"
+            f"請讀 {original_brief} 並照做"
+        )
+        items[1] = json.dumps(original)
+        items.append(json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": str(self.brief)}],
+        }}))
+        items.append(assistant)
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("沒有唯一且位於 repo .worktrees/briefs/" in problem
+                            for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_user_authored_envelope_with_trailing_prompt_is_not_skipped(self):
+        original_brief = self.brief.with_name("original-exact-envelope-collision.md")
+        original_brief.write_text(
+            "---\nissue: original\nbase_ref: origin/main\n"
+            "report_to: main-ag-1226-1\n---\n# original\n"
+        )
+        items = self.transcript.read_text().splitlines()
+        assistant = items.pop()
+        original = json.loads(items[1])
+        original["payload"]["content"][0]["text"] = (
+            f"# AGENTS.md instructions for {self.worktree}\n\n<INSTRUCTIONS>\n"
+            "user-authored content\n</INSTRUCTIONS>\n"
+            f"請讀 {original_brief} 並照做"
+        )
+        items[1] = json.dumps(original)
+        items.append(json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": str(self.brief)}],
+        }}))
+        items.append(assistant)
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("沒有唯一且位於 repo .worktrees/briefs/" in problem
+                            for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_explicit_agent_wait_and_original_transcript_brief_allow_exit(self):
+        self.target_agent["prompt"] = "後續記憶整理任務"
+        items = self.transcript.read_text().splitlines()
+        event = {"type": "event_msg", "payload": {
+            "type": "item_completed",
+            "item": {"type": "UserMessage", "content": [{"type": "text", "text": str(self.brief)}]},
+        }}
+        items.insert(2, json.dumps(event))
+        self.transcript.write_text("\n".join(items) + "\n")
+        ps_calls = []
+
+        def explicit_wait(_orca, args):
+            if args[:2] == ["worktree", "ps"]:
+                ps_calls.append(args)
+                agent = dict(self.target_agent)
+                if "--agent-wait" not in args:
+                    agent.pop("agentWait", None)
+                return {"worktrees": [
+                    {"path": str(self.repo), "agents": [self.inventory_agent]},
+                    {"path": str(self.worktree), "agents": [agent]},
+                ]}, None
+            return self.fake_json(_orca, args)
+
+        safe, info, evaluate = self.execute(json_func=explicit_wait)
+        self.assertTrue(safe, info)
+        self.assertEqual(len(ps_calls), 1)
+        self.assertIn("--agent-wait", ps_calls[0])
+        evaluate.assert_called_once()
+
+    def test_missing_agent_wait_from_explicit_query_blocks(self):
+        ps_calls = []
+
+        def missing_wait(_orca, args):
+            if args[:2] == ["worktree", "ps"]:
+                ps_calls.append(args)
+                agent = dict(self.target_agent)
+                agent.pop("agentWait", None)
+                return {"worktrees": [
+                    {"path": str(self.repo), "agents": [self.inventory_agent]},
+                    {"path": str(self.worktree), "agents": [agent]},
+                ]}, None
+            return self.fake_json(_orca, args)
+
+        safe, info, evaluate = self.execute(json_func=missing_wait)
+        self.assertFalse(safe)
+        self.assertIn("--agent-wait", ps_calls[0])
+        self.assertTrue(any("缺少 agentWait" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_nonempty_agent_wait_from_explicit_query_blocks_even_with_old_brief(self):
+        def pending_wait(_orca, args):
+            if args[:2] == ["worktree", "ps"]:
+                agent = dict(self.target_agent)
+                agent["agentWait"] = {"state": "waiting"}
+                return {"worktrees": [
+                    {"path": str(self.repo), "agents": [self.inventory_agent]},
+                    {"path": str(self.worktree), "agents": [agent]},
+                ]}, None
+            return self.fake_json(_orca, args)
+
+        safe, info, evaluate = self.execute(json_func=pending_wait)
+        self.assertFalse(safe)
+        self.assertTrue(any("有待答或等待中的 agentWait" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_reused_session_with_brief_only_in_followup_blocks(self):
+        items = self.transcript.read_text().splitlines()
+        assistant = items.pop()
+        initial = json.loads(items[1])
+        initial["payload"]["content"][0]["text"] = "新工作沒有原始 brief"
+        items[1] = json.dumps(initial)
+        items.append(json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": str(self.brief)}],
+        }}))
+        items.append(assistant)
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("原始派工 prompt" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_reused_session_with_unbound_followup_blocks(self):
+        items = self.transcript.read_text().splitlines()
+        assistant = items.pop()
+        followup = {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "status": "completed",
+            "content": [{"type": "input_text", "text": "請處理另一個沒有 brief 的新任務"}],
+        }}
+        self.target_agent["prompt"] = "請處理另一個沒有 brief 的新任務"
+        items.extend([json.dumps(followup), assistant])
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("有新的 user prompt" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_identical_followup_after_assistant_is_not_schema_duplicate(self):
+        items = self.transcript.read_text().splitlines()
+        assistant = json.loads(items.pop())
+        dispatch = str(self.brief)
+        followup = {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": dispatch}],
+        }}
+        items.extend([json.dumps(assistant), json.dumps(followup), json.dumps(assistant)])
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("有新的 user prompt" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_current_prompt_brief_must_match_original_dispatch_brief(self):
+        wrong_brief = self.brief.with_name("wrong.md")
+        wrong_brief.write_text("---\nissue: wrong\nbase_ref: origin/main\nreport_to: main-ag-1226-1\n---\n# wrong\n")
+        items = self.transcript.read_text().splitlines()
+        assistant = items.pop()
+        initial = json.loads(items[1])
+        initial["payload"]["content"][0]["text"] = str(wrong_brief)
+        items[1] = json.dumps(initial)
+        items.append(json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": str(self.brief)}],
+        }}))
+        items.append(assistant)
+        self.transcript.write_text("\n".join(items) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("與原始派工 brief 不一致" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_mixed_schema_uses_earliest_user_message(self):
+        original_brief = self.brief.with_name("original.md")
+        original_brief.write_text(
+            "---\nissue: original\nbase_ref: origin/main\n"
+            "report_to: main-ag-1226-1\n---\n# original\n"
+        )
+        lines = self.transcript.read_text().splitlines()
+        initial_user = json.loads(lines[1])
+        initial_user["payload"]["content"][0]["text"] = str(original_brief)
+        followup_user = {
+            "type": "response_item",
+            "payload": {"type": "message", "role": "user",
+                        "content": [{"type": "input_text", "text": str(self.brief)}]},
+        }
+        followup_event = {"type": "event_msg", "payload": {
+            "type": "item_completed",
+            "item": {"type": "UserMessage", "content": [{"type": "text", "text": str(self.brief)}]},
+        }}
+        assistant = json.loads(lines[-1])
+        self.transcript.write_text("\n".join([
+            lines[0], json.dumps(initial_user), lines[-1],
+            json.dumps(followup_user), json.dumps(followup_event), json.dumps(assistant),
+        ]) + "\n")
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("與原始派工 brief 不一致" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_prompt_with_noncanonical_brief_path_blocks(self):
+        for prompt in (str(self.root / "new-dispatch.md"), "new-dispatch.md",
+                       str(self.root / "new-dispatch.MD"), "new-dispatch.MD"):
+            with self.subTest(prompt=prompt):
+                self.target_agent["prompt"] = prompt
+                safe, info, evaluate = self.execute()
+                self.assertFalse(safe)
+                self.assertTrue(any("唯一且位於 repo .worktrees/briefs/" in problem
+                                    for problem in info["problems"]), info)
+                evaluate.assert_not_called()
+
+    def test_uppercase_canonical_brief_leaf_blocks(self):
+        uppercase_brief = self.brief.with_suffix(".MD")
+        uppercase_brief.write_text(self.brief.read_text())
+        self.target_agent["prompt"] = str(uppercase_brief)
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("必須使用小寫 .md" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_nonleaf_markdown_suffix_blocks(self):
+        for suffix in (".bak", "/child"):
+            with self.subTest(suffix=suffix):
+                fake_reference = f"{self.brief}{suffix}"
+                self.target_agent["prompt"] = f"請讀 {fake_reference} 並照做"
+                lines = self.transcript.read_text().splitlines()
+                original = json.loads(lines[1])
+                original["payload"]["content"][0]["text"] = f"請讀 {fake_reference} 並照做"
+                lines[1] = json.dumps(original)
+                self.transcript.write_text("\n".join(lines) + "\n")
+
+                safe, info, evaluate = self.execute()
+                self.assertFalse(safe)
+                self.assertTrue(any("唯一且位於 repo .worktrees/briefs/" in problem
+                                    for problem in info["problems"]), info)
+                evaluate.assert_not_called()
+
+    def test_replaced_process_session_lock_blocks(self):
+        self.process_lock_id = "replacement-session"
+        (self.thread_locks / f"{self.process_lock_id}.lock").touch()
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any("target session lock" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
+
+    def test_symlinked_brief_directory_blocks(self):
+        outside = self.root / "outside-briefs"
+        outside.mkdir()
+        (outside / self.brief.name).write_text(self.brief.read_text())
+        self.brief.unlink()
+        self.brief.parent.rmdir()
+        self.brief.parent.symlink_to(outside, target_is_directory=True)
+
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertTrue(any(".worktrees/briefs 是 symlink" in problem for problem in info["problems"]), info)
+        evaluate.assert_not_called()
 
     def test_other_live_terminal_blocks_before_clean_checker(self):
         extra = {"handle": "term-other", "connected": True, "writable": True, "ptyId": "pty-other"}

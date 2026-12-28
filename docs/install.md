@@ -307,7 +307,7 @@ python3 "$REPO/scripts/agl.py" install --only codex --apply    # 寫入；agent 
 
 ### Codex issue session 的退出前檢查（不改設定）
 
-`scripts/codex-exit-check.py` 隨 repo 提供，不需要 symlink、`~/.codex/config.toml`、`~/.codex/hooks.json` 或正式 hook 登記，也不會自行送 `/exit`。啟動 target 時先從該次 rollout 的 `session_meta.session_id` 記下 target Codex session ID，盤點 session 在清理一個仍開著的 Codex issue worktree 前，連同實際的 inventory 與 target terminal handle 執行：
+`scripts/codex-exit-check.py` 隨 repo 提供，不需要 symlink、`~/.codex/config.toml`、`~/.codex/hooks.json` 或正式 hook 登記，也不會自行送 `/exit`。啟動 target 時先從該次 rollout 的 `session_meta.session_id` 記下 target Codex session ID，盤點 session 在清理一個仍開著的 Codex issue worktree 前，連同實際的 inventory 與 target terminal handle 執行；檢查器會明確使用 `orca worktree ps --agent-wait --json` 取得等待狀態，核對 target Codex process 持有該 session 的 `thread-writer-locks/<session_id>.lock`，並以 target rollout 的第一個實際 `UserMessage` 綁定原始派工 brief，不以變動後的最新 prompt 取代它；只會去除同一 JSONL turn 中相鄰且異 schema 的 response/event mirror，assistant 或後續 turn 的 prompt 即使文字相同也會保留並 fail closed：
 
 ```bash
 python3 "$REPO/scripts/codex-exit-check.py" \

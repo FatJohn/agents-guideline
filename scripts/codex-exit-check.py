@@ -92,7 +92,7 @@ def terminal_list(orca, worktree):
 
 
 def worktree_ps(orca):
-    return run_json(orca, ["worktree", "ps"])
+    return run_json(orca, ["worktree", "ps", "--agent-wait"])
 
 
 def _terminal_from_result(result):
@@ -115,6 +115,10 @@ def _realpath(value):
         return os.path.realpath(os.fspath(value))
     except TypeError:
         return ""
+
+
+def codex_home_path():
+    return Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
 
 
 def normalize_name(value):
@@ -145,22 +149,148 @@ def brief_report_to(brief):
     return None, "brief frontmatter 缺少 report_to"
 
 
-def brief_from_prompt(prompt, repo):
-    if not isinstance(prompt, str) or not prompt.strip():
-        return None, "Codex agent 缺少 prompt，無法綁定 brief"
-    brief_root = Path(repo, ".worktrees", "briefs")
-    candidates = []
-    for raw in re.findall(r"/[^\s'\"`]+\.md", prompt):
+def markdown_references(text):
+    references = []
+    for raw in re.findall(r"[^\s'\"`]+", text):
         candidate = Path(raw.rstrip(".,);]"))
-        if _realpath(candidate.parent) == _realpath(brief_root) and candidate.parent == brief_root:
-            candidates.append(candidate)
-    candidates = list(dict.fromkeys(candidates))
+        if candidate.suffix.lower() == ".md":
+            references.append(candidate)
+    return list(dict.fromkeys(references))
+
+
+def brief_root_error(repo):
+    worktrees = Path(repo, ".worktrees")
+    brief_root = worktrees / "briefs"
+    if worktrees.is_symlink():
+        return "repo .worktrees 是 symlink，無法信任 brief 根目錄"
+    if not worktrees.is_dir():
+        return "找不到 repo .worktrees 目錄，無法信任 brief 根目錄"
+    if brief_root.is_symlink():
+        return "repo .worktrees/briefs 是 symlink，無法信任 brief 根目錄"
+    if not brief_root.is_dir():
+        return "找不到 repo .worktrees/briefs 目錄，無法信任 brief 根目錄"
+    return None
+
+
+def brief_candidates(text, repo):
+    brief_root = Path(repo, ".worktrees", "briefs")
+    return [candidate for candidate in markdown_references(text)
+            if candidate.is_absolute() and candidate.parent == brief_root]
+
+
+def validate_brief(candidates, source):
     if len(candidates) != 1:
-        return None, "Codex agent prompt 沒有唯一且位於 repo .worktrees/briefs/ 的 brief"
+        return None, f"{source} 沒有唯一且位於 repo .worktrees/briefs/ 的 brief"
     brief = candidates[0]
-    if brief.is_symlink() or not brief.is_file():
+    if brief.suffix != ".md":
+        return None, f"{source} brief 必須使用小寫 .md：{brief}"
+    if any(parent.is_symlink() for parent in (brief.parent.parent, brief.parent, brief)) or not brief.is_file():
         return None, f"brief 不是 regular file：{brief}"
     return brief, None
+
+
+def validate_brief_references(text, repo, source, *, required):
+    root_error = brief_root_error(repo)
+    if root_error:
+        return None, root_error
+    references = markdown_references(text)
+    if not references:
+        if required:
+            return None, f"{source} 沒有唯一且位於 repo .worktrees/briefs/ 的 brief"
+        return None, None
+    candidates = brief_candidates(text, repo)
+    if len(references) != 1 or len(candidates) != 1:
+        return None, f"{source} 沒有唯一且位於 repo .worktrees/briefs/ 的 brief"
+    return validate_brief(candidates, source)
+
+
+def brief_from_prompt(prompt, repo):
+    if not isinstance(prompt, str) or not prompt.strip():
+        return None, "Codex agent 缺少 prompt，無法驗證目前 prompt 狀態"
+    return validate_brief_references(prompt, repo, "Codex agent prompt", required=False)
+
+
+def transcript_user_prompts(content, worktree):
+    """按 rollout 順序收集實際 user，跳過注入 envelope 並去掉雙 schema mirror。"""
+    parsed = []
+    for line in content.splitlines():
+        try:
+            item = json.loads(line)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(item, dict):
+            parsed.append(item)
+    user_prompts = []
+    previous_user = None
+    previous_user_was_mirror = False
+    for item in parsed:
+        texts = None
+        schema = None
+        if item.get("type") == "event_msg":
+            payload = item.get("payload")
+            user_item = payload.get("item") if isinstance(payload, dict) and payload.get("type") == "item_completed" else None
+            if isinstance(user_item, dict) and user_item.get("type") == "UserMessage":
+                schema = "event_msg"
+                parts = user_item.get("content")
+                texts = [part.get("text") for part in parts
+                         if isinstance(part, dict) and isinstance(part.get("text"), str)] \
+                        if isinstance(parts, list) else []
+        elif item.get("type") == "response_item":
+            payload = item.get("payload")
+            if isinstance(payload, dict) and payload.get("type") == "message" and payload.get("role") == "user":
+                schema = "response_item"
+                parts = payload.get("content")
+                texts = [part.get("text") for part in parts
+                         if isinstance(part, dict) and isinstance(part.get("text"), str)] \
+                        if isinstance(parts, list) else []
+        if texts is None or schema is None:
+            previous_user = None
+            previous_user_was_mirror = False
+            continue
+        if is_agents_envelope(texts, worktree):
+            previous_user = None
+            previous_user_was_mirror = False
+            continue
+        current = (schema, "\n".join(texts))
+        is_mirror = (
+            previous_user is not None
+            and not previous_user_was_mirror
+            and previous_user[0] != current[0]
+            and previous_user[1] == current[1]
+        )
+        if not is_mirror:
+            user_prompts.append(texts)
+        previous_user = current
+        previous_user_was_mirror = is_mirror
+    return user_prompts
+
+
+def brief_from_transcript(content, repo, worktree):
+    """按 rollout 順序取第一個實際 user，跳過 Codex 注入的 AGENTS envelope。"""
+    user_prompts = transcript_user_prompts(content, worktree)
+    if user_prompts:
+        return validate_brief_references("\n".join(user_prompts[0]), repo,
+                                         "Codex transcript 原始派工 prompt", required=True)
+    return None, "Codex transcript 沒有原始 user prompt，無法綁定 brief"
+
+
+def transcript_followup_error(content, worktree):
+    if len(transcript_user_prompts(content, worktree)) > 1:
+        return "Codex transcript 原始派工 prompt 後有新的 user prompt，無法確認仍是同一項工作"
+    return None
+
+
+def is_agents_envelope(texts, worktree):
+    lines = "\n".join(texts).splitlines()
+    if len(lines) < 4 or lines[1] != "" or lines[2] != "<INSTRUCTIONS>":
+        return False
+    prefix = "# AGENTS.md instructions for "
+    if not lines[0].startswith(prefix):
+        return False
+    injected_worktree = Path(lines[0][len(prefix):].strip())
+    if not injected_worktree.is_absolute() or _realpath(injected_worktree) != _realpath(worktree):
+        return False
+    return lines[-1] == "</INSTRUCTIONS>"
 
 
 def agent_values(agent):
@@ -282,7 +412,27 @@ def process_cwd(pid):
     return _realpath(paths[0]), None
 
 
-def find_target_process(handle, worktree):
+def process_session_ids(pid):
+    rc, out, err = run_command(["lsof", "-a", "-p", str(pid), "-Fn"])
+    if rc != 0:
+        return None, f"lsof 無法讀取 Codex PID {pid} 的 open files：{(err or out).strip() or f'exit {rc}'}"
+    lock_root = codex_home_path() / "thread-writer-locks"
+    if lock_root.is_symlink() or not lock_root.is_dir():
+        return None, "找不到可信的 Codex thread-writer-locks 目錄，無法把 process 綁定到 session"
+    session_ids = []
+    for line in out.splitlines():
+        if not line.startswith("n"):
+            continue
+        path = Path(line[1:])
+        if path.parent != lock_root or path.is_symlink() or path.suffix != ".lock":
+            continue
+        session_id = path.stem
+        if session_id:
+            session_ids.append(session_id)
+    return set(session_ids), None
+
+
+def find_target_process(handle, worktree, target_session_id):
     rc, out, err = run_command(["ps", "-axo", "pid=,comm=,args="])
     if rc != 0:
         return None, [f"ps 無法讀取 Codex process：{(err or out).strip() or f'exit {rc}'}"]
@@ -300,6 +450,15 @@ def find_target_process(handle, worktree):
         return None, [problem]
     if cwd != _realpath(worktree):
         return None, [f"Codex PID {pid} 的 physical cwd 不等於 target worktree"]
+    session_ids, problem = process_session_ids(pid)
+    if problem:
+        return None, [problem]
+    # A Codex process can keep more than one writer lock while nested turns
+    # are alive.  The safety property we need is that the process selected by
+    # the target handle is definitely the process holding this target session's
+    # lock; a replacement process has only its new session lock.
+    if target_session_id not in session_ids:
+        return None, [f"Codex PID {pid} 沒有持有指定 target session lock：{sorted(session_ids)}"]
     rc, started, err = run_command(["ps", "-p", str(pid), "-o", "lstart="])
     if rc != 0 or not started.strip():
         return None, [f"ps 無法讀取 Codex PID {pid} 的啟動時間：{(err or started).strip() or f'exit {rc}'}"]
@@ -357,10 +516,10 @@ def session_timestamp(meta):
         return None
 
 
-def find_transcript(worktree, brief, target_session_id, process_started_at=None):
+def find_transcript(worktree, target_session_id, process_started_at=None):
     if not isinstance(target_session_id, str) or not target_session_id.strip():
         return None, "沒有指定 target Codex session_id，無法把 transcript 綁定到 target process"
-    codex_home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+    codex_home = codex_home_path()
     sessions = codex_home / "sessions"
     if not sessions.is_dir() or sessions.is_symlink():
         return None, "找不到可信的 Codex sessions 目錄"
@@ -397,8 +556,6 @@ def find_transcript(worktree, brief, target_session_id, process_started_at=None)
         # suffix produced by the runtime.
         if not path.name.endswith(f"-{target_session_id}.jsonl"):
             continue
-        if str(brief) not in content:
-            continue
         if process_started_at is not None:
             session_started_at = session_timestamp(meta)
             if session_started_at is None:
@@ -411,7 +568,7 @@ def find_transcript(worktree, brief, target_session_id, process_started_at=None)
             return None, f"Codex transcript {path} metadata 讀取失敗：{exc}"
         matches.append((mtime, path, content, meta))
     if not matches:
-        return None, "找不到匹配 target worktree／brief 的 Codex transcript"
+        return None, "找不到匹配 target worktree 的 Codex transcript"
     if len(matches) != 1:
         return None, f"target session_id 對應到 {len(matches)} 份 Codex transcript，無法唯一綁定"
     return matches[0], None
@@ -604,6 +761,7 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
             problems.append("Orca worktree ps 的 inventory handle 不唯一")
 
     brief = None
+    prompt_brief = None
     report_to = None
     if target_agents:
         agent = target_agents[0]
@@ -624,13 +782,9 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
             problems.append("target agent 缺少 agentWait，無法排除待答狀態")
         elif agent.get("agentWait") not in (None, False, ""):
             problems.append("target agent 有待答或等待中的 agentWait")
-        brief, brief_error = brief_from_prompt(agent.get("prompt"), repo)
-        if brief_error:
-            problems.append(brief_error)
-        else:
-            report_to, report_error = brief_report_to(brief)
-            if report_error:
-                problems.append(report_error)
+        prompt_brief, prompt_error = brief_from_prompt(agent.get("prompt"), repo)
+        if prompt_error:
+            problems.append(prompt_error)
 
     if inventory_agents:
         inventory_agent = inventory_agents[0]
@@ -639,19 +793,11 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
         inventory_name = inventory_agent.get("conversationName")
         if not isinstance(inventory_name, str) or not inventory_name.strip():
             problems.append("inventory agent 缺少 conversationName")
-        elif report_to is not None and normalize_name(inventory_name) != report_to:
-            problems.append(f"brief report_to={report_to} 與 inventory={normalize_name(inventory_name)} 不一致")
-        if isinstance(inventory_name, str) and inventory_name.strip() and report_to is not None:
-            report_owners = [a for a in all_listed_agents
-                             if isinstance(a.get("conversationName"), str)
-                             and normalize_name(a["conversationName"]) == report_to]
-            if len(report_owners) != 1:
-                problems.append("brief report_to 的 inventory owner 不唯一")
 
     pid = None
     transcript_match = None
     if not problems:
-        process_result, process_problems = find_target_process(target_handle, worktree)
+        process_result, process_problems = find_target_process(target_handle, worktree, target_session_id)
         problems += process_problems
         if process_result is not None:
             pid, process_started_at = process_result
@@ -659,15 +805,37 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
         else:
             pid = None
             process_started_at = None
-        transcript_match, transcript_error = find_transcript(worktree, brief, target_session_id, process_started_at)
+        transcript_match, transcript_error = find_transcript(worktree, target_session_id, process_started_at)
         if transcript_error:
             problems.append(transcript_error)
         else:
-            session_id, session_error = inspect_transcript(transcript_match)
-            if session_error:
-                problems.append(session_error)
+            brief, brief_error = brief_from_transcript(transcript_match[2], repo, worktree)
+            if brief_error:
+                problems.append(brief_error)
             else:
-                info["session_id"] = session_id
+                followup_error = transcript_followup_error(transcript_match[2], worktree)
+                if followup_error:
+                    problems.append(followup_error)
+                if prompt_brief is not None and _realpath(prompt_brief) != _realpath(brief):
+                    problems.append("Codex agent prompt 的 brief 與原始派工 brief 不一致")
+                report_to, report_error = brief_report_to(brief)
+                if report_error:
+                    problems.append(report_error)
+                if inventory_agents and report_to is not None:
+                    inventory_name = inventory_agents[0].get("conversationName")
+                    if isinstance(inventory_name, str) and inventory_name.strip():
+                        if normalize_name(inventory_name) != report_to:
+                            problems.append(f"brief report_to={report_to} 與 inventory={normalize_name(inventory_name)} 不一致")
+                        report_owners = [a for a in all_listed_agents
+                                         if isinstance(a.get("conversationName"), str)
+                                         and normalize_name(a["conversationName"]) == report_to]
+                        if len(report_owners) != 1:
+                            problems.append("brief report_to 的 inventory owner 不唯一")
+                session_id, session_error = inspect_transcript(transcript_match)
+                if session_error:
+                    problems.append(session_error)
+                else:
+                    info["session_id"] = session_id
 
     if not problems:
         try:
