@@ -86,6 +86,7 @@
 | worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
 | mobile-simulator「開」：不自己建模擬器或 AVD | hook | `global/claude/hooks/block-adhoc-simulator.sh` 的 `SIM_ALLOW_CREATE` | 只看 Bash 指令本身，腳本內部或 `bash -c` 裡的建立看不到；用完要跑 `sim.sh stop` 沒有東西擋，漏跑的由之後的 `sim.sh ios`／`android`／`stop` 清掉；Codex 端沒有對應 hook |
 | worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策；經 `scripts/launch-issue-session.py` 起的 session，hook 看不到腳本裡的 `orca` 呼叫，旗標由腳本固定帶 |
+| worktree-session `references/cli.md`「接手 session」：接手用 `launch-takeover.py` 啟動，不手打 | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `takeover` | 只認 `orca terminal create --command "claude -n <名稱>(<n>) …"` 裡寫得出來的名稱；名稱放在變數、或接手時沒照命名規則加編號就看不到；Codex 端沒有對應 hook |
 
 ## 腳本閘門與測試
 
@@ -93,6 +94,7 @@
 |---|---|---|---|
 | worktree-session §2「條件式 merge」的條件 | 腳本 | `scripts/merge-gate.py` 的 `judge` `check_brief` `check_verification` | fail-closed；issue session merge 前跑，exit 0 才 merge；高風險側由 session 判、以 `--risk` 宣告，腳本只讀宣告；merge 指令帶 `--match-head-commit` 由 GitHub 擋 head 已變 |
 | worktree-session `references/cli.md`「launch」：起 issue session 的登記檢查、建立、brief 送達判定（連續兩次只見空提示才補送一次）與命名 | 腳本 | `scripts/launch-issue-session.py` 的 `confirm_delivery` `sub_name` `DEFAULT_EFFORT` | 盤點 session 起 issue session 時跑，結束碼區分成功、參數有誤、Orca 不在、建立或啟動失敗、送達判不出來；腳本裡的 `orca` 呼叫 hook 看不到，`--model`／`--effort` 由腳本固定帶。不跑腳本改手打，或不照結束碼處理，沒有東西會失敗（手打 `--agent claude`、`claude -w` 或 `orca terminal create --command "claude -n …"` 缺旗標仍由 `require-issue-session-model.sh` 擋） |
+| worktree-session `references/cli.md`「接手 session」：確認提示送達後才把舊 session 改名為【已交接】，編號取最大加 1 | 腳本 | `scripts/launch-takeover.py` 的 `next_name` `rename_self` `first_sentence` | 換手的 session 跑；手打 `orca terminal create` 起名稱帶 `(<n>)` 的 `claude` 由 `require-issue-session-model.sh` 擋下。回覆最後一行寫「已交給 …」只由腳本的 `next:` 提醒；exit 5 之後要 session 照 `next:` 帶 `--terminal` 重跑，漏跑沒有東西擋。Codex 端沒有對應腳本 |
 | worktree-session §3「直接清」的條件 | 腳本 | `scripts/worktree-clean-check.py` 的 `check_delivery` `check_tree` `idle_problems` | fail-closed；盤點 session 清 worktree 前跑；交付檔（`result.json`，過渡期 `result.md`）的可推導欄位（`DERIVED`）不讀；使用者說做完或授權清時帶 `--user-authorized`，不看自報欄位與 `Keep ignored` |
 | worktree-session「Codex issue session 的退出前例外」 | 腳本 | `scripts/codex-exit-check.py` 的 `run_check` `find_target_process` `inspect_transcript` | fail-closed 唯讀前檢查；核對 inventory／target 關係、Orca／physical checkout、brief／report_to、transcript、其他 terminal 與 process，通過後只把精確 target PID 傳給既有 checker；不送 `/exit`、不取代 `--user-authorized` |
 | worktree-session `references/queue.md`「格式」與「與 tracker 比對」 | 腳本 | `scripts/queue-diff.py` 的 `parse_queue` `load_tracker` `diff` | 盤點 session 改完佇列檔或比對時跑；格式錯、tracker 回應張數與 `count` 不符或缺頁（含沒給第 0 頁）時不印清單。開場讀檔不重掃 tracker、只有盤點 session 寫、哪些事件要更新是按需文字，跳過沒有東西會失敗 |
