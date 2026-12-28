@@ -29,6 +29,9 @@
 #     flags count only as words of that `claude` command before `--`, never as prompt text,
 #     and the same text inside a quoted argument, comment or heredoc is not a launch.
 #     `claude -p`, `claude mcp` and a bare `claude -n` outside `orca terminal create` pass.
+#     When the name ends in a takeover number (`sub-ag-42(2)`) the launch is a handoff and is
+#     denied with or without the flags: scripts/launch-takeover.py also renames the old session,
+#     a step hand-typed handoffs skipped 3 times out of 44 (2026-12-24..28).
 #   - every claude-launch segment must contain both a `--model <v>` and an
 #     `--effort <v>` token (`--model=<v>` / `--effort=<v>` also count)
 #   - any claude-launch segment missing one                        -> exit 2
@@ -146,7 +149,8 @@ fi
 
 # `orca terminal create --command "claude -n ..."`: parse(0) splits the Bash command into
 # simple commands the way a shell would, parse(1) does the same to the --command value.
-# Prints "ok" for a launch with both flags, else the missing flag names.
+# Prints "takeover" when any launch name ends in "(<n>)", else "ok" for a launch with both
+# flags, else the missing flag names.
 named_launch() {
   awk '
     function at(i) { return substr(S, i, 1) }
@@ -228,7 +232,10 @@ named_launch() {
       name = model = effort = 0
       for (i++; i <= n && W[i] != "--"; i++) {
         if (W[i] == "-p" || W[i] == "--print") return
-        if (W[i] ~ /^(-n|--name$|--name=)/) name = 1
+        if (W[i] ~ /^(-n|--name$|--name=)/) {
+          name = 1
+          if ((W[i] ~ /^(-n|--name)$/ ? W[i + 1] : W[i]) ~ /[(][0-9]+[)]$/) found = "takeover"
+        }
         if (W[i] ~ /^--model=[^-]/ || (W[i] == "--model" && i < n && W[i + 1] ~ /^[^-]/)) model = 1
         if (W[i] ~ /^--effort=[^-]/ || (W[i] == "--effort" && i < n && W[i + 1] ~ /^[^-]/)) effort = 1
       }
@@ -251,6 +258,7 @@ if [ "$decision" = "allow" ] && [ "$tool" = "Bash" ]; then
       case "$named" in
         '') ;;
         ok) reason="claude-launch" ;;
+        takeover) decision="deny"; reason="takeover" ;;
         *) decision="deny"; missing="$named"; reason="missing:${named# }" ;;
       esac ;;
   esac
@@ -260,12 +268,22 @@ if [ -n "${ISSUE_SESSION_MODEL_LOG-}" ]; then
   printf '%s decision=%s reason=%s\n' "$(date +%T)" "$decision" "$reason" >> "$ISSUE_SESSION_MODEL_LOG"
 fi
 
+if [ "$reason" = "takeover" ]; then
+  cat >&2 <<'MSG'
+BLOCKED by hook require-issue-session-model: 接手 session 不手打 `orca terminal create`，改跑腳本。
+先寫好交接卡，再跑 `python3 <REPO>/scripts/launch-takeover.py --worktree <目前 checkout 絕對路徑> --card <交接卡絕對路徑> --step '<下一步，一句話>'`（<REPO> 是 agents-guideline 的本機路徑）；接手 sub session 時加 `--report-to '<原 brief 的 report_to>'`。
+它會取編號、開新分頁、確認提示送達，再把目前的 session 改名為【已交接】；照它印的 `next:` 收尾，不要換一種寫法繞過。
+規則見 ~/.claude/skills/worktree-session/references/cli.md「接手 session」。
+MSG
+  exit 2
+fi
+
 if [ "$decision" = "deny" ]; then
   cat >&2 <<MSG
 BLOCKED by hook require-issue-session-model: 起 Claude issue session 的指令缺${missing}。
 issue session 是 controller，不隨主對話的預設 model；沒帶旗標的 \`claude\` 會吃啟動當下 ~/.claude/settings.json 的 model。
 起 issue session 用啟動腳本，它固定帶這兩個旗標：\`python3 <REPO>/scripts/launch-issue-session.py --repo <repo 主 checkout> --brief <brief 絕對路徑> --issue <issue>\`（<REPO> 是 agents-guideline 的本機路徑）。
-起接手或旁支 session、或腳本不能用時，在原指令補上 \`--model opus --effort medium\` 後重送，旗標寫在 prompt 之前；不要換一種寫法繞過。
+起旁支 session、或腳本不能用時，在原指令補上 \`--model opus --effort medium\` 後重送，旗標寫在 prompt 之前；不要換一種寫法繞過。
 規則見 ~/.claude/skills/worktree-session/references/cli.md「盤點 session 與 issue session」。
 MSG
   exit 2

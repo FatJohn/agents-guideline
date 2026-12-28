@@ -129,6 +129,13 @@ cli.md 第 40 行：
 - 在本 repo 的主 checkout 重試沒有重現：`agent launch` 不帶 `--focus` 5 次、帶 `--focus` 8 次都成功；`terminal create --command "claude -n … -- '…'"` 同樣 5 次與 8 次，每次都只多一個分頁、提示都在。
 - 當天 stablyai/orca 最新的 release 是 v1.4.310，用錯誤碼搜 issue 與 PR 只找到加入這個檢查的 #22291。
 
+2026-12-28，接手改由 `scripts/launch-takeover.py` 啟動（Orca 1.4.324、Claude Code 2.1.358）：
+
+- 改之前的現象：掃本機 session jsonl，2026-12-24 15:36（舊 session 自動改名上線）到 2026-12-28 15:02 共 44 次手打接手，41 次有送 `/rename 【已交接】…` 而且名稱都換了，3 次沒有送；這 3 次都確認完新分頁就直接寫收尾回覆，其中至少 1 次在換手前讀過 cli.md 開頭 28,000 bytes。
+- 第一次實跑回 exit 5：提示含反引號，新分頁畫面把 `` `date` `` 顯示成 `date`，拿整段提示比對找不到。改成只比對腳本自己寫的第一句「接手自 …，第一次回覆的第一行寫出這一句。」。
+- 第二次實跑：測試分頁 `sub-ag-takeover-probe`（Haiku）用 Bash 跑腳本，`--step` 含單引號、雙引號、`$HOME` 與反引號，折成四行；約 16 秒內印 `handed-off: … session=sub-ag-takeover-probe(2) prompt=delivered rename=sent`，`orca terminal list` 的標題、輸入框右上、statusline 與 session 檔的 `name` 都是 `【已交接】sub-ag-takeover-probe`；新分頁收到的提示裡 `$HOME` 沒有被展開。
+- session 檔的 `cwd` 不跟著換：在主 checkout 啟動、中途改在 worktree 工作的 session，`~/.claude/sessions/<pid>.json` 的 `cwd` 仍是主 checkout，所以腳本的 `--worktree` 必填。
+
 ## 清理
 
 cli.md 第 51 行：
