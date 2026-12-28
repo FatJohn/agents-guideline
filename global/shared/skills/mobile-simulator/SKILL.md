@@ -11,7 +11,7 @@ description: 要用 iOS 模擬器或 Android 模擬器時先用本 skill 開機�
 
 ## 開
 
-- **iOS**：`sim.sh ios`，最後一行印 `udid=<UDID>`。平常是使用者的 iPhone 17e；別的 session 正在用時是固定的備用機。
+- **iOS**：`sim.sh ios`，最後一行印 `udid=<UDID>`。平常是使用者的 iPhone 17e；別的 session 正在用時會臨時建一台備用機，要多等一兩分鐘，指令的 timeout 設 10 分鐘。
 - **Android**：`sim.sh android`，最後一行印 `serial=emulator-<port>`。預設會開視窗；不需要讓使用者看到畫面時加 `--headless`。第一次用某個版本要下載映像，指令的 timeout 設 10 分鐘。
 - **Android 舊版**：專案規格或票寫明要測某一版才加 `--api <版本>`（例 `--api 29`），不自己挑版本。
 
@@ -19,14 +19,16 @@ description: 要用 iOS 模擬器或 Android 模擬器時先用本 skill 開機�
 
 - 同一個 session 與它的 subagent 重跑會拿到同一台，不必記著，忘了就再跑一次。
 - 不自己跑 `simctl create`、`simctl clone`、`avdmanager create avd`；Claude 端裝了 hook 時會擋下。
-- exit 3 表示兩台 iOS 都有別的 session 在用，訊息會列出是誰：先做不需要模擬器的部分，稍後再試；還是等不到就回報使用者。
+- exit 3 表示兩台 iOS 都有別的 session 在用，訊息會列出是誰：先做不需要模擬器的部分，稍後再試；還是等不到就把占用的 session 回報使用者。
 - iPhone 17e 是使用者自己的裝置：可以裝、移除、重裝正在測的 app，不 `erase`，不改系統設定、不刪別的 app。
 
 ## 收
 
-驗證做完就跑 `sim.sh stop`，在回報完成之前。它只收本 session 的：iOS 關機（使用者原本就開著的不關），Android 連 AVD 一起刪，為舊版下載的映像也移除，只留最新的。
+驗證做完、回報完成之前，由主對話跑 `sim.sh stop`。subagent 不跑：裝置是整個 session 共用的，先做完的 subagent 一收，別人正在用的也沒了；主對話等用到模擬器的 subagent 都回報了再收。
 
-截圖、log 要留的先存到別處，AVD 刪了就沒有了。
+它只收本 session 的：iPhone 17e 關機（不是 `sim.sh` 開的就不關），iOS 備用機與 Android 的 AVD 刪掉，為舊版下載的映像也移除。最後硬碟上只留 iPhone 17e 與一份最新的 Android 映像。
+
+截圖、log 要留的先存到別處，備用機與 AVD 刪了就沒有了。
 
 ## 清掉舊的
 

@@ -35,7 +35,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/shared/skills/layer-audit/SKILL.md` | 唯讀稽核任何 repo 的防線層：結構、機器擋、跑起來驗、文字規則、獨立審查各查有沒有啟用、CI 有沒有跑、違規會不會讓 CI 失敗，輸出狀態與證據、不打分數；`scripts/layer_audit.py`（純標準庫，解析 GitHub Actions 並展開 package scripts／Makefile／shell 腳本）、`agents/openai.yaml`（Codex 端只允許顯式呼叫）；列出啟用規則指向 `agent-rules` 的語言頁 |
 | `global/shared/skills/ticket-format/SKILL.md` | ClickUp 票與 GitHub issue 共用的標題與描述格式：標題規則、prefix 與 label 何時加、段落（情況、要做什麼、驗收條件、不含、背景）加五個選填段（重現步驟、設計稿、待決、完成後回報、子票順序）、依賴與母子關係走 tracker 原生欄位、不寫路徑與程式碼片段、括號補充拆句、後續變動寫留言；舊段落名的去處對照表；外部出處在 `references/sources.md`；沒有腳本 |
 | `global/shared/skills/k8s-manifest-review/SKILL.md` | 寫或改 K8s manifest、Dockerfile 之後或被要求審查時的步驟：先讀被審 repo 的專案規定（讀不到要寫明，衝突時專案優先）、對展開後的結果跑 `kustomize build`／`kubeconform -strict`（加 CRD schema）／`kube-linter`（預設規則）與 `hadolint`，工具沒跑不算通過；再由沒參與撰寫的 reviewer 照判斷清單（manifest、Dockerfile、兩者之間要對上的值）判，每條結論附出處；不連 cluster；沒有腳本，驗收夾具在 `tests/fixtures/k8s-manifest-review/` |
-| `global/shared/skills/mobile-simulator/SKILL.md` | 需要模擬器時怎麼開、怎麼收、怎麼清舊的（macOS）；`scripts/sim.sh`（bash，要 `jq`）：iOS 固定用 iPhone 17e 與一台備用機，Android 每個 session 現建一台繁體中文、可用鍵盤的 AVD，`stop` 時刪掉，系統映像只留最新的 |
+| `global/shared/skills/mobile-simulator/SKILL.md` | 需要模擬器時怎麼開、怎麼收、怎麼清舊的（macOS）；`scripts/sim.sh`（bash，要 `jq`）：iOS 用 iPhone 17e，被占用時臨時建一台備用機；Android 每個 session 現建一台繁體中文、可用鍵盤的 AVD；`stop` 時刪掉備用機與 AVD，它下載的系統映像只留最新的 |
 | `global/shared/skills/verify-recipes/SKILL.md` | 替任何專案 repo 寫使用者視角的驗證食譜（`docs/verify-recipes.md`）：每個使用者看得到的功能一節，固定欄位怎麼走到、驅動、看到什麼算過、陷阱、驗證紀錄；不放實作細節，每條在本機 clone 實跑過才算，至少一節做反向驗證；`agents/openai.yaml`（Codex 端只允許顯式呼叫）；沒有腳本 |
 | `global/shared/rubrics/document-quality.md` | 文件類產出的逐條驗收判準（verifier 讀） |
 | `global/shared/rubrics/code-change.md` | 程式碼變更的逐條驗收判準（含殘留掃描、作假偵測與失敗路徑） |
