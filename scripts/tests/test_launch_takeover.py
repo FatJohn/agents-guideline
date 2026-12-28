@@ -129,16 +129,45 @@ class TakeoverTest(unittest.TestCase):
         self.assertIn("rename=already", p.stdout)
 
     def test_undelivered_prompt_never_renames(self):
-        cases = {"trust-dialog": [{"screen": fx.TRUST}], "menu": [{"screen": ["❯ {prompt}", "Do you want to proceed?", "❯ 1. Yes"]}],
-                 "unknown": [{"screen": fx.BUSY_NO_BRIEF}]}
+        cases = {"trust-dialog": [{"screen": fx.TRUST}], "unknown": [{"screen": fx.BUSY_NO_BRIEF}]}
         for state, reads in cases.items():
             with self.subTest(state=state):
                 (self.tmp / "state.json").unlink(missing_ok=True)
                 p = self.run_script({"reads": reads})
                 self.assertEqual(p.returncode, 5, p.stdout)
                 self.assertIn(f"prompt={state} rename=not-sent", p.stdout)
+                self.assertIn("--terminal term_x --session 'sub-ag-42(2)'", p.stdout)
                 self.assertIn("/rename 【已交接】sub-ag-42", p.stdout)
+                self.assertNotIn("fallback:", p.stdout)
                 self.assertEqual(self.renames(), [])
+
+    def test_permission_menu_after_the_prompt_still_renames(self):
+        p = self.run_script({"reads": [{"screen": ["❯ {prompt}", "Do you want to proceed?", "❯ 1. Yes"]}]})
+        self.assertEqual((p.returncode, len(self.renames())), (0, 1), p.stdout)
+        self.assertIn("請使用者到那裡處理", p.stdout)
+
+    def test_continuing_uses_the_open_tab(self):
+        p = self.run_script(OK, "--terminal", "term_new", "--session", "sub-ag-42(2)", others=("sub-ag-42(2)",))
+        self.assertEqual((p.returncode, self.launched()), (0, []), p.stdout)
+        self.assertEqual(self.renames(), [("term_me", "/rename 【已交接】sub-ag-42")])
+        self.assertIn("terminal=term_new session=sub-ag-42(2)", p.stdout)
+        self.assertTrue(all(c[c.index("--terminal") + 1] == "term_new" for c in self.calls if c[1] == "read"))
+
+    def orca_gone_after(self, verb):
+        """第一次 `terminal <verb>` 做完就把自己刪掉，之後的呼叫都找不到執行檔。"""
+        w = self.tmp / "orca-vanishes"
+        w.write_text(f'#!/bin/sh\n"{self.fake}" "$@"; rc=$?\n[ "$2" = {verb} ] && [ "$3 $5" != "--terminal --limit" ] && rm -f "$0"\nexit $rc\n')
+        w.chmod(0o755)
+        return w
+
+    def test_orca_gone_after_the_tab_opened_never_offers_a_second_session(self):
+        for verb, code, state in (("create", 5, "rename=not-sent"), ("read", 6, "rename=failed")):
+            with self.subTest(verb=verb):
+                (self.tmp / "state.json").unlink(missing_ok=True)
+                p = self.run_script(orca=self.orca_gone_after(verb))
+                self.assertEqual(p.returncode, code, p.stdout)
+                self.assertIn(state, p.stdout)
+                self.assertNotIn("fallback:", p.stdout)
 
     def test_empty_prompt_twice_resends_once_then_renames(self):
         p = self.run_script({"reads": [{"screen": fx.EMPTY}, {"screen": fx.EMPTY}, {"screen": ["❯ {prompt}"]}]})
@@ -156,11 +185,14 @@ class TakeoverTest(unittest.TestCase):
                 self.assertEqual(p.returncode, code, p.stdout)
                 self.assertTrue(p.stdout.startswith(status), p.stdout)
                 self.assertEqual("|| fallback: cd " in p.stdout, fallback)
+                self.assertIn("--session 'sub-ag-42(2)'", p.stdout)
+                self.assertEqual("/rename 【已交接】sub-ag-42" in p.stdout, fallback)
                 self.assertEqual(self.renames(), [])
 
     def test_missing_orca_gives_a_pasteable_fallback(self):
         p = self.run_script(orca=self.tmp / "nope")
         self.assertEqual(p.returncode, 3, p.stdout)
+        self.assertIn("新分頁起來後請使用者在本分頁打 /rename 【已交接】sub-ag-42", p.stdout)
         argv = shlex.split(p.stdout.split("|| fallback: ", 1)[1])
         self.assertEqual(argv, ["cd", str(self.repo), "&&", "claude", "-n", "sub-ag-42(2)", "--model", "opus", "--effort", "medium", "--", self.prompt])
 
@@ -192,7 +224,8 @@ class TakeoverTest(unittest.TestCase):
         empty = self.tmp / "empty.md"
         empty.write_text("\n")
         for extra in (["--card", str(self.tmp / "none.md")], ["--card", str(empty)], ["--card", "card.md"],
-                      ["--worktree", "relative"], ["--base-name", "sub-ag-42(2)"], ["--step", " "], ["--model", ""]):
+                      ["--worktree", "relative"], ["--base-name", "sub-ag-42(2)"], ["--step", " "], ["--model", ""],
+                      ["--terminal", "t"], ["--session", "sub-ag-42(2)"]):
             with self.subTest(extra=extra):
                 p = self.run_script(OK, *extra)
                 self.assertEqual((p.returncode, self.calls), (2, []), p.stdout)

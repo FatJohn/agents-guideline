@@ -214,7 +214,7 @@ named_launch() {
       if (has) W[++n] = w
       check(lvl, W, n)
     }
-    function check(lvl, W, n,    i, v, s0, p0, name, model, effort) {
+    function check(lvl, W, n,    i, v, s0, p0, name, model, effort, take) {
       i = 1
       while (i <= n && (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || W[i] ~ /^(env|command|nohup|exec|time|if|then|elif|else|while|until|do|!|[{])$/)) i++
       if (i > n) return
@@ -229,17 +229,18 @@ named_launch() {
         return
       }
       if (W[i] !~ /(^|\/)claude$/ || (i < n && W[i + 1] == "mcp")) return
-      name = model = effort = 0
+      name = model = effort = take = 0
       for (i++; i <= n && W[i] != "--"; i++) {
         if (W[i] == "-p" || W[i] == "--print") return
         if (W[i] ~ /^(-n|--name$|--name=)/) {
           name = 1
-          if ((W[i] ~ /^(-n|--name)$/ ? W[i + 1] : W[i]) ~ /[(][0-9]+[)]$/) found = "takeover"
+          if ((W[i] ~ /^(-n|--name)$/ ? W[i + 1] : W[i]) ~ /[(][0-9]+[)]$/) take = 1
         }
         if (W[i] ~ /^--model=[^-]/ || (W[i] == "--model" && i < n && W[i + 1] ~ /^[^-]/)) model = 1
         if (W[i] ~ /^--effort=[^-]/ || (W[i] == "--effort" && i < n && W[i + 1] ~ /^[^-]/)) effort = 1
       }
       if (!name) return
+      if (take) found = "takeover"
       if (!found) found = "ok"
       if (found == "ok" && !(model && effort)) found = (model ? "" : " --model") (effort ? "" : " --effort")
     }

@@ -121,6 +121,7 @@ k "after writing the card in a heredoc" $'cat > c.md <<\'EOF\'\nit\'s a card\nEO
 k "second of two launches" "$TC \"claude -n x $MF 'hi'\" && $TC \"claude -n 'x(2)' $MF 'hi'\""
 k "first of two launches, second lacks flags" "$TC \"claude -n 'x(2)' $MF 'hi'\" && $TC \"claude -n y 'hi'\""
 t "side session prompt mentioning x(2) -> allow" 0 "$(j "$TC \"claude -n sub-ag-side $MF -- 'Report to: main-ag-1204-1(2)'\"")"
+t "headless claude -n x(2) -p -> allow"      0 "$(j "$TC \"claude -n 'x(2)' -p hi\"")"
 t "number not at the end of the name -> allow" 0 "$(j "$TC \"claude -n 'x(2)-side' $MF -- 'hi'\"")"
 t "launch-takeover.py itself -> allow"       0 "$(j "python3 /r/scripts/launch-takeover.py --worktree /r --card /c.md --step 'x' --base-name 'sub-ag-42'")"
 t "rename to a numbered name -> allow"       0 "$(j "orca terminal send --terminal h --text '/rename 【已交接】x(2)' --enter --json")"

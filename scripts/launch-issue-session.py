@@ -94,8 +94,8 @@ def tail_lines(data):
 
 
 def submitted(lines, text):
-    # 整段接起來再比：長路徑會被終端機折成兩行。只去空白、不用 norm()：使用者提示不會被渲染成 markdown，
-    # 去掉 _ 等字元會讓 4_2.md 與 42.md 判成同一句。前面要有 ❯：shell 回顯的啟動指令也含這一句，不算送達
+    # 整段接起來再比：長路徑會被終端機折成兩行。只去空白、不用 norm()：去掉 _ 等字元會讓
+    # 4_2.md 與 42.md 判成同一句；text 不能含反引號這類會被畫面渲染掉的字元。前面要有 ❯：shell 回顯的啟動指令也含這一句，不算送達
     ws = lambda s: re.sub(r"\s", "", s)
     return "❯" + ws(text) in ws("".join(lines))
 

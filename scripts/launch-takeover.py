@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """目前的 Claude session 換手：在同一個 checkout 開接手 session、確認接手提示送達，再把自己改名為【已交接】，印一行結果。
 規則見 worktree-session references/cli.md「接手 session」；不變量：確認提示送達之後才改名（沒起來就標成已交接，
-使用者會兩邊都找不到人）、判不出來時不重送也不改名、不替使用者回答信任資料夾的對話框。"""
+使用者會兩邊都找不到人）、開過分頁之後不再印會多開一個 session 的 fallback、不替使用者回答信任資料夾的對話框。"""
 import argparse
 import importlib.util
 import json
@@ -63,7 +63,7 @@ def takeover_prompt(a, old):
 def build_parser():
     ap = argparse.ArgumentParser(
         description="換手：開接手 session、確認提示送達、把目前的 session 改名為【已交接】，印一行結果（怎麼讀見 worktree-session references/cli.md「接手 session」）",
-        epilog="結束碼：0 完成；2 參數有誤，沒有開；3 找不到 orca；4 Orca 啟動失敗；5 提示送達判不出來，沒有改名；"
+        epilog="結束碼：0 完成；2 參數有誤，沒有開；3 找不到 orca；4 Orca 啟動失敗；5 提示送達判不出來，沒有改名，照 next 帶 --terminal 重跑；"
                "6 新 session 已接手但改名指令沒送出去。")
     # 不從 session 檔的 cwd 或 shell 的 cwd 猜：中途換到 worktree 的 session，前者仍是啟動時的目錄（2026-12-28 實測）
     ap.add_argument("--worktree", required=True, help="目前 checkout 的絕對路徑（在 issue worktree 就給那個 worktree）")
@@ -71,6 +71,8 @@ def build_parser():
     ap.add_argument("--step", required=True, help="下一步，一句話；要新 session 另外讀的檔（例如 brief）也寫在這裡")
     ap.add_argument("--report-to", help="接手 sub session 時照抄原 brief 的 report_to；接手盤點 session 時不帶")
     ap.add_argument("--base-name", help="目前 session 的名稱不是 main-<縮寫>-<MMDD>-<n> 或 sub-<縮寫>-<代號> 時，照 cli.md「session 名稱」取一個原名")
+    ap.add_argument("--terminal", help="接續用：上一次已開好的分頁的 handle，只確認送達與改名、不再開分頁；跟 --session 一起帶")
+    ap.add_argument("--session", help="接續用：那個分頁的 session 名稱（上一次輸出的 session=）")
     ap.add_argument("--model", default=lis.DEFAULT_MODEL, help=f"預設 {lis.DEFAULT_MODEL}；使用者點名別的 model 時才換")
     ap.add_argument("--effort", default=lis.DEFAULT_EFFORT, help=f"預設 {lis.DEFAULT_EFFORT}")
     return ap
@@ -92,6 +94,8 @@ def prepare(a, me):
             return "交接卡是空的"
     except (OSError, ValueError) as e:
         return f"讀不到交接卡：{e}"
+    if bool(a.terminal) != bool(a.session):
+        return "--terminal 與 --session 要一起帶"
     a.step = " ".join(a.step.split())
     a.report_to = " ".join((a.report_to or "").split())
     if not a.step or not a.model or not a.effort:
@@ -106,47 +110,58 @@ def rename_self(current):
     handle = os.environ.get("ORCA_TERMINAL_HANDLE")
     if not handle:
         return "no-handle"
-    _, sent = lis.orca(["terminal", "send", "--terminal", handle, "--text", f"/rename {MARK}{current}", "--enter", "--json"])
+    try:
+        _, sent = lis.orca(["terminal", "send", "--terminal", handle, "--text", f"/rename {MARK}{current}", "--enter", "--json"])
+    except lis.OrcaMissing:
+        return "failed"
     return "sent" if lis.ok(sent) else "failed"
 
 
 def launch(a, current):
     old = current.removeprefix(MARK)
-    name = next_name(a.base_name, a.worktree)
+    name = a.session or next_name(a.base_name, a.worktree)
     prompt = takeover_prompt(a, old)
     cmd = lis.claude_cmd(name, a.model, a.effort, prompt)
     fallback = f"cd {shlex.quote(a.worktree)} && {cmd}"
-    manual = f"/rename {MARK}{old}"
-    check = (f"確認新分頁已收到提示後，自己跑 orca terminal send --terminal \"$ORCA_TERMINAL_HANDLE\" --text {shlex.quote(manual)} --enter --json"
-             "（沒有這個變數就請使用者在本分頁打那句 /rename）")
-    try:
-        rc, term = lis.orca(["terminal", "create", "--worktree", f"path:{a.worktree}", "--focus", "--command", cmd, "--json"])
+    manual = f"請使用者在本分頁打 /rename {MARK}{old}"
+    handle = a.terminal
+    if not handle:
+        try:
+            rc, term = lis.orca(["terminal", "create", "--worktree", f"path:{a.worktree}", "--focus", "--command", cmd, "--json"])
+        except lis.OrcaMissing:
+            return lis.emit("orca-missing", lis.EXIT_NO_ORCA, session=name, rename="not-sent",
+                            next=f"找不到 orca 指令，新 session 沒有啟動，請使用者貼 fallback 那行到自己的 terminal 分頁；新分頁起來後{manual}",
+                            fallback=fallback)
         handle = lis.dig(term, "result", "terminal", "handle")
-        common = dict(terminal=handle or "unknown", session=name)
+    again = (f"重跑同一條指令並加 --terminal {handle or '<那個分頁的 handle>'} --session {shlex.quote(name)}"
+             "（只確認送達與改名，不再開分頁）")
+    common = dict(terminal=handle or "unknown", session=name)
+    if not handle:
+        find = f"先用 orca terminal list 找名稱是 {name} 的分頁，有就{again}"
         # rc 是 None＝等 orca 逾時：claude 可能已經起來，不算沒起成
         if rc is not None and not lis.ok(term) and lis.err_code(term) != "runtime_timeout":
             return lis.emit("orca-failed", lis.EXIT_ORCA_FAILED, error=lis.err_code(term), **common, rename="not-sent",
-                            next="分頁可能已經開了：先用 orca terminal list 找這個名稱的分頁，沒有才重跑一次本腳本；再失敗就請使用者貼 fallback 那行",
-                            fallback=fallback)
-        if not handle:
-            return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt="unknown", rename="not-sent",
-                            next=f"回傳沒有終端機代號，先用 orca terminal list 找這個名稱的分頁，不重跑本腳本；{check}")
+                            next=f"{find}；沒有才原樣重跑一次，再失敗就請使用者貼 fallback 那行，新分頁起來後{manual}", fallback=fallback)
+        return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt="unknown", rename="not-sent",
+                        next=f"{find}；沒有就請使用者看一眼有沒有新分頁，不原樣重跑")
+    try:
         state = lis.confirm_delivery(handle, prompt, first_sentence(old))
-        if state not in ("delivered", "resent"):
-            why = {"trust-dialog": "停在信任資料夾的對話框，請使用者到新分頁回答，不代答",
-                   "menu": "停在選單或權限確認，請使用者到新分頁處理，不代答"}.get(
-                       state, "判不出提示有沒有送到，用 orca terminal read --screen 看新分頁")
-            return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt=state, rename="not-sent",
-                            next=f"{why}；不重跑本腳本；{check}")
-        renamed = rename_self(current)
-        last = f"回覆最後一行寫「已交給 `{name}`，本分頁（`{old}`）可關」，不再寫這個 working tree"
-        if renamed in ("failed", "no-handle"):
-            last = f"請使用者在本分頁打 {manual}；{last}"
-        return lis.emit("handed-off", EXIT_RENAME_FAILED if renamed == "failed" else lis.EXIT_OK,
-                        **common, prompt=state, rename=renamed, next=last)
     except lis.OrcaMissing:
-        return lis.emit("orca-missing", lis.EXIT_NO_ORCA, session=name, rename="not-sent",
-                        next="找不到 orca 指令，新 session 沒有啟動，請使用者貼 fallback 那行到自己的 terminal 分頁", fallback=fallback)
+        state = "unknown"
+    # menu 是已見到提示、之後停在權限確認，算送達
+    if state not in ("delivered", "resent", "menu"):
+        why = ("停在信任資料夾的對話框，請使用者到新分頁回答，不代答；回答後" if state == "trust-dialog"
+               else "判不出提示有沒有送到，用 orca terminal read --screen 看新分頁；還在啟動或停在空提示時")
+        return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt=state, rename="not-sent",
+                        next=f"{why}{again}；兩次都判不出來就請使用者確認新分頁已接手，再{manual}")
+    renamed = rename_self(current)
+    todo = [f"回覆最後一行寫「已交給 `{name}`，本分頁（`{old}`）可關」，不再寫這個 working tree"]
+    if renamed in ("failed", "no-handle"):
+        todo.insert(0, manual)
+    if state == "menu":
+        todo.insert(0, "新分頁停在選單或權限確認，請使用者到那裡處理，不代答")
+    return lis.emit("handed-off", EXIT_RENAME_FAILED if renamed == "failed" else lis.EXIT_OK,
+                    **common, prompt=state, rename=renamed, next="；".join(todo))
 
 
 def main(argv=None):
