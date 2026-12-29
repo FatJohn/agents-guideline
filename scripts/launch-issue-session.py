@@ -94,8 +94,8 @@ def tail_lines(data):
 
 
 def submitted(lines, text):
-    # 整段接起來再比：長路徑會被終端機折成兩行。只去空白、不用 norm()：使用者提示不會被渲染成 markdown，
-    # 去掉 _ 等字元會讓 4_2.md 與 42.md 判成同一句。前面要有 ❯：shell 回顯的啟動指令也含這一句，不算送達
+    # 整段接起來再比：長路徑會被終端機折成兩行。只去空白、不用 norm()：去掉 _ 等字元會讓
+    # 4_2.md 與 42.md 判成同一句；text 不能含反引號這類會被畫面渲染掉的字元。前面要有 ❯：shell 回顯的啟動指令也含這一句，不算送達
     ws = lambda s: re.sub(r"\s", "", s)
     return "❯" + ws(text) in ws("".join(lines))
 
@@ -133,10 +133,12 @@ def read_all(handle):
     return lines, tail_lines(screen)
 
 
-def confirm_delivery(handle, prompt):
+def confirm_delivery(handle, prompt, seen=None):
     """回傳 delivered／resent／trust-dialog／menu／unknown。照 cli.md：見到啟動提示那一句算送達；連續兩次（隔 POLL_SECONDS）
     只見空提示才補送一次；其餘不補送。還在啟動（沒有提示列也沒有 agent 輸出）時每 BOOT_POLL_SECONDS 再讀，
-    最多 DELIVERY_READS 次、DELIVERY_SECONDS 秒。"""
+    最多 DELIVERY_READS 次、DELIVERY_SECONDS 秒。
+    seen：畫面上要找的那一句，預設整段 prompt；prompt 含 markdown 字元時要給，畫面會把它們渲染掉。"""
+    seen = seen or prompt
     empties = 0
     deadline = time.monotonic() + DELIVERY_SECONDS
     for i in range(DELIVERY_READS):
@@ -145,14 +147,14 @@ def confirm_delivery(handle, prompt):
                 break
             time.sleep(POLL_SECONDS if empties else BOOT_POLL_SECONDS)
         stream, screen = read_all(handle)
-        if submitted(stream, prompt) or submitted(screen, prompt):
+        if submitted(stream, seen) or submitted(screen, seen):
             return "menu" if is_menu(screen) else "delivered"
         if is_trust_dialog(screen):
             return "trust-dialog"
         if is_empty_prompt(screen):
             empties += 1
             if empties >= 2:
-                return resend(handle, prompt)
+                return resend(handle, prompt, seen)
             continue
         empties = 0
         if has_agent_output(screen) or has_agent_output(stream):
@@ -160,11 +162,11 @@ def confirm_delivery(handle, prompt):
     return "unknown"
 
 
-def resend(handle, text):
+def resend(handle, text, seen):
     _, sent = orca(["terminal", "send", "--terminal", handle, "--text", text, "--enter", "--wait-submit", "10", "--json"])
     stages = dig(sent, "result", "send", "prompt", "stages") or dig(sent, "send", "prompt", "stages") or []
     stream, screen = read_all(handle)
-    if "turn_started" in stages or submitted(stream, text) or submitted(screen, text):
+    if "turn_started" in stages or submitted(stream, seen) or submitted(screen, seen):
         return "resent"
     return "unknown"
 

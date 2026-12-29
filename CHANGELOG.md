@@ -11,6 +11,7 @@
 ## 2026-12-28
 
 - **完整 two-parent merge 的 worktree 交付判定**（#247）：`worktree-clean-check.py` 在隔離 temporary bare object repo 中驗證精確 parents 與完整 merge tree；config、attributes、merge driver、template 注入及所有重建失敗均維持 fail closed，避免同檔不同區段的變更被誤判為已保存。
+- **Claude 換手改跑 `scripts/launch-takeover.py`，舊分頁不再漏改名**（#246）：腳本開接手分頁、確認提示送達，再把舊 session 改名為【已交接】；沒確認成功時，同一條指令加 `--terminal`、`--session` 接續，不會多開分頁。手打 `orca terminal create` 起名稱帶 `(2)` 這類編號的 `claude` 會被 `require-issue-session-model.sh` 擋下，訊息附腳本指令。旁支 session 與 Codex 照舊。symlink 安裝 pull 後即生效，已開著的 session 也適用。
 - **新增 `mobile-simulator` skill 與 `sim.sh`，agent 開模擬器都走它；另有選配 hook 擋下自己建模擬器**（#244，macOS）：iOS 用既有的 iPhone 17e，被別的 session 占用時才臨時建備用機；Android 現建一台最新正式版、繁體中文、可用電腦鍵盤的；`sim.sh stop` 收掉後只留 iPhone 17e 與一份最新的 Android 映像。以前留下的用 `sim.sh list` 看、`sim.sh delete` 指名刪。pull 後重跑 `docs/install.md` 的主安裝指令連結新 skill；要擋自建，再把 `block-adhoc-simulator.sh` 登記進 `~/.claude/settings.json`（`docs/install.md`「選配：擋自己建模擬器」）。
 - **Codex issue session 清理前新增退出檢查**（#241）：清理仍開著的 Codex issue worktree 前，先以唯讀、fail-closed 的 `scripts/codex-exit-check.py` 綁定 inventory／target terminal、physical checkout、brief 關聯、canonical rollout session ID、完整 transcript 與 process ownership；通過後仍須由原流程 read-back `/exit` 結果並重跑完整 checker。未知狀態、其他 terminal、detached daemon、待 tool 或無法唯一綁定時保留，不提供公開 PID bypass，也不自動送 `/exit` 或刪除資源。
 - **Codex 退出檢查綁定原始派工**（#245）：明確取得 `agentWait`，以 target session writer lock 與 transcript 的原始 `UserMessage` 核對 session；變動後 prompt、重用 process、非 canonical brief、後續 user prompt 與不明 transcript 邊界會 fail closed。

@@ -106,6 +106,26 @@ t "bare claude -n -> allow"                  0 "$(j "cd /r && claude -n x 'hi'")
 t "commit message quoting the launch -> allow" 0 "$(j "git commit -m \"orca terminal create --command 'claude -n x'\"")"
 t "comment quoting the launch -> allow"      0 "$(j "# $TC \"claude -n x\"")"
 t "heredoc quoting the launch -> allow"      0 "$(j $'cat > b.md <<\'EOF\'\n'"$TC \"claude -n x 'hi'\""$'\nEOF')"
+# takeover names "<name>(<n>)": denied even with both flags, pointed at launch-takeover.py
+k(){ # name command
+  got=$(j "$2" | bash "$HOOK" 2>&1 >/dev/null); code=$?
+  case "$code:$got" in 2:*launch-takeover.py*) echo "PASS takeover $1" ;; *) echo "FAIL takeover (exit $code)  $1"; fail=$((fail+1)) ;; esac
+}
+k "single-quoted name, both flags" "$TC \"claude -n 'sub-ag-42(2)' $MF -- 'hi'\" --json"
+k "no flags" "$TC \"claude -n 'sub-ag-42(2)' -- 'hi'\""
+k "escaped double quotes" "$TC \"claude -n \\\"main-ag-1204-1(13)\\\" $MF -- 'hi'\""
+k "--name" "$TC \"claude --name 'x(2)' $MF 'hi'\""
+k "--name=" "$TC \"claude --name='x(2)' $MF 'hi'\""
+k "name after the flags" "$TC \"claude $MF -n 'x(2)' -- 'hi'\""
+k "after writing the card in a heredoc" $'cat > c.md <<\'EOF\'\nit\'s a card\nEOF\n'"$TC \"claude -n 'x(2)' $MF -- 'hi'\" --json | jq .ok"
+k "second of two launches" "$TC \"claude -n x $MF 'hi'\" && $TC \"claude -n 'x(2)' $MF 'hi'\""
+k "first of two launches, second lacks flags" "$TC \"claude -n 'x(2)' $MF 'hi'\" && $TC \"claude -n y 'hi'\""
+t "side session prompt mentioning x(2) -> allow" 0 "$(j "$TC \"claude -n sub-ag-side $MF -- 'Report to: main-ag-1204-1(2)'\"")"
+t "headless claude -n x(2) -p -> allow"      0 "$(j "$TC \"claude -n 'x(2)' -p hi\"")"
+t "number not at the end of the name -> allow" 0 "$(j "$TC \"claude -n 'x(2)-side' $MF -- 'hi'\"")"
+t "launch-takeover.py itself -> allow"       0 "$(j "python3 /r/scripts/launch-takeover.py --worktree /r --card /c.md --step 'x' --base-name 'sub-ag-42'")"
+t "rename to a numbered name -> allow"       0 "$(j "orca terminal send --terminal h --text '/rename 【已交接】x(2)' --enter --json")"
+t "commit message quoting a takeover -> allow" 0 "$(j "git commit -m \"orca terminal create --command 'claude -n x(2)'\"")"
 stub=$(mktemp -d); printf '#!/bin/sh\nexit 127\n' > "$stub/awk"; chmod +x "$stub/awk"
 PATH="$stub:$PATH" t "awk fails on a claude -n launch -> fail-open exit 1" 1 "$(j "$TC \"claude -n x 'hi'\"")"
 rm -r "$stub"
