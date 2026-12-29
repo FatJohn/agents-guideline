@@ -184,6 +184,11 @@ def default_mappings(
         Mapping(claude / "config" / "ripgreprc", claude_home / "ripgreprc", "file"),
         Mapping(repo / "global" / "codex" / "AGENTS.md", codex_home / "AGENTS.md", "file"),
         Mapping(
+            repo / "global" / "codex" / "hooks" / "context-nudge.py",
+            codex_home / "hooks" / "context-nudge.py",
+            "file",
+        ),
+        Mapping(
             repo / "global" / "codex" / "hooks" / "inventory-session-start.py",
             codex_home / "hooks" / "inventory-session-start.py",
             "file",

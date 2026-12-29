@@ -110,12 +110,13 @@ Codex 端的強制方式跟 Claude 端有三處不同，下面各段的值都由
 
 - 本 repo 裝進 Codex 的全域規則只有入口：Codex 在 session 開頭把全域 `~/.codex/AGENTS.md`（來源 `global/codex/AGENTS.md`）當「AGENTS.md instructions」注入，專案自己的 `AGENTS.md` 另外注入；`judgment.md` 不注入，只在入口「路由」表的「寫或改程式碼的範圍、完成、證據、驗收狀態」列指過去。依據：`scripts/sync-profile.py` 的 `default_mappings` 只把 `global/codex/AGENTS.md` 裝進 Codex 目錄；查過的一筆 session jsonl 有入口全文、沒有 `judgment.md` 的內文，已實測（2026-11-20，codex-cli 0.169.0），只查一筆，不代表每種啟動方式都一樣。所以 `judgment.md` 在 Codex 端是按需文字。
 - 沒有路由卡，`global/codex/rules/` 也不注入：`dispatch.md` 與 `delegation-templates.md` 要照入口路由表去讀，主對話與 subagent 讀的是同一份。
-- 本 repo 提供一支選配的 Codex compact hook：`global/codex/hooks/inventory-session-start.py` 由同步腳本安裝到 `~/.codex/hooks/`，但同步腳本不碰 `~/.codex/hooks.json`；使用者必須手動追加 `SessionStart` 的 `^compact$` 元素並用 `/hooks` review／trust。Codex CLI 本身的 hooks 不是本 repo 自動啟用的設定，未登記時這支腳本完全不執行。Claude 端其餘 hook 補的規則，在 Codex 端最多是文字。
+- 本 repo 提供一支選配的 Codex compact hook：`global/codex/hooks/inventory-session-start.py` 由同步腳本安裝到 `~/.codex/hooks/`，但同步腳本不碰 `~/.codex/hooks.json`；使用者必須手動追加 `SessionStart` 的 `^compact$` 元素並用 `/hooks` review／trust。Codex CLI 本身的 hooks 不是本 repo 自動啟用的設定，未登記時這支腳本完全不執行。主對話換手提醒另由下表的 `PostToolUse` hook 提供。
 
 ## Codex hooks（`global/codex/hooks/`）
 
 | 規則 | 由什麼強制 | 強制點 | 備註 |
 |---|---|---|---|
+| Codex 主對話到換手門檻時提醒 | hook | `global/codex/hooks/context-nudge.py` `remind` | 手動登記 PostToolUse，每個 session 同一門檻只提醒一次，讀不到用量時略過 |
 | Codex 盤點 session compact 後先重讀自己的交接卡與票佇列檔 | hook | `global/codex/hooks/inventory-session-start.py` `context_for` | 只在使用者手動登記 `SessionStart`、matcher `^compact$` 且 `/hooks` 信任後生效；只提醒、不擋 session；缺卡、錯卡、subagent、symlink 或權限錯誤時 fail-open |
 
 ## Codex 端：judgment.md

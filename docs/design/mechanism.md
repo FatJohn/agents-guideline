@@ -97,7 +97,7 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 | agents、rubrics、skills | `global/claude/agents/`、`global/shared/rubrics/`、`global/shared/skills/` | `~/.claude/agents/`、`~/.claude/rubrics/`、`~/.claude/skills/`、`~/.agents/skills/` | 可用 agent 清單有 `verifier`；skill 清單有六個共用 skill |
 | ripgreprc | `global/claude/config/ripgreprc` | `~/.claude/ripgreprc`＋`settings.json` `env` | `tests/test-ripgreprc.sh`；Claude Code 的 Bash 裡 `rg` 不帶 `--hidden` 也搜到隱藏目錄 |
 | language | `global/claude/settings.snippets.json` | `settings.json` 頂層 | 回覆是繁體中文 |
-| Codex 端 | `global/codex/AGENTS.md`、`global/codex/hooks/inventory-session-start.py`、`global/shared/skills/`、`global/codex/agents/*.toml` | `~/.codex/AGENTS.md`、`~/.codex/hooks/inventory-session-start.py`、`~/.agents/skills/`、`~/.codex/agents/`（TOML 由 `scripts/sync-codex-agents.py` 寫成實體檔） | hook 只有在 `~/.codex/hooks.json` 手動追加並經 `/hooks` 信任後才觸發；TOML 檔 bytes 與 repo 一致；named spawn 實際起得來 |
+| Codex 端 | `global/codex/AGENTS.md`、`global/codex/hooks/*.py`、`global/shared/skills/`、`global/codex/agents/*.toml` | `~/.codex/AGENTS.md`、`~/.codex/hooks/*.py`、`~/.agents/skills/`、`~/.codex/agents/`（TOML 由 `scripts/sync-codex-agents.py` 寫成實體檔） | hook 只有在 `~/.codex/hooks.json` 手動追加並經 `/hooks` 信任後才觸發；TOML 檔 bytes 與 repo 一致；named spawn 實際起得來 |
 
 「本機位置」欄的檔案與目錄由 `docs/install.md` 的主安裝（`agl install`）一次連好，`agl doctor` 檢查有沒有缺。標「＋`settings.json`」的部分全部要手動追加，片段在 `global/claude/settings.snippets.json`；`tests/test_settings_snippets.py` 保證片段、hook 腳本與 `docs/install.md` 的 JSON 區塊三者一致。
 
@@ -111,6 +111,8 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 ## Codex 端的對照
 
 Codex CLI 有 hook 機制。官方文件 [Hooks](https://developers.openai.com/codex/hooks/) 的事件表列了 `SessionStart`、`PreToolUse`、`PostToolUse`、`UserPromptSubmit`、`Stop`、`SubagentStart` 等；`SessionStart` 可用 `source` matcher 分辨 `startup`、`resume`、`clear`、`compact`、`fork`，hook 的 stdout／JSON `additionalContext` 會回到 session context。
+
+主對話觸發 `PostToolUse` 時，選配的 `context-nudge.py` 會讀取 rollout。用量達到換手門檻時，hook 會注入提醒。它與 compact 後的提醒可分開登記，步驟見 [安裝說明](../install.md)。
 
 本系統提供一支選配的 `global/codex/hooks/inventory-session-start.py`：只有 payload 是主對話的 `SessionStart`、`source=compact`，且主 checkout 下存在與精確 `session_id` 對應、marker 正確的 Codex 盤點卡時，才提醒重讀卡片及票佇列檔。它拒絕 subagent、錯卡、缺卡、symlink、路徑逃逸與權限錯誤，並明確提醒舊卡只作線索、舊授權不延續；錯誤時 fail-open，不阻擋 session。腳本由安裝步驟連到 `~/.codex/hooks/`，但同步腳本不碰 `~/.codex/hooks.json`，必須由使用者依 `docs/install.md` 手動追加 `^compact$` 元素並以 `/hooks` review／trust。
 
