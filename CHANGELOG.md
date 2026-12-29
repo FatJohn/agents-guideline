@@ -10,6 +10,8 @@
 
 ## 2026-12-29
 
+- **Codex 主對話可選配換手提醒**（#248）：達到換手門檻時，若仍有未做的階段，提醒寫交接卡並啟動接手 session。請同步安裝後依 `docs/install.md` 追加 `PostToolUse` hook，並在 `/hooks` 信任它。
+
 - **Codex model routing 改由角色設定與 runtime 決定**（#247）：dispatch／delegation 規則不再寫死 model 版本，named role 讀安裝的 agent TOML，direct fallback 讀 CLI header；`sol_verifier` 更新為目前可用的 `gpt-6.2-sol`。pull 後重跑 `python3 scripts/sync-codex-agents.py --apply --update` 同步實體 agent TOML。
 
 ## 2026-12-28
