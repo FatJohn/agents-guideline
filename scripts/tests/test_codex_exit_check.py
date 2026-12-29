@@ -179,6 +179,137 @@ class CodexExitFixture(unittest.TestCase):
         self.assertEqual(info["target_pid"], 123)
         self.assertEqual(evaluate.call_args.kwargs, {"authorized": False, "allowed_pids": {123}})
 
+    def test_combined_harness_context_requires_provenance_and_same_checkout(self):
+        lines = self.transcript.read_text().splitlines()
+        instructions = f"# AGENTS.md instructions for {self.worktree}\n\n<INSTRUCTIONS>\nx\n</INSTRUCTIONS>"
+        for source, cwd, suffix, expected in [
+            ("harness", self.worktree, "", True),
+            ("user", self.worktree, "", False),
+            ("harness", self.repo, "", False),
+            ("harness", self.worktree, "more work", False),
+        ]:
+            with self.subTest(source=source, cwd=cwd, suffix=suffix):
+                env = f"<environment_context>\n  <cwd>{cwd}</cwd>\n</environment_context>{suffix}"
+                context = {"type": "response_item", "payload": {
+                    "type": "message", "role": "user",
+                    "content": [{"type": "input_text", "text": t} for t in (instructions, env)],
+                    "internal_chat_message_metadata_passthrough": {
+                        "content_item_kinds": ["agents_md.instructions", "environments.environment_context"],
+                        "content_item_metadata": [{"provenance": {"type": "agents_md"}},
+                                                  {"provenance": {"type": source, "hook": False}}],
+                    },
+                }}
+                self.transcript.write_text("\n".join([lines[0], json.dumps(context), *lines[1:]]) + "\n")
+                safe, info, _ = self.execute()
+                self.assertEqual(safe, expected, info)
+
+    def test_program_status_retry_requires_same_agent_and_explicit_idle(self):
+        for change, expected in [
+            ({"programStatus": {"state": "done"}}, True),
+            ({"programStatus": {"state": "working"}}, False),
+            ({"programStatus": {"state": "done"}, "orcaSessionId": "new"}, False),
+            ({"programStatus": {"state": "done"}, "agentWait": True}, False),
+            ({}, False),
+        ]:
+            with self.subTest(change=change):
+                seen = []
+                def query(orca, args):
+                    result, error = self.fake_json(orca, args)
+                    if args[:2] == ["worktree", "ps"]:
+                        seen.append(args)
+                        row = dict(self.target_agent, orcaSessionId="original")
+                        row.pop("programStatus")
+                        if len(seen) > 1:
+                            row.update(change)
+                        result["worktrees"][1]["agents"] = [row]
+                    return result, error
+
+                safe, info, _ = self.execute(json_func=query)
+                self.assertEqual(safe, expected, info)
+                self.assertEqual(len(seen), 2)
+                self.assertTrue(all("--agent-wait" in args for args in seen))
+
+    def test_retry_rejects_replaced_tab(self):
+        self.target_agent["orcaSessionId"] = "original"
+        self.target_agent.pop("programStatus")
+        def replaced(orca, args):
+            if args[:2] == ["terminal", "show"] and args[-1] == self.target:
+                if self.target_terminal.get("ptyId"):
+                    self.target_terminal["tabId"] = "replacement"
+                    self.target_agent["programStatus"] = {"state": "done"}
+                self.target_terminal["ptyId"] = "pty"
+            return self.fake_json(orca, args)
+
+        safe, info, evaluate = self.execute(json_func=replaced)
+        self.assertFalse(safe)
+        self.assertIn("重查 programStatus", str(info["problems"]))
+        evaluate.assert_not_called()
+
+    def test_numeric_wait_is_not_boolean_false(self):
+        self.target_agent["agentWait"] = 0
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe, info)
+        evaluate.assert_not_called()
+
+    def test_terminal_list_requires_exact_types_and_matching_runtime_if_present(self):
+        self.target_terminal["paneRuntimeId"] = 1
+        for delta, expected in [({}, True), ({"paneRuntimeId": 1}, True),
+                                ({"paneRuntimeId": 2}, False), ({"paneRuntimeId": True}, False),
+                                ({"connected": 1}, False), ({"writable": 1}, False),
+                                ({"orphaned": 0}, False)]:
+            with self.subTest(delta=delta):
+                def query(orca, args):
+                    result, error = self.fake_json(orca, args)
+                    if args[:2] == ["terminal", "list"]:
+                        row = dict(self.target_terminal)
+                        row.pop("paneRuntimeId")
+                        result["terminals"] = [{**row, **delta}]
+                    return result, error
+
+                safe, info, _ = self.execute(json_func=query)
+                self.assertEqual(safe, expected, info)
+
+    def test_retry_rejects_replaced_process_or_inconsistent_list(self):
+        for change in ("pid", "tabId", "ptyId", "inventory"):
+            with self.subTest(change=change):
+                self.target_agent.pop("programStatus", None)
+                self.target_agent["orcaSessionId"] = "original"
+                self.inventory_agent["orcaSessionId"] = "inventory"
+                self.target_terminal["ptyId"] = "original"
+                queries = []
+                command = self.fake_command
+
+                def swapped_pid(argv):
+                    rc, out, err = command(argv)
+                    if change == "pid" and len(queries) == 2 and argv[0] in ("ps", "lsof"):
+                        out = out.replace("123 codex", "456 codex").replace("p123\n", "p456\n")
+                    return rc, out, err
+
+                def query(orca, args):
+                    result, error = self.fake_json(orca, args)
+                    if args[:2] == ["terminal", "list"] and queries and change in ("tabId", "ptyId"):
+                        result["terminals"] = [{**self.target_terminal, change: "different"}]
+                    if args[:2] == ["worktree", "ps"]:
+                        queries.append(args)
+                        if len(queries) == 2:
+                            self.target_agent["programStatus"] = {"state": "done"}
+                            if change == "inventory":
+                                self.inventory_agent["orcaSessionId"] = "new"
+                    return result, error
+
+                with mock.patch.object(self, "fake_command", side_effect=swapped_pid):
+                    safe, info, evaluate = self.execute(json_func=query)
+                self.assertFalse(safe, info)
+                evaluate.assert_not_called()
+
+    def test_later_instruction_shaped_message_is_still_a_followup(self):
+        self.append_event_user_message(
+            f"# AGENTS.md instructions for {self.worktree}\n\n<INSTRUCTIONS>\nx\n</INSTRUCTIONS>")
+        safe, info, evaluate = self.execute()
+        self.assertFalse(safe)
+        self.assertIn("有新的 user prompt", str(info["problems"]))
+        evaluate.assert_not_called()
+
     def test_agents_envelope_is_not_original_user_message(self):
         lines = self.transcript.read_text().splitlines()
         envelope = {"type": "response_item", "payload": {

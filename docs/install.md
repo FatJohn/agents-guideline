@@ -334,6 +334,10 @@ python3 "$REPO/scripts/codex-exit-check.py" \
   --target-session-id <target rollout 的 session_meta.session_id>
 ```
 
+若 Orca 暫缺 `programStatus`，檢查器只在目標有 Orca session ID、狀態閒置且 `agentWait` 明確為空時重查一次。分頁或目標資料改變、重查仍缺狀態時，保留分頁。
+
+Codex 把 AGENTS 指令與環境資訊放在同一則訊息時，檢查器會核對兩段的來源及工作目錄，再找原始 brief。派工後若有新的使用者指令，仍會拒絕退出。
+
 只有 exit 0 才能對該精確 target 使用 `orca terminal send --terminal <target handle> --text '/exit' --enter --json`；exit 1 要保留並回報原因。送出後仍須重跑完整 `worktree-clean-check.py`，再依 `worktree-session` 的 scratch-clean 與 Orca 流程清理。任何未知、工作中、待 tool、其他 terminal 或 detached daemon 都 fail closed；這個退出前檢查不等於使用者的 `--user-authorized` 清理許可。
 
 ### 選配的 Codex 換手提醒

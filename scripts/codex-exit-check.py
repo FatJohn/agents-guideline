@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -247,7 +248,7 @@ def transcript_user_prompts(content, worktree):
             previous_user = None
             previous_user_was_mirror = False
             continue
-        if is_agents_envelope(texts, worktree):
+        if not user_prompts and is_initial_context(payload, schema, texts, worktree):
             previous_user = None
             previous_user_was_mirror = False
             continue
@@ -278,6 +279,37 @@ def transcript_followup_error(content, worktree):
     if len(transcript_user_prompts(content, worktree)) > 1:
         return "Codex transcript 原始派工 prompt 後有新的 user prompt，無法確認仍是同一項工作"
     return None
+
+
+def is_initial_context(payload, schema, texts, worktree):
+    """Only skip the initial Codex instructions, never a user-authored lookalike."""
+    metadata = payload.get("internal_chat_message_metadata_passthrough")
+    if "internal_chat_message_metadata_passthrough" not in payload:
+        return len(texts) == 1 and is_agents_envelope(texts, worktree)
+    if schema != "response_item" or not isinstance(metadata, dict):
+        return False
+    parts = payload.get("content")
+    if (not isinstance(parts, list) or len(parts) != len(texts) or not texts
+            or any(part.get("type") != "input_text" for part in parts)
+            or not is_agents_envelope(texts[:1], worktree)):
+        return False
+    kinds = metadata.get("content_item_kinds")
+    sources = metadata.get("content_item_metadata")
+    instructions = {"provenance": {"type": "agents_md"}}
+    if len(texts) == 1:
+        return kinds == ["agents_md.instructions"] and sources == [instructions]
+    if (len(texts) != 2 or kinds != ["agents_md.instructions", "environments.environment_context"]
+            or sources != [instructions, {"provenance": {"type": "harness", "hook": False}}]):
+        return False
+    if not texts[1].strip().startswith("<environment_context>"):
+        return False
+    try:
+        env = ET.fromstring(texts[1])
+    except ET.ParseError:
+        return False
+    directories = env.findall("cwd")
+    return (env.tag == "environment_context" and len(directories) == 1
+            and directories[0].text == str(worktree))
 
 
 def is_agents_envelope(texts, worktree):
@@ -320,6 +352,27 @@ def all_agents(worktrees):
             continue
         agents.extend(listed)
     return agents
+
+
+def terminal_identity(terminal, *, include_runtime=True):
+    if terminal is None:
+        return None
+    fields = (
+        "handle", "tabId", "worktreePath", "ptyId", "incarnationId", "executionHostId",
+        "worktreeId", "leafId", "connected", "writable", "orphaned", "agentIdentity",
+    )
+    if include_runtime:
+        fields += ("paneRuntimeId",)
+    # Preserve JSON types: in Python 1 == True and 0 == False.
+    return json.dumps({key: terminal[key] for key in fields if key in terminal}, sort_keys=True)
+
+
+def terminal_list_matches(listed, target):
+    # Orca list can omit paneRuntimeId even when show reports it.
+    include_runtime = "paneRuntimeId" in listed
+    return terminal_identity(listed, include_runtime=include_runtime) == terminal_identity(
+        target, include_runtime=include_runtime
+    )
 
 
 def terminal_is_live(terminal):
@@ -376,6 +429,8 @@ def validate_terminals(target, inventory, listed, repo, worktree):
         matches = [t for t in listed if t.get("handle") == target_handle]
         if len(matches) != 1:
             problems.append("Orca terminal list 沒有唯一的 target terminal")
+        elif not terminal_list_matches(matches[0], target):
+            problems.append("Orca terminal list 與 show 的 target terminal 身分或狀態不一致")
         for terminal in listed:
             handle = terminal.get("handle", "<unknown>")
             if handle == target_handle:
@@ -688,7 +743,7 @@ def physical_worktree_problems(repo, worktree):
     return problems
 
 
-def run_check(repo, worktree, inventory_handle, target_handle, target_session_id=None, orca="orca"):
+def run_check(repo, worktree, inventory_handle, target_handle, target_session_id=None, orca="orca", *, _retry_binding=None):
     repo = _realpath(repo)
     worktree = _realpath(worktree)
     problems = []
@@ -763,6 +818,7 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
     brief = None
     prompt_brief = None
     report_to = None
+    retry_missing = False
     if target_agents:
         agent = target_agents[0]
         if agent.get("agentType") != "codex":
@@ -772,15 +828,21 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
             problems.append("target-session-id 不能使用 target agent 的 Orca orcaSessionId")
         program = agent.get("programStatus")
         states = {str(agent.get("state", "")).lower()}
+        # Orca may omit programStatus transiently. Recheck the whole binding
+        # once, without combining partial evidence from different snapshots.
         if isinstance(program, dict):
             states.add(str(program.get("state", "")).lower())
+        elif (_retry_binding is None and program is None and states <= IDLE_STATES
+              and isinstance(orca_session_id, str) and orca_session_id.strip()
+              and "agentWait" in agent and agent["agentWait"] is None):
+            retry_missing = True
         else:
             problems.append("target agent 缺少 programStatus")
         if not states or "" in states or not states.issubset(IDLE_STATES):
             problems.append(f"target agent 仍在工作或狀態不明：{sorted(states)}")
         if "agentWait" not in agent:
             problems.append("target agent 缺少 agentWait，無法排除待答狀態")
-        elif agent.get("agentWait") not in (None, False, ""):
+        elif agent["agentWait"] is not None and agent["agentWait"] is not False and agent["agentWait"] != "":
             problems.append("target agent 有待答或等待中的 agentWait")
         prompt_brief, prompt_error = brief_from_prompt(agent.get("prompt"), repo)
         if prompt_error:
@@ -805,6 +867,20 @@ def run_check(repo, worktree, inventory_handle, target_handle, target_session_id
         else:
             pid = None
             process_started_at = None
+        if retry_missing or _retry_binding is not None:
+            if problems or process_result is None:
+                problems.append("重查 programStatus 前後無法綁定 target 程序")
+            else:
+                snapshot = dict(agent)
+                snapshot.pop("programStatus", None)
+                binding = (terminal_identity(target), terminal_identity(inventory),
+                           inventory_agent.get("orcaSessionId"), inventory_name,
+                           json.dumps(snapshot, sort_keys=True), process_result)
+                if retry_missing:
+                    return run_check(repo, worktree, inventory_handle, target_handle,
+                                     target_session_id, orca, _retry_binding=binding)
+                if binding != _retry_binding:
+                    problems.append("重查 programStatus 時 terminal、agent 或程序已變更")
         transcript_match, transcript_error = find_transcript(worktree, target_session_id, process_started_at)
         if transcript_error:
             problems.append(transcript_error)
