@@ -1,6 +1,6 @@
 name = "sol_verifier"
 description = "Sol high 高風險 fresh-context 驗收者。只處理安全、不可逆、重大架構與正式高風險驗收。"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 

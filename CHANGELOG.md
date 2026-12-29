@@ -8,6 +8,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-29
+
+- **Codex model routing 改由角色設定與 runtime 決定**（#247）：dispatch／delegation 規則不再寫死 model 版本，named role 讀安裝的 agent TOML，direct fallback 讀 CLI header；`sol_verifier` 更新為目前可用的 `gpt-6.2-sol`。pull 後重跑 `python3 scripts/sync-codex-agents.py --apply --update` 同步實體 agent TOML。
+
 ## 2026-12-28
 
 - **完整 two-parent merge 的 worktree 交付判定**（#247）：`worktree-clean-check.py` 在隔離 temporary bare object repo 中驗證精確 parents 與完整 merge tree；config、attributes、merge driver、template 注入及所有重建失敗均維持 fail closed，避免同檔不同區段的變更被誤判為已保存。

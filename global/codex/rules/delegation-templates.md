@@ -23,7 +23,7 @@ recursion boundary: subagent 親自完成；不得再 spawn subagent
 logical role: 【對應角色；這是任務語意，不是 runtime 身份】
 actual agent_type: 【named role／default／direct CLI process；依當前 surface 實際選中值】
 fork context: 【none／正整數／不適用；驗收與 fresh review 一律 none；generic spawn override model／effort 時不得用 full-history fork】
-requested model: 【實際 model id，例如 gpt-5.6-terra；依 dispatch.md §0 mapping】
+requested model: 【依當前 runtime／named role 設定取得的實際 model id；不要從規則文字猜版本】
 requested effort: 【實際 effort，例如 high；依 dispatch.md §0 mapping】
 runtime evidence: 【工具宣告值／runtime 已驗證／runtime 未驗證；附 surface、child metadata 或 CLI header 來源】
 logical permission contract: 【read-only／workspace-write；允許行為、working tree 與絕對路徑範圍】
