@@ -67,6 +67,9 @@ def build_repo(root: Path) -> Path:
     (claude / "CLAUDE.md").write_text("# CLAUDE\n", encoding="utf-8")
     (claude / "route-card.md").write_text("# route card\n", encoding="utf-8")
     (repo / "global" / "codex" / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+    (repo / "global" / "codex" / "hooks" / "context-nudge.py").write_text(
+        "# nudge\n", encoding="utf-8"
+    )
     (repo / "global" / "codex" / "hooks" / "inventory-session-start.py").write_text(
         "#!/usr/bin/env python3\n# hook\n", encoding="utf-8"
     )
@@ -134,6 +137,9 @@ class SyncProfileTests(unittest.TestCase):
         # and the six shared skills.
         self.assertEqual((self.claude / "CLAUDE.md").read_text(encoding="utf-8"), "# CLAUDE\n")
         self.assertEqual((self.codex / "AGENTS.md").read_text(encoding="utf-8"), "# AGENTS\n")
+        nudge = self.codex / "hooks" / "context-nudge.py"
+        self.assertEqual(nudge.read_text(encoding="utf-8"), "# nudge\n")
+        self.assertFalse(nudge.is_symlink())
         codex_hook = self.codex / "hooks" / "inventory-session-start.py"
         self.assertTrue(codex_hook.is_file())
         self.assertFalse(codex_hook.is_symlink())

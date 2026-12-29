@@ -24,6 +24,7 @@
 | `~/.claude/ripgreprc` | `global/claude/config/ripgreprc` | 檔 |
 | `~/.claude/skills/<name>`、`~/.agents/skills/<name>` | `global/shared/skills/<name>`，name ∈ handoff、git-commit、create-pr、worktree-session、writing-principles、agent-rules、layer-audit、verify-recipes、ticket-format、k8s-manifest-review、mobile-simulator | 目錄 |
 | `~/.codex/AGENTS.md` | `global/codex/AGENTS.md` | 檔 |
+| `~/.codex/hooks/context-nudge.py` | `global/codex/hooks/context-nudge.py` | 檔，選配的換手提醒 |
 | `~/.codex/hooks/inventory-session-start.py` | `global/codex/hooks/inventory-session-start.py` | 檔，登記方式見下方選配說明 |
 | `~/.codex/agents/*.toml` | `global/codex/agents/*.toml` | 實體檔（`scripts/sync-codex-agents.py`） |
 
@@ -334,6 +335,27 @@ python3 "$REPO/scripts/codex-exit-check.py" \
 ```
 
 只有 exit 0 才能對該精確 target 使用 `orca terminal send --terminal <target handle> --text '/exit' --enter --json`；exit 1 要保留並回報原因。送出後仍須重跑完整 `worktree-clean-check.py`，再依 `worktree-session` 的 scratch-clean 與 Orca 流程清理。任何未知、工作中、待 tool、其他 terminal 或 detached daemon 都 fail closed；這個退出前檢查不等於使用者的 `--user-authorized` 清理許可。
+
+### 選配的 Codex 換手提醒
+
+安裝腳本後，將下列物件追加到 `~/.codex/hooks.json` 的 `hooks.PostToolUse` 陣列。若沒有這個陣列就建立它，保留 Orca 等既有項目。Windows 請把 `USERNAME` 換成自己的帳號。重新啟動 Codex，在 `/hooks` 檢查並信任這支 hook。
+
+```json
+{
+  "hooks": [
+    {
+      "type": "command",
+      "command": "python3 \"$HOME/.codex/hooks/context-nudge.py\"",
+      "commandWindows": "python \"C:/Users/USERNAME/.codex/hooks/context-nudge.py\"",
+      "timeout": 5
+    }
+  ]
+}
+```
+
+主對話觸發 `PostToolUse` 時，hook 會讀 rollout 末尾 4 MiB 的用量。達到 300,000 tokens 或視窗的 75% 時，就提醒有後續階段時寫交接卡並啟動接手 session。
+
+每個 session 在同一門檻只提醒一次，記號存放在 Codex home 的 `context-nudge/`。subagent、讀不到用量或無法寫入記號時都不提醒，工具照常執行。用 `python3 -m unittest tests.test_codex_context_nudge` 檢查門檻與例外情況。
 
 ### 選配：Codex compact `SessionStart` hook
 

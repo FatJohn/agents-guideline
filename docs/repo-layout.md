@@ -67,6 +67,7 @@ Codex 只自動取得 `~/.codex/AGENTS.md` 的路由，依其中條件按需讀�
 | `global/codex/AGENTS.md` | Codex 全域入口：與 Claude 入口同組的邊界六條、路由表、Codex 注意事項、Bootstrap |
 | `global/codex/rules/dispatch.md` | Codex 調度：六個角色的 mapping、named-first → `default` runtime adapter、controller 開工前的 plan、四類 subagent、卡住換路、驗證不自驗 |
 | `global/codex/rules/delegation-templates.md` | A／B／C／F／G／J／L 七份 logical-role 派工模板與共用 adapter envelope |
+| `global/codex/hooks/context-nudge.py` | 選配的 `PostToolUse` hook，主對話達到換手門檻時提醒一次 |
 | `global/codex/hooks/inventory-session-start.py` | 選配的 `SessionStart` `^compact$` hook：只替有精確 `session_id` 盤點卡的主對話提醒重讀交接卡與票佇列檔；不自動改 `~/.codex/hooks.json` |
 | `global/codex/agents/brief_writer.toml` | Terra／high／workspace-write，只新建指定 issue brief 草稿 |
 | `global/codex/agents/scanner.toml` | Luna／medium／read-only，答案在檔案裡的精確掃描 |
