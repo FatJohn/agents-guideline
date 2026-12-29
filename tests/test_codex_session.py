@@ -53,7 +53,7 @@ class CodexSessionRules(unittest.TestCase):
         self.assertEqual(
             inner,
             [
-                "codex", "-C", "<目錄>", "-m", "gpt-5.6-luna",
+                "codex", "-C", "<目錄>", "-m", "<當前 issue-session model>",
                 "-c", 'model_reasoning_effort="max"', "請讀 <絕對路徑> 並照做",
             ],
         )

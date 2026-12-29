@@ -19,7 +19,7 @@ controller 在主對話自己做實作與正式文件；subagent 只派四類：
 
 其餘五個角色都不寫 repo：`scanner`、`explorer`、`reviewer` 是 read-only；`verifier`、`sol_verifier` 的 sandbox 是 workspace-write，合約只許寫 repo 外探針目錄（探針落檔用），repo 內一律不寫，controller 事後 read-back `git status`／`git stash list`。一般文件的驗收使用 `verifier/Terra high`；安全、不可逆、重大架構與正式高風險驗收使用 `sol_verifier/Sol high`（刻意分版，Claude 端用同一個 verifier 顯式帶 opus）。所有 verifier 只找碴與判定，不製作也不修正產物。**Codex 內建有 generic `default` child**：本檔不授權用它當實作者，實作一律留在主對話。
 
-**別名與主對話邊界**：Luna＝`gpt-5.6-luna`、Terra＝`gpt-5.6-terra`、Sol＝`gpt-5.6-sol`。主對話的靜態預設不在本檔寫死，設定預設讀 `~/.codex/config.toml`，當前 model／effort 以 runtime metadata 或 CLI header 為準。global instruction 不能在已啟動的主對話中自動切換主 agent，只能指導 delegated agent、direct CLI，或下一個 session 的選擇（另開頂層 session 帶什麼值見 §1「Codex 頂層 session」第 3 步）；不要把可能過期的 `~/.codex/models_cache.json` 當 runtime 證據。
+**model 來源與主對話邊界**：Luna／Terra／Sol 的實際 model id 不寫死在本規則。named role 讀已安裝的 `~/.codex/agents/<role>.toml`，generic／direct CLI 由 controller 依當前可用 runtime 明確傳入；兩者都要以 child metadata 或 CLI header read-back 實際 model。主對話的靜態預設不在本檔寫死，設定預設讀 `~/.codex/config.toml`，當前 model／effort 以 runtime metadata 或 CLI header 為準。global instruction 不能在已啟動的主對話中自動切換主 agent，只能指導 delegated agent、direct CLI，或下一個 session 的選擇（另開頂層 session 帶什麼值見 §1「Codex 頂層 session」第 3 步）；不要把可能過期的 `~/.codex/models_cache.json` 當 runtime 證據。
 
 角色名稱使用底線，因目前 `spawn_agent.task_name` 只接受小寫英數與底線。安裝 `~/.codex/agents/*.toml` 與 runtime 選中角色是兩件事：派工前先看當前 surface 是否明確提供 `agent_type` 與該角色的 model／effort metadata。可選中時，把 surface metadata 當作「工具宣告值」記進 adapter envelope；若回傳或 child metadata 另有實際 runtime model／effort，再一併 read-back。surface 沒有角色選擇入口、role 不符或 runtime 證據與宣告不一致時，不得假裝 custom role 已套用；依下方 adapter 改用 `default`，或標記「模型／effort 未驗證」後停止該 routing。
 
@@ -40,7 +40,7 @@ controller 在主對話自己做實作與正式文件；subagent 只派四類：
 
 ```bash
 codex exec --ephemeral --strict-config --sandbox <read-only｜workspace-write> \
-  -m <上表對應 model> -c 'model_reasoning_effort="<上表對應 effort>"' \
+  -m <當前 runtime 可用的 model> -c 'model_reasoning_effort="<上表對應 effort>"' \
   "<adapter envelope + 對應模板完整 contract + 原始需求與驗收條件>"
 ```
 
@@ -108,7 +108,7 @@ jq -c 'select(.payload.type?=="token_count" and .payload.info!=null).payload.inf
 
      ```bash
      orca terminal create --worktree "path:<目錄>" --title "<名稱>" --focus --json \
-       --command "codex -C '<目錄>' -m gpt-5.6-luna -c 'model_reasoning_effort=\"max\"' '請讀 <絕對路徑> 並照做'"
+       --command "codex -C '<目錄>' -m '<當前 issue-session model>' -c 'model_reasoning_effort=\"max\"' '請讀 <絕對路徑> 並照做'"
      ```
 
      接手主對話（含盤點 session）與新 main 是主對話的延續，用同一條但拿掉 `-m` 與 `-c` 兩組參數，沿用 Codex 設定；使用者點名值時才帶。兩處目錄用同一個絕對路徑。外層用雙引號、內層參數用單引號，effort 值的雙引號寫成 `\"`；目錄或路徑含單引號、雙引號、`$` 或反引號時要另外跳脫。不帶 Claude 的模型、effort、`-n` 或 `--next`。

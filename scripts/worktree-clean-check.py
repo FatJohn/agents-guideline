@@ -83,6 +83,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -628,7 +629,7 @@ def branch_delivery(repo, wt, branch, head, fetch=True, covered=False, ctx=None)
     differ = [p for p in out.split("\0") if p]
     if not differ:
         return problems
-    left, reverted = changed_after_merge(wt, base, merge_oid, head, target, differ, other_files)
+    left, reverted = changed_after_merge(wt, base, merge_oid, pr.get("baseRefOid"), head, target, differ, other_files)
     if left:
         problems.append(f"交付內容與 origin/{base_ref} 不同：{', '.join(left)[:200]}（PR 的 merge commit 裡這些檔和 HEAD "
                         f"不同（merge 前 base 已改過同一個檔），或不是這個 branch 改的檔：先查有沒有還沒交付的改動）")
@@ -665,23 +666,104 @@ def tree_entries(wt, rev, paths):
     return entries
 
 
-def changed_after_merge(wt, base, merge_oid, head, target, paths, other_files=()):
+def clean_git_env():
+    """給 merge proof 用的 Git 環境：不繼承任何會注入設定或替換 repo 的環境變數。"""
+    env = dict(os.environ)
+    for key in list(env):
+        if key == "GIT_CONFIG" or key.startswith("GIT_CONFIG_"):
+            env.pop(key, None)
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_TEMPLATE_DIR",
+                "GIT_DEFAULT_HASH", "GIT_DEFAULT_REF_FORMAT", "GIT_ATTR_SOURCE"):
+        env.pop(key, None)
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"})
+    return env
+
+
+def object_dir(wt):
+    """回 repo 實際 object directory 的絕對路徑；讀不到就回 None。"""
+    rc, path = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    if rc != 0 or not path.strip():
+        rc, path = git(wt, "rev-parse", "--git-path", "objects")
+    if rc != 0 or not path.strip():
+        return None
+    path = Path(path.strip())
+    return path if path.is_absolute() else (Path(wt) / path).resolve()
+
+
+def merge_tree_matches(wt, merge_oid, base_parent, head):
+    """只有實際 merge commit 是這兩個 parent 的無衝突重建結果時才回傳 True。"""
+    if not all(isinstance(value, str) and FULL_SHA_RE.fullmatch(value)
+               for value in (merge_oid, base_parent, head)):
+        return False
+    objects = object_dir(wt)
+    if objects is None or not objects.is_dir():
+        return False
+    rc, object_format = git(wt, "rev-parse", "--show-object-format")
+    object_format = object_format.strip()
+    if rc != 0 or object_format not in ("sha1", "sha256"):
+        return False
+    env = clean_git_env()
+    try:
+        temporary = tempfile.TemporaryDirectory(prefix="worktree-clean-merge-")
+    except OSError:
+        return False
+    with temporary as temp:
+        try:
+            template = Path(temp) / "template"
+            template.mkdir()
+            (Path(temp) / "home").mkdir()
+            (Path(temp) / "xdg").mkdir()
+        except OSError:
+            return False
+        env["HOME"] = str(Path(temp) / "home")
+        env["XDG_CONFIG_HOME"] = str(Path(temp) / "xdg")
+        env["GIT_TEMPLATE_DIR"] = str(template)
+        init = ["git", "init", "--bare", "-q", f"--object-format={object_format}",
+                "--template", str(template), temp]
+        rc, _ = run(init, env=env)
+        if rc != 0:
+            return False
+        alternates = Path(temp) / "objects" / "info" / "alternates"
+        try:
+            alternates.write_text(str(objects) + "\n", encoding="utf-8")
+        except OSError:
+            return False
+        rc, out = run(["git", "-C", temp, "rev-list", "--parents", "-n", "1", merge_oid], env=env)
+        parents = out.split() if rc == 0 else []
+        if (len(parents) != 3 or parents[0] != merge_oid or parents[1] == parents[2]
+                or set(parents[1:]) != {base_parent, head}):
+            return False
+        rc, rebuilt = run(["git", "-C", temp, "merge-tree", "--write-tree", base_parent, head], env=env)
+        if rc != 0:
+            return False
+        rc, actual = run(["git", "-C", temp, "rev-parse", f"{merge_oid}^{{tree}}"], env=env)
+        rebuilt = rebuilt.strip()
+        actual = actual.strip()
+        return rc == 0 and bool(FULL_SHA_RE.fullmatch(rebuilt)) and rebuilt == actual
+
+
+def changed_after_merge(wt, base, merge_oid, base_parent, head, target, paths, other_files=()):
     """paths 是 HEAD 與 origin/<base> 內容不同的交付路徑。回 (仍擋的, 像被 revert 的)；其餘是 PR 的 merge commit 裡的版本
     就是 HEAD 的版本、之後 base 又改過的，交付內容已在 base 的歷史上（issue #141：兩個 PR 先後改同一個檔，先 merge 的那個）。
-    只比 git 物件（ls-tree 的 mode 與 oid），不模擬 merge、不跑 diff：merge-tree 與 diff 會讀 repo 的 config 與 attributes
-    （merge driver、merge.default、merge.renormalize、textconv、external diff），能讓結果失真的設定沒有清單可以窮舉
-    （對抗性探測第 2～5 輪）。放行要全部成立：
+    內容判定只比 git 物件（ls-tree 的 mode 與 oid）；額外的 merge-tree 證明在沒有原 repo 設定、info attributes
+    或 external merge driver 的暫時 bare repo 中執行，只接受兩親、無衝突且重建 tree 完全相同的 merge commit。任何重建
+    失敗或 tree 不一致都照擋；不能用目前設定的結果替代實際 merge tree。放行要全部成立：
     - 這條路徑是 HEAD 從 base（交付清單的起點）以來改過的，也不是 head 不在 HEAD 歷史上的同 branch 舊 PR 的檔（other_files：
       它的改動不在這個 merge commit 裡，證明不了它還在）；
-    - merge commit 裡這條路徑的 mode 與 oid 等於 HEAD 的（HEAD 刪掉的，merge commit 裡也沒有）。merge 前 base 已改過同一個檔
-      （squash 或沒先 rebase 就 merge）時兩者不同，照擋；
+    - merge commit 裡這條路徑的 mode 與 oid 等於 HEAD 的（HEAD 刪掉的，merge commit 裡也沒有），或 merge commit 是
+      `base_parent` 與 HEAD 的無衝突 `merge-tree --write-tree` 完整重建結果。後者允許 merge 前 base 與 HEAD 在同一個檔的不同區段
+      都保留；重建失敗、tree 不一致、squash 或衝突解決丟失交付時照擋；
     - origin/<base> 上它的 mode 與 oid 不等於 base 的，HEAD 有這個檔時 origin 上也還在：否則就是改回這個 branch 之前的樣子
       或刪掉，當成撤回照擋。"""
     entries = [tree_entries(wt, rev, paths) for rev in (base, merge_oid, head, target)]
     if any(e is None for e in entries):
         return paths, []
     at_base, at_merge, at_head, at_target = entries
-    left = [p for p in paths if at_base.get(p) == at_head.get(p) or p in other_files or at_merge.get(p) != at_head.get(p)]
+    rebuilt_merge = merge_tree_matches(wt, merge_oid, base_parent, head)
+    left = [p for p in paths if at_base.get(p) == at_head.get(p) or p in other_files
+            or (not rebuilt_merge and at_merge.get(p) != at_head.get(p))]
     reverted = [p for p in paths if p not in left
                 and (at_target.get(p) == at_base.get(p) or (p in at_head and p not in at_target))]
     return left, reverted
