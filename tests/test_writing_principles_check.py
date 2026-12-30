@@ -261,6 +261,15 @@ class HeaderTests(unittest.TestCase):
     def test_commented_type_still_drives_the_type_checks(self) -> None:
         self.assertEqual(self.summary("<!-- 型別：接入指南 -->")["p1b"], 1)
 
+    def test_type_on_the_second_line_still_drives_the_checks_of_an_exempt_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "README.md"
+            page.write_text("# 標題\n\n一段導言。\n\n型別：接入指南\n\n## 設計\n\n請參考別處。\n", encoding="utf-8")
+            result = run_check("--repo", tmp, "--no-header", "README.md", str(page))
+        summary = parse_summary(result.stdout)
+        self.assertEqual((summary["p1"], summary["p1b"], summary["p5"]), (0, 1, 1), result.stdout)
+        self.assertEqual(result.returncode, 1, result.stdout)
+
 
 class ModeTests(unittest.TestCase):
     def test_headerless_mode(self) -> None:

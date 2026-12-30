@@ -476,13 +476,13 @@ def check_header(doc: Doc, s: Settings, report: Report, exempt: bool) -> None:
     for i, line in nonempty[:2]:
         if READER_RE.match(line):
             report.add("p1r", doc.rel, i + 1, show(line))
+        m = s.types_re.match(line)
+        if m and doc.doc_type is None:
+            doc.doc_type = m.group(1) or m.group(2)
     if nonempty and READER_RE.match(nonempty[0][1]):
         nonempty = nonempty[1:]
     if problem is None:
-        m = s.types_re.match(nonempty[0][1]) if nonempty else None
-        if m:
-            doc.doc_type = m.group(1) or m.group(2)
-        else:
+        if not nonempty or not s.types_re.match(nonempty[0][1]):
             problem = (
                 nonempty[0][0] + 1 if nonempty else heading_line,
                 "標題之下第 1 個非空行不是 `<!-- 型別：<" + "|".join(s.types) + "> -->`",
