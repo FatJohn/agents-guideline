@@ -1,8 +1,6 @@
 # agents-guideline：Claude Code 與 Codex 的 AI coding agent 工作流程
 
-讀者：想採用、安裝或維護這套工作制度的人與 AI agent
-
-型別：入口
+<!-- 型別：入口 -->
 
 [English](README.md) | 繁體中文
 

@@ -1,12 +1,14 @@
 # Changelog
 
-讀者：裝了這套制度的人（含維護者自己在其他機器），pull 之後想知道制度改了什麼、要不要動手。
-
 只記行為變更：規則、skill、agent 合約、rubric、hook、使用者會執行的腳本、安裝步驟或設定片段，以及需要使用者動手的事。純措辭、量測報告、內部重構不記。按日期分段，新的在上；本 repo 沒有版本號。2026-11-26 開始記錄，之前的變更看 `git log`。
 
 複本安裝（Windows、不能提權的機器）的每一筆都隱含同一個動作：pull 後重跑 `python scripts/sync-profile.py --apply --update`，下面不再逐筆重複。
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
+
+## 2026-12-30
+
+- **文件開頭不再寫「讀者：」**（#250）：`writing-principles` skill 把型別改放進 HTML 註解 `<!-- 型別：入口 -->`，首段直接講這是什麼。檢查腳本不再要求讀者行，舊文件留著的只列提示、不計 FAIL。自己的 repo 有放 `check_docs.py` 副本時，換成新版才能拿掉讀者行。
 
 ## 2026-12-29
 

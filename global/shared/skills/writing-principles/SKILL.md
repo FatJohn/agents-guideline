@@ -11,13 +11,13 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 ## 何時用／不用
 
 - 用：新寫或改寫 README、接入指南、設計／架構說明、流程文件、參考頁、wiki 頁；驗收這類文件；專案要訂自己的文件規則時（先套本 skill，再在專案 AGENTS.md 加專案自訂值，見「專案自訂」）。
-- ADR 只用一部分：寫、改或驗收 ADR 時只套原則 10 判定 2（事實更正與局部調整直接改正文，推翻才開新 ADR）；其他原則、下面的「流程」與檢查腳本都不套，ADR 可以寫歷史、票號與當時的證據，也不加 `讀者：`／`型別：` 檔頭。
+- ADR 只用一部分：寫、改或驗收 ADR 時只套原則 10 判定 2（事實更正與局部調整直接改正文，推翻才開新 ADR）；其他原則、下面的「流程」與檢查腳本都不套，ADR 可以寫歷史、票號與當時的證據，也不加型別檔頭。
 - 不用：程式註解、commit message、PR／issue 描述、CHANGELOG（它們就是放歷史與票號的地方，原則 10）；本工作系統自己的 rules／agents／skills（走 `maintain-guideline`）；一次性的分析報告或交付包。
 
 ## 流程（寫文件時）
 
-1. 先定型別（原則 1），一份文件一型；檔頭寫 `讀者：`／`型別：`。
-2. 寫完跑 `python3 <SK>/scripts/check_docs.py --repo <repo>`（範圍、設定見「檢查腳本」），機械項歸零；提示項（p4h、p6）逐條看，該改就改。
+1. 先定型別（原則 1），一份文件一型；標題下一行寫 `<!-- 型別：<型別> -->`，接著第一段直接講這是什麼、能拿來做什麼，不寫這份文件給誰看。
+2. 寫完跑 `python3 <SK>/scripts/check_docs.py --repo <repo>`（範圍、設定見「檢查腳本」），機械項歸零；提示項（p1r、p4h、p6）逐條看，該改就改。
 3. 交付時附 SUMMARY 行與 `--exclude` 清單（原則 10：預設排除以外的每一個排除都要在 PR 說明）。
 4. 驗收由 fresh-context verifier 重跑同一指令並對 verifier 判定項抽樣（見「驗收怎麼用」）。
 
@@ -26,11 +26,13 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 每條的判定標 `[腳本 pN]`（機械項，腳本印出命中行；`[腳本 --list]` 指掃描範圍由 `--list` 印出）或 `[verifier]`（人判項，抽樣或寫明可判定的條件）。
 
 ### 1. 文件分型，一份文件只做一件事
-- **原則**：每份文件屬於 接入指南／參考／說明／流程／規則／入口 之一（專案可用設定 `TYPES` 增加型別），標題之下兩行依序宣告讀者與型別，內容不跨型。
+- **原則**：每份文件屬於 接入指南／參考／說明／流程／規則／入口 之一（專案可用設定 `TYPES` 增加型別），標題之下用一行 HTML 註解 `<!-- 型別：<型別> -->` 宣告型別，內容不跨型。型別只給寫的人、verifier 與腳本看，所以放在註解裡，頁面上看不到。**不寫 `讀者：…` 這類宣告給誰看的行**，中英文都一樣：打開文件的人第一眼要看到這是什麼。
 - **判定**：
-  1. `[腳本 p1]` 第一個 `# ` 標題之後（副本的 `> 本文件為副本…` 行跳過）前兩個非空行依序為 `讀者：…`、`型別：<型別>`；缺漏檔數 0。
+  1. `[腳本 p1]` 第一個 `# ` 標題之後（副本的 `> 本文件為副本…` 行跳過）第一個非空行為 `<!-- 型別：<型別> -->`；缺漏檔數 0。沒包註解的 `型別：<型別>` 也算合格，給不支援 HTML 註解的 wiki 頁與還沒改的舊文件用。
   2. `[腳本 p1b]` 型別為接入指南的檔，H2 不含 `設計`、`架構`、`為什麼`、`決策`、`取捨`；型別為說明的檔，H2／H3 不含「步驟」。
-  3. `[verifier]` 內容不跨型（說明文件裡沒有操作步驟、接入指南裡沒有設計理由）。
+  3. `[腳本 p1r]` **提示**：列出檔頭還留著的 `讀者：…` 行，不計 FAIL，改到那份文件時刪掉。
+  4. `[verifier]` 本次新寫或改到的文件沒有宣告給誰看的行（`讀者：`、`Readers:`、「本文件適用於…人員」這類）。
+  5. `[verifier]` 內容不跨型（說明文件裡沒有操作步驟、接入指南裡沒有設計理由）。
 - **例外**：入口（README）可同時有簡介與快速開始，各為獨立 H2，快速開始不超過一個編號清單；設定 `NO_HEADER` 列的檔免檔頭（例如只含 `@AGENTS.md` 的 CLAUDE.md、PR template、框架範本自帶的 README）。
 
 ### 2. 正文只寫現況，歷史不進正文
@@ -121,7 +123,7 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 
 - 預設範圍與排除見原則 10；`--exclude` 必列 PR；明列 FILE 參數時只掃那些檔，不套預設排除。
 - 唯一的行內 allow marker 是原則 3 的 `<!-- allow-time-word -->`；其他原則沒有 marker——命中就是改寫，不是標記；`p7-section` 與原則 8 的出處標示是腳本自動辨識的形狀，不是 marker。
-- wiki 頁的讀回檔（頁名不在內文、沒有 `# ` 標題）用 `--headerless` 掃，檔頭取檔案最前兩個非空行。
+- wiki 頁的讀回檔（頁名不在內文、沒有 `# ` 標題）用 `--headerless` 掃，檔頭取檔案最前面的非空行。
 
 ## 專案自訂
 
@@ -145,7 +147,7 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 ## 檢查腳本
 
 - 用法：`python3 <SK>/scripts/check_docs.py [--repo DIR] [--config FILE] [--exclude GLOB]… [--ticket-re RE] [--unreleased-phrase TEXT] [--types A|B] [--no-header PATHS] [--headerless] [--doc-host-re RE] [--heading-ref "PATH [RE]"]… [--list] [FILE…]`；`--repo` 預設 cwd，`--list` 只印掃描範圍。
-- 輸出：第一行 `掃描檔：N 個（…）`、第二行 `設定檔：…；詞表覆寫：…；標題引用：<HEADING_REF 的文件路徑，未設定寫「未設定」>`；每個有命中的原則一段 `== pN …`，內容為 `path:line: 內容`；`== p3-allow`、`== p7-section` 與 `== p8-source` 段列不計 FAIL 的行（verifier 逐行核對）；`== 提示（不計入 FAIL）` 段放 p4h、p6；最後 `SUMMARY …`（含 `p8-source`、`p9d` 兩個計數）與 `RESULT PASS|FAIL`。p9d 掃全部已追蹤檔，不只 `.md`。exit code：0 無 FAIL 項、1 有、2 用法或環境錯（含掃描範圍為空）。
+- 輸出：第一行 `掃描檔：N 個（…）`、第二行 `設定檔：…；詞表覆寫：…；標題引用：<HEADING_REF 的文件路徑，未設定寫「未設定」>`；每個有命中的原則一段 `== pN …`，內容為 `path:line: 內容`；`== p3-allow`、`== p7-section` 與 `== p8-source` 段列不計 FAIL 的行（verifier 逐行核對）；`== 提示（不計入 FAIL）` 段放 p1r、p4h、p6；最後 `SUMMARY …`（含 `p8-source`、`p9d` 兩個計數）與 `RESULT PASS|FAIL`。p9d 掃全部已追蹤檔，不只 `.md`。exit code：0 無 FAIL 項、1 有、2 用法或環境錯（含掃描範圍為空）。
 - 純 Python 3 標準庫，不需 rg；專案不是 git repo、或 git 沒有任何已追蹤的 md 時改走目錄遍歷（跳過 `.git/`、`node_modules/`）。
 - 紅綠證據：`cd <REPO> && python3 -m unittest tests.test_writing_principles_check -v`；樣本在 `<REPO>/tests/fixtures/writing-principles/{pass,fail}`，`fail/` 每個原則一檔，直接跑 `python3 <SK>/scripts/check_docs.py --repo <REPO>/tests/fixtures/writing-principles/fail` 可看到每個原則的命中長什麼樣。
 
@@ -166,13 +168,12 @@ allowed-tools: Bash(python3:*), Bash(git:*), Read, Grep, Glob
 <!-- 改寫後 -->
 # acme-login-web
 
-讀者：開發者、SRE
-型別：入口
+<!-- 型別：入口 -->
 
 登入頁接上 Google、Facebook、LINE 的社群登入；Apple 按鈕為 disabled，需要 api v2.1.0 以上才有 Apple 的 start 端點。流程見 [docs/flow.md 的〈登入流程〉](docs/flow.md#登入流程)。
 ```
 
-對應原則：1（加檔頭）、3（「目前」「暫時」換成版本錨點）、9（連結文字寫目的地）。
+對應原則：1（加型別註解，首段直接講這是什麼）、3（「目前」「暫時」換成版本錨點）、9（連結文字寫目的地）。
 
 ## 檔案
 

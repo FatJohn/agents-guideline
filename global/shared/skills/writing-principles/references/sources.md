@@ -8,7 +8,7 @@
 
 | 原則 | 出處 | 備註 |
 |---|---|---|
-| 1 文件分型 | A1 Diátaxis（how-to 不夾 explanation／reference）、A4 GitLab topic types | 檔頭兩行與型別清單為自訂 |
+| 1 文件分型 | A1 Diátaxis（how-to 不夾 explanation／reference）、A4 GitLab topic types | 型別註解與型別清單為自訂 |
 | 2 正文只寫現況 | A1 explanation（歷史原因屬於 explanation）、A2 timeless、A3 Dead docs、A4 移除過期歷史 | |
 | 3 不用時間性與承諾性用語 | A2 timeless documentation、A4 "Do not promise to deliver features in a future release." | 詞表為自訂 |
 | 4 正文不放票號與 commit SHA | 自訂；外部旁證 A3（文件與程式碼同步、避免失效資訊） | |
