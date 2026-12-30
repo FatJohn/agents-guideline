@@ -1,8 +1,6 @@
 # agents-guideline: an AI coding agent workflow for Claude Code and Codex
 
-Readers: people and AI agents who adopt, install or maintain this system.
-
-Type: entry point (README).
+<!-- 型別：入口 -->
 
 English | [繁體中文](README.zh-TW.md)
 

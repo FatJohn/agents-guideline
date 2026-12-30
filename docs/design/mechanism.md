@@ -1,8 +1,6 @@
 # 運作機制：哪些東西在什麼時刻生效、各裝在哪
 
-讀者：要理解、排錯或重建這套系統的維護者與 agent。
-
-型別：說明
+<!-- 型別：說明 -->
 
 > 本檔回答「Claude Code 跑起來時，本系統的哪些部分在哪個時刻進入 context 或攔截工具呼叫，它們分別由 repo 的檔案還是本機的 `settings.json` 承載，少了會長什麼樣」。安裝步驟在 `docs/install.md`，逐檔用途在 `docs/repo-layout.md`，量測數字在 `docs/harness-facts.md`，本檔只講機制與邊界。
 

@@ -1,7 +1,6 @@
 # 規則由什麼強制
 
-讀者：在本 repo 維護全域制度的 session
-型別：參考
+<!-- 型別：參考 -->
 
 本檔不安裝、不常駐；用法見 `.claude/skills/maintain-guideline/SKILL.md` §3「教訓寫回」與 §5「瘦身協議」。本檔只描述現況。改規則、hook 或腳本閘門的同一次修改一起改對應列；`tests/test_rule_enforcement.py` 在下列情況失敗：`judgment.md` 多一條而 Claude 段或 Codex 段沒有對應列、`global/claude/hooks/` 或 `global/codex/hooks/` 多一支 hook、`global/codex/AGENTS.md`「邊界」多一條、`global/codex/rules/` 多一份檔或 `global/codex/agents/` 多一個 TOML 而本表沒有對應列；也核對機械強制列的檔案與符號存在。
 

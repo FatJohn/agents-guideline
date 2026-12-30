@@ -1,8 +1,6 @@
 # 安裝 Claude Code／Codex
 
-讀者：要在機器上安裝、升級本工作系統的人與 agent。
-
-型別：接入指南
+<!-- 型別：接入指南 -->
 
 > 本檔是 `README.md` 安裝入口指向的完整安裝步驟：`agl` 指令 → Claude Code（macOS／Linux）→ Codex（macOS／Linux）→ Windows（PowerShell，兩側一起裝）→ 實體檔同步版（不能提權的機器）→ 從 v1 升級 → 本 repo 的 commit 閘門（維護者用）。
 > 想先懂「哪些東西在什麼時刻生效、各裝在哪、少了會怎樣」再動手，讀 `docs/design/mechanism.md`「運作機制」。
