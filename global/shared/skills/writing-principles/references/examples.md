@@ -4,9 +4,9 @@
 
 ## 1. README 首段
 
-**對應原則**：1（加檔頭並分型）、3（拿掉「目前」）、6（首句給結論，長段拆短）、9（交叉引用寫章節名稱、連結收斂）。
+**對應原則**：1（加型別註解並分型）、3（拿掉「目前」）、6（首句給結論，長段拆短）、9（交叉引用寫章節名稱、連結收斂）。
 
-**改寫前**：入口檔沒有檔頭；首段一口氣放部署、頁面清單、狀態與六個連結。
+**改寫前**：入口檔沒有宣告型別；首段一口氣放部署、頁面清單、狀態與六個連結。
 
 ```markdown
 # web-login
@@ -14,13 +14,12 @@
 登入頁的前端。本 repo 是純靜態頁（prerender，無 runtime server），部署在物件儲存、由 CDN 對外，和 `<org>/api-login` 共用同一個 origin，掛在 `/login/*`（見 [`docs/adr/0002-static-page-api-owns-sso.md`](docs/adr/0002-static-page-api-owns-sso.md)）。prerender 的頁面清單見 `react-router.config.ts` 的 `prerender`：`/login/`、`/login/404/`、兩個法律文件頁與六個品牌登入頁（清單見 `app/brands.ts`）。登入卡片依 hydrate 狀態與 `request_id` 是否可用分三態（見 `app/components/login-card.tsx` 開頭註解）；Google、Facebook、LINE 社群登入已接 api 的 start 端點，Apple 按鈕維持 disabled（api 沒有 Apple 的 start 端點）。SSO 略過登入頁目前只是 api 的設計意圖、api 尚未實作。產品與設計脈絡見 [`PRODUCT.md`](PRODUCT.md)／[`DESIGN.md`](DESIGN.md)；架構決策見 [`docs/adr/0001-rebuild.md`](docs/adr/0001-rebuild.md)、[`docs/adr/0002-static-page-api-owns-sso.md`](docs/adr/0002-static-page-api-owns-sso.md)。
 ```
 
-**改寫後**：檔頭兩行；首段只講這個 repo 是什麼與去哪找；登入流程的角色另立 H2，一段講一件事。
+**改寫後**：型別放在註解裡；首段只講這個 repo 是什麼與去哪找；登入流程的角色另立 H2，一段講一件事。
 
 ```markdown
 # web-login
 
-讀者：開發者、SRE
-型別：入口
+<!-- 型別：入口 -->
 
 登入頁的前端：prerender 的純靜態頁（無 runtime server），部署在物件儲存、由 CDN 對外，和 `<org>/api-login` 共用同一個 origin，掛在 `/login/*`。產品與設計脈絡見 [`PRODUCT.md`](PRODUCT.md)；工作規則見 [`docs/working-rules.md`](docs/working-rules.md)；架構決策見 [`docs/adr/0002-static-page-api-owns-sso.md`](docs/adr/0002-static-page-api-owns-sso.md)。
 
@@ -33,7 +32,7 @@
 
 ## 2. 架構文件的「名詞」節
 
-**對應原則**：4（拿掉釘死 commit 的連結與出處基準行）、11（共用名詞只留一個權威版，本文一句話加連結）、1（說明文件的檔頭）。
+**對應原則**：4（拿掉釘死 commit 的連結與出處基準行）、11（共用名詞只留一個權威版，本文一句話加連結）、1（說明文件的型別註解）。
 
 **改寫前**：每個名詞各帶一條釘死 commit 的連結，文件開頭還有出處基準行。
 
@@ -47,11 +46,10 @@
 - **provider**：社群登入的來源。api 目前註冊的是 Facebook、Google、LINE（api `cmd/api/setup.go` 的 `federationProviders`），沒有 Apple。
 ```
 
-**改寫後**：檔頭宣告讀者與型別；名詞的權威定義在 wiki 共用頁，這裡只留一句話加連結。
+**改寫後**：註解宣告型別；名詞的權威定義在 wiki 共用頁，這裡只留一句話加連結。
 
 ```markdown
-讀者：維護者、SRE
-型別：說明
+<!-- 型別：說明 -->
 
 ## 名詞
 

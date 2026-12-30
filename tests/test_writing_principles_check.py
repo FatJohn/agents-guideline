@@ -225,6 +225,43 @@ class FailFixtureTests(unittest.TestCase):
         self.assertEqual(empty.returncode, 2, empty.stdout + empty.stderr)
 
 
+class HeaderTests(unittest.TestCase):
+    """p1 needs a 型別 line only; a 讀者 line is a hint, never required and never a FAIL."""
+
+    def summary(self, header: str) -> dict[str, int]:
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "page.md"
+            page.write_text(f"# 標題\n\n{header}\n\n## 設計\n\n正文只有一段。\n", encoding="utf-8")
+            result = run_check("--repo", tmp, str(page))
+        summary = parse_summary(result.stdout)
+        failed = any(summary[key] for key in HARD_KEYS if key not in LIST_ONLY_KEYS)
+        self.assertEqual(result.returncode, int(failed), result.stdout)
+        return summary
+
+    def test_type_without_reader_passes(self) -> None:
+        for header in ("<!-- 型別：說明 -->", "<!--型別：說明-->", "型別：說明"):
+            with self.subTest(header=header):
+                summary = self.summary(header)
+                self.assertEqual((summary["p1"], summary["p1r"]), (0, 0))
+
+    def test_reader_line_is_only_a_hint(self) -> None:
+        for header in ("讀者：維護者\n型別：說明", "讀者：維護者\n<!-- 型別：說明 -->", "<!-- 型別：說明 -->\n讀者：維護者"):
+            with self.subTest(header=header):
+                summary = self.summary(header)
+                self.assertEqual((summary["p1"], summary["p1r"]), (0, 1))
+
+    def test_missing_or_unknown_type_still_fails(self) -> None:
+        for header in (
+            "正文先來。", "讀者：維護者", "正文先來。\n\n<!-- 型別：說明 -->", "<!-- 型別：雜記 -->",
+            "<!-- 型別：說明", "型別：說明 -->", "<!-- 說明 -->", "讀者：甲\n讀者：乙\n型別：說明",
+        ):
+            with self.subTest(header=header):
+                self.assertEqual(self.summary(header)["p1"], 1)
+
+    def test_commented_type_still_drives_the_type_checks(self) -> None:
+        self.assertEqual(self.summary("<!-- 型別：接入指南 -->")["p1b"], 1)
+
+
 class ModeTests(unittest.TestCase):
     def test_headerless_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
