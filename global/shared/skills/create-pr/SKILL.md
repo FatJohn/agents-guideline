@@ -175,7 +175,7 @@ gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "<圖
   --attach "<圖片目錄>/before.png" --attach "<圖片目錄>/after.png"
 ```
 
-PR 已經開了用 `gh pr edit <n> -R <owner/repo>`，留言用 `gh pr comment <n> -R <owner/repo>`，參數相同。部分檔案上傳失敗時 PR 照樣建立、指令回非 0：不重跑 create，用 `gh pr edit` 補。`gh pr create --help` 沒列 `--attach` 時，請使用者升級 `gh`。
+PR 已經開了用 `gh pr edit <n> -R <owner/repo>`，留言用 `gh pr comment <n> -R <owner/repo>`，`--body-file` 與 `--attach` 的用法相同。部分檔案上傳失敗時 PR 照樣建立、指令回非 0：不重跑 create，用 `gh pr edit` 帶同一份 body 檔並重新 `--attach` 全部檔案（只帶失敗的那張，其他圖的網址會被本機路徑蓋掉）。上傳的圖沒有刪除的指令，公開 repo 的圖任何人都看得到，上傳前先看過圖裡有沒有不能公開的內容。`gh pr create --help` 沒列 `--attach` 時，請使用者升級 `gh`。
 
 4. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
 
