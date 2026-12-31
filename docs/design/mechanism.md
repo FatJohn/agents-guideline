@@ -30,7 +30,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 
 | hook | 事件／matcher | 做什麼 | 補的是哪條規則 | 離線測試 |
 |---|---|---|---|---|
-| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話；盤點 session compact 之後另加一段「先重讀交接卡與票佇列檔」；另往 `CLAUDE_ENV_FILE` 寫一行，拿掉 Bash 工具（zsh）的使用者 alias、放寬 glob | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
+| `controller-context.sh` | `SessionStart`（無 matcher） | 把路由卡印到 stdout，注入主對話；盤點 session compact 之後另加一段「先重讀交接卡與票佇列檔」，並從 transcript 逐字列出寫卡之後使用者說的話；另往 `CLAUDE_ENV_FILE` 寫一行，拿掉 Bash 工具（zsh）的使用者 alias、放寬 glob | 路由卡只給 controller，subagent 不付這份 context（`docs/harness-facts.md`「controller 專用規則分流」） | `tests/test-controller-context.sh` |
 | `block-ci-edit.sh` | `PreToolUse`，`Edit\|Write\|MultiEdit\|NotebookEdit` | 主對話（stdin 沒有 `agent_id`）改 `.github/workflows`／`.github/actions` 時 exit 2 | `docs/dispatch.md` §3「派工合約與回報」：CI／release 設定不靜默自改，先給使用者看 diff | `tests/test-block-ci-edit.sh` |
 | `allow-git-c-projects.sh` | `PreToolUse`，`Bash` | 嚴格形狀的 `git -C <projects 下路徑> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態 | 替代會觸發 Claude Code 警告的 `Bash(git -C * …)` wildcard 規則 | `tests/test-allow-git-c-projects.sh` |
 | `require-issue-session-model.sh` | `PreToolUse`，`Bash` | `orca worktree create`／`orca agent launch` 帶 `--agent claude`，`claude -w`（含 `--command "claude -w …"`），或 `orca terminal create --command` 起帶 `-n`／`--name` 的 `claude`，卻缺 `--model` 或 `--effort` 時 exit 2 | worktree-session `references/cli.md`「盤點 session 與 issue session」：issue session 一律帶固定旗標，不隨主對話預設 | `tests/test-require-issue-session-model.sh` |
@@ -48,6 +48,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 - `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。`--agent claude` 與 `claude -w` 兩種形狀是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。`orca terminal create --command "claude -n …"` 這個形狀照 shell 的引號規則拆字，引號參數、註解、heredoc 裡的同形狀文字不算；看不到、會放行的寫法至少有：指令藏在變數裡（`--command "$CMD"`）、再包一層 `bash -c`、`orca` 前面有 `timeout 30` 這類前綴指令或重導向、值寫成 `$'…'`、同一條指令前面有 `1 << 3` 這種算術位移。
 - `controller-context.sh` 寫 `CLAUDE_ENV_FILE` 失敗（變數不存在、不可寫）時靜默略過，卡片照印；判定訊號是 Bash 工具裡 `alias | wc -l` 不是 `0`。
 - `controller-context.sh` 印卡片不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。compact 後的盤點 session 那一段要用 `jq`，沒有就只印卡片；stdin 有 `agent_id`（subagent 自己 compact）也只印卡片。
+- 同一支 hook 的「寫卡之後使用者說的話」讀 transcript 的內部欄位（`origin.kind`、`promptSource`、`isMeta`、`isSidechain`、`compact_boundary`），Claude Code 改版可能讓它失效；讀不到、欄位不符或解析失敗時整段不印，規則退回只認交接卡。判定訊號：寫卡之後明明說過話，compact 後的注入卻沒有這一段。收不到的還有 AskUserQuestion 的回答，以及沒有被 harness 加上 `<pasted_content>` 標籤的貼上內容（後者會被當成使用者原話）。
 - `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，兩支 hook 都照一般 session 處理。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
 

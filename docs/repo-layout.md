@@ -41,7 +41,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/shared/rubrics/review-findings.md` | review finding 的品質判準（失敗情境、斷言前查證、嚴重度、不要留言的事）；fresh code-review 的 brief 與 Codex `reviewer` 合約引用 |
 | `global/claude/agents/verifier.md` | fresh-context 驗收者：含「找碴範圍」與收斂標記；高風險驗收用同一個角色，派工一律顯式 `model: opus`（升 `fable` 的條件見 `docs/dispatch.md` §1『驗證不自驗』） |
 | `global/claude/agents/brief-writer.md` | 替盤點 session 查票與 source、寫 issue session 的 brief 草稿（Sonnet high）；只寫草稿，授權段由盤點 session 填 |
-| `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話，盤點 session compact 後另加「先重讀交接卡與票佇列檔」；卡片不存在就靜默略過。另往 `CLAUDE_ENV_FILE` 寫一行，讓 Bash 工具的 zsh 不帶使用者 alias、glob 比對不到時不報錯 |
+| `global/claude/hooks/controller-context.sh` | SessionStart hook，把 `route-card.md` 注入主對話，盤點 session compact 後另加「先重讀交接卡與票佇列檔」與寫卡之後使用者說過的原話；卡片不存在就靜默略過。另往 `CLAUDE_ENV_FILE` 寫一行，讓 Bash 工具的 zsh 不帶使用者 alias、glob 比對不到時不報錯 |
 | `global/claude/hooks/block-ci-edit.sh` | PreToolUse hook，擋主對話用 Edit／Write 靜默改 `.github/workflows` 與 `.github/actions`，訊息要求先給使用者看 diff 取授權（選配） |
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py`；手打名稱帶 `(<n>)` 的接手啟動一律擋下，訊息指向 `scripts/launch-takeover.py`；規則在 worktree-session `references/cli.md`（選配） |
 | `global/claude/hooks/block-adhoc-simulator.sh` | PreToolUse hook，擋主對話與 subagent 自己跑 `simctl create`／`clone`、`avdmanager create avd` 這類建裝置的指令，訊息指向 `mobile-simulator` skill 的 `sim.sh`（選配） |
