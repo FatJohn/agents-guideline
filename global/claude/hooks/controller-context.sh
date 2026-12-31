@@ -5,7 +5,7 @@
 # 沒有 jq、stdin 不是 JSON、查不到名稱，或是 subagent 自己 compact（stdin 有 agent_id）時只印卡片。
 # 卡可能是舊的（沒到門檻就 compact，或提醒後來不及寫）：拿 context-size-nudge.sh 狀態檔的時間當這一輪提醒寫卡的時間，讓模型比對。
 # 寫卡之後、compact 之前使用者才說的話不在卡上：從 transcript 逐字列出來（user_words），授權認卡與這份清單。
-# 只收 harness 標成使用者輸入的記錄（human）；訊息工具送來的、通知、摘要、貼上的內容都不收。整份讀不到就不列，規則退回只認卡。
+# 只收 harness 標成使用者輸入的記錄（human）與 AskUserQuestion 的回答；訊息工具送來的、通知、摘要、貼上的內容都不收。整份讀不到就不列，規則退回只認卡。
 # 分不出來的一種：別的 session 用 orca terminal send 打進這個分頁的字，harness 也標成 human。所以注入的文字要求模型把轉述排除。
 # 登記方式見 docs/install.md「SessionStart hook：注入 controller 路由卡」。
 # 印卡之前先往 CLAUDE_ENV_FILE 寫一行：Bash 工具用 zsh 時拿掉使用者的 alias、萬用字元沒有符合的檔案時原樣傳給指令（同 bash）。
