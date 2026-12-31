@@ -6,6 +6,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2026-12-31
+
+- **PR、issue 與留言附圖改用 `gh` 的 `--attach` 上傳，不開瀏覽器**（#251）：寫法在 `create-pr` skill 2.7「附圖」，`ticket-format` skill 指過去。`gh pr create --help` 沒列 `--attach` 時要升級 `gh`（2.108.0 有）。symlink 安裝 pull 後即生效。
+
 ## 2026-12-30
 
 - **文件開頭不再寫「讀者：」**（#250）：`writing-principles` skill 把型別改放進 HTML 註解 `<!-- 型別：入口 -->`，首段直接講這是什麼。檢查腳本不再要求讀者行，舊文件留著的只列提示、不計 FAIL。自己的 repo 有放 `check_docs.py` 副本時，換成新版才能拿掉讀者行。
