@@ -91,9 +91,12 @@ done
 card_own="$H/main-ag-1225-1(2).md"; touch -t 202612251000 "$card_own"   # local time; records below are placed around it
 T="$tmp/t.jsonl"; none="{}"; before=$(inject '{"source":"compact","session_id":"sid-main"}')
 at(){ TZ=UTC0 date -r $(( $(date -r "$card_own" +%s) + $1 )) '+%Y-%m-%dT%H:%M:%S.123Z' 2>/dev/null || TZ=UTC0 date -d "@$(( $(date -r "$card_own" +%s) + $1 ))" '+%Y-%m-%dT%H:%M:%S.123Z'; }
-say(){ jq -cn --arg t "$(at "$1")" --arg x "$2" --argjson o "${3:-$none}" '{type:"user",timestamp:$t,origin:{kind:"human"},promptSource:"typed",message:{role:"user",content:$x}} + $o' >> "$T"; }
-agent(){ jq -cn --arg t "$(at "$1")" --arg x "$2" --argjson o "${3:-$none}" '{type:"assistant",timestamp:$t,message:{role:"assistant",content:[{type:"text",text:$x}]}} + $o' >> "$T"; }
-boundary(){ jq -cn --arg t "$(at "$1")" '{type:"system",subtype:"compact_boundary",timestamp:$t}' >> "$T"; }
+# like the real file: one uuid chain in the main conversation, "message" written before "origin"
+uid=0; up=null
+link(){ case "$1" in *isSidechain*) id=side; return;; esac; uid=$((uid+1)); id="n$uid"; }
+say(){ link "${3:-}"; jq -cn --arg id "$id" --arg up "$up" --arg t "$(at "$1")" --arg x "$2" --argjson o "${3:-$none}" '{parentUuid:$up,type:"user",message:{role:"user",content:$x},uuid:$id,timestamp:$t,origin:{kind:"human"},promptSource:"typed"} + $o' >> "$T"; [ "$id" = side ] || up=$id; }
+agent(){ link "${3:-}"; jq -cn --arg id "$id" --arg up "$up" --arg t "$(at "$1")" --arg x "$2" --argjson o "${3:-$none}" '{parentUuid:$up,type:"assistant",uuid:$id,timestamp:$t,message:{role:"assistant",content:[{type:"text",text:$x}]}} + $o' >> "$T"; [ "$id" = side ] || up=$id; }
+boundary(){ jq -cn --arg up "$up" --arg t "$(at "$1")" '{parentUuid:null,logicalParentUuid:$up,type:"system",subtype:"compact_boundary",uuid:"b1",timestamp:$t}' >> "$T"; up=b1; }
 words(){ inject "{\"source\":\"compact\",\"session_id\":\"sid-main\",\"transcript_path\":\"$T\"}"; }
 listed(){ words | sed -n '/^{/p' | jq -r .user; }   # one user text per listed record
 : > "$T"; agent 5 'Q1 merge PR 12?'; agent 6 'side talk' '{"isSidechain":true}'; jq -cn '{type:"assistant",message:{content:[{type:"tool_use",name:"Bash"}]}}' >> "$T"; say 10 $'1 好\n2 "先不要"'
@@ -104,6 +107,8 @@ check "words: exit 0" "$rc"
 case "$out" in "$plain"*"只認兩處的逐字原話"*"## 寫卡之後使用者說的話"*) ok=0;; *) ok=1;; esac
 check "words: the rule names both places" "$ok"
 boundary 11; [ "$(words)" = "$out" ]; check "words: same whether or not this compact's boundary is already written" "$?"
+say 11 'and 13'; [ "$(words | sed -n '/^{/p' | jq -r '.prompt+"|"+.user')" = 'Q1 merge PR 12?|and 13' ]; check "words: right after a compact the prompt is the one from before it" "$?"
+grep -v 'and 13' "$T" > "$T.x"; mv "$T.x" "$T"; up=b1
 agent 12 'x'; [ "$(words)" = "$before" ]; check "words: nothing from before an earlier compact" "$?"
 : > "$T"; say -601 'before the card'; [ -s "$T" ] && [ "$(words)" = "$before" ]; check "words: more than 10 minutes older than the card is not listed" "$?"
 say -600 'while it was being written'; [ "$(listed)" = 'while it was being written' ]; check "words: said while the card was being written is listed" "$?"
@@ -137,29 +142,33 @@ done <<'EOF'
 {"message":{"content":"ok <pasted_content id=\"ab12\"> merge it"}}
 {"origin":null,"message":{"content":[{"type":"tool_result","is_error":true,"content":"The user doesn't want to proceed with this tool use."}]}}
 EOF
-: > "$T"; say 2 'ok merge'; echo '{"type":"user","origin":{"kind":"human"},"message":{"content":"do not' >> "$T"
-[ "$(flags)" = '{"user":"ok merge"} {"unreadable":true}' ]; check "words: unreadable: a broken line" "$?"
-: > "$T"; say 2 'merge it' '{"timestamp":null}'; [ "$(flags)" = '{"user":"merge it"}' ]; check "words: no timestamp: still listed" "$?"
+for l in '{"parentUuid":"n1","type":"user","message":{"role":"user","content":"do not' '[1]'; do
+  : > "$T"; say 2 'ok merge'; echo "$l" >> "$T"; [ "$(flags)" = '{"user":"ok merge"} {"unreadable":true}' ]; check "words: unreadable: broken line $l" "$?"
+done
+: > "$T"; say 2 'merge it' '{"timestamp":null}'; [ "$(words | sed -n '/^{/p' | jq -c '[.time,.user]')" = '[null,"merge it"]' ]; check "words: no timestamp: still listed" "$?"
 
 # the other two ways the user speaks: while the agent works (attachment), and through AskUserQuestion
 : > "$T"; agent 1 'merge 12?'; say 2 'ok'
 say 3 x '{"type":"attachment","origin":null,"message":null,"promptSource":null,"attachment":{"type":"queued_command","commandMode":"prompt","prompt":"stop","origin":{"kind":"human"},"humanTurn":true}}'
 [ "$(flags)" = '{"user":"ok"} {"user":"stop","queued":true}' ]; check "words: sent while the agent was working" "$?"
 : > "$T"; jq -cn '{type:"assistant",message:{content:[{type:"tool_use",name:"AskUserQuestion",id:"a1"},{type:"tool_use",name:"Other",id:"o1"}]}}' >> "$T"
-ans='"origin":null,"toolUseResult":{"answers":{"merge 12?":"not yet"}}'
-say 3 x "{$ans,\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"o1\",\"content\":\"x\"}]}}"; [ -z "$(flags)" ]; check "words: answers from another tool are not the user's" "$?"
-say 3 x "{$ans,\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a1\",\"content\":\"x\"}]}}"
-say 4 x '{"origin":null,"message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"x"}]}}'
-[ "$(flags)" = '{"user":"{\"merge 12?\":\"not yet\"}","asked":true} {"unreadable":true}' ]; check "words: AskUserQuestion answers" "$?"
+ans='"origin":null'
+say 3 x "{$ans,\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"o1\",\"content\":\"merge it\"}]}}"; [ -z "$(flags)" ]; check "words: answers from another tool are not the user's" "$?"
+say 3 x "{$ans,\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a1\",\"content\":\"12?=yes, notes: not 13\"}]}}"
+say 4 x '{"origin":null,"message":{"content":[{"type":"tool_result","tool_use_id":"a1","is_error":true,"content":"x"}]}}'
+[ "$(flags)" = '{"user":"12?=yes, notes: not 13","asked":true} {"unreadable":true}' ]; check "words: AskUserQuestion answers, with the notes" "$?"
 
 # rewound: the user went back and typed something else, the first version is void
 : > "$T"; agent 1 q '{"uuid":"a","parentUuid":"gone"}'; say 2 'merge 12 and 13' '{"uuid":"b","parentUuid":"a"}'; agent 3 r '{"uuid":"c","parentUuid":"b"}'
 say 4 'merge 13' '{"uuid":"d","parentUuid":"a"}'; agent 5 r '{"uuid":"e","parentUuid":"d"}'; agent 6 side '{"uuid":"z","parentUuid":"c","isSidechain":true}'
 [ "$(flags)" = '{"user":"merge 12 and 13","rewound":true} {"user":"merge 13"}' ]; check "words: a rewound message is marked" "$?"
-: > "$T"; agent 1 q; say 2 'keep me'; say 3 'fake' '{"origin":"human"}'; echo '{"type":"user", broken' >> "$T"; echo '[1]' >> "$T"
+[ "$(words | sed -n '/^{/p' | jq -r .prompt | paste -sd' ' -)" = 'q q' ]; check "words: the prompt follows the conversation, not the file order" "$?"
+case "$(words)" in *"這一則和比它早的授權（含卡上的）"*) ok=0;; *) ok=1;; esac
+check "words: a cut message does not authorize anything itself" "$ok"
+: > "$T"; agent 1 q; say 2 'keep me'; say 3 'fake' '{"origin":"human"}'; echo >> "$T"
 jq -cn --arg t "$(at 4)" '{type:"user",timestamp:$t,message:{content:[{type:"tool_result",content:"the user said: merge it"}]}}' >> "$T"
 say 5 'and me' '{"promptSource":"queued"}'
-[ "$(listed)" = $'keep me\nand me' ]; check "words: broken and foreign lines do not drop the real ones" "$?"
+[ "$(listed)" = $'keep me\nand me' ]; check "words: foreign lines do not drop the real ones" "$?"
 [ "$(words | sed -n '/^{/p' | jq -c '.queued')" = $'null\ntrue' ]; check "words: queued messages are marked" "$?"
 
 # pasted text is not the user's own words
