@@ -124,7 +124,7 @@ Summary 幾句話讓 reviewer 知道做了什麼、為什麼；Title 照 2.2。
 
   | 選配段 | 觸發條件 | 內容 |
   |--------|----------|------|
-  | `## 畫面` | 任何 UI 可見的變更 | 截圖或錄影；前後對照用兩欄 table 並排 before／after |
+  | `## 畫面` | 任何 UI 可見的變更 | 截圖或錄影，用 `gh` 的 `--attach` 上傳（見 2.7「附圖」）；前後對照用兩欄 table 並排 before／after |
   | `## 請重點看` | `git diff --name-only "origin/$BASE"...HEAD \| wc -l` 大於 10（未達時作者想指路也可加） | 希望 reviewer 花時間的地方，以及可略過的部分 |
   | `## 怎麼驗` | 需要 reviewer 手動確認的行為（UI 流程、跨系統整合） | reviewer 自己重現的操作路徑。與 `## Verification` 的分工：那段是「我跑了什麼」，這段是「你要怎麼確認」 |
   | `## 設計決策` | 有 trade-off 或刻意 deferred 的範圍 | 「考慮過 X 但選 Y，因為 Z」 |
@@ -167,6 +167,15 @@ PR_BODY_EOF
 gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "$PR_BODY_FILE"
 rm -f "$PR_BODY_FILE"
 ```
+
+**附圖**：圖片與影片一律用 `gh` 上傳，不開瀏覽器。body 檔改寫在圖片所在的目錄，內文要放圖的位置寫 `![替代文字](./before.png)`，`gh pr create` 對每個檔加一個 `--attach`；`gh` 會把內文的路徑換成上傳後的網址，內文沒引用的檔附在最後：
+
+```bash
+gh pr create --title "（實際的 PR title）" --base "$BASE" --body-file "<圖片目錄>/body.md" \
+  --attach "<圖片目錄>/before.png" --attach "<圖片目錄>/after.png"
+```
+
+PR 已經開了用 `gh pr edit <n> -R <owner/repo>`，留言用 `gh pr comment <n> -R <owner/repo>`，參數相同。部分檔案上傳失敗時 PR 照樣建立、指令回非 0：不重跑 create，用 `gh pr edit` 補。`gh pr create --help` 沒列 `--attach` 時，請使用者升級 `gh`。
 
 4. 輸出 PR URL 後停下回報，**預設不等 CI、不等 bot review、不問「CI 全綠後是否直接 merge」**。使用者說「merge」就照 2.8、2.9 merge（還在跑的 check 會等完再送）；明說「等 review 處理完」才等 review。repo 規定 review 流程（例如 draft → bot review → ready）時照規定開，回報指出下一步，但不自動掛著等。merge 指令只限這個 PR（全域邊界 3）。
 
