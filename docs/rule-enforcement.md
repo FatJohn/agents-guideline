@@ -81,6 +81,7 @@
 | `docs/dispatch.md` §6「盤點 session 到 300K」：留在原分頁，compact 後先重讀交接卡與佇列檔 | hook | `global/claude/hooks/inventory-session-name.sh` 的 `main-[a-z0-9]+` | 由 `context-size-nudge.sh`（到門檻）與 `controller-context.sh`（compact 後）呼叫；注入提醒，不檢查有沒有寫卡或重讀；compact 後另外列出寫卡之後使用者說的話，給模型判斷授權，不阻擋任何動作 |
 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻要整理 | hook | `global/claude/hooks/memory-size-nudge.sh` 的 `CLAUDE_MEMORY_NUDGE_BYTES` | PostToolUse 注入提醒，不阻擋；只提醒，不檢查有沒有整理 |
 | ClickUp 文件頁讀寫省 context（不重讀、不整頁讀回、只新增時用 append 不重送整頁） | hook | `global/claude/hooks/clickup-doc-nudge.sh` 的 `case "$tool"` | PreToolUse 注入提醒，不阻擋；規則本文只在腳本裡，沒有對應的文字規則 |
+| worktree-session §2「brief 草稿」：盤點 session 寫 brief 派 `brief-writer` | hook | `global/claude/hooks/brief-writer-nudge.sh` 的 `CLAUDE_BRIEF_NUDGE_MINUTES` | PreToolUse 在讀票時注入提醒，不阻擋；讀票是不是為了寫 brief 由模型判。Codex 走自己的「Issue brief 草稿」，沒有這支 hook |
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |
 | worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
 | mobile-simulator「開」：不自己建模擬器或 AVD | hook | `global/claude/hooks/block-adhoc-simulator.sh` 的 `SIM_ALLOW_CREATE` | 只看 Bash 指令本身，腳本內部或 `bash -c` 裡的建立看不到；用完要跑 `sim.sh stop` 沒有東西擋，漏跑的由之後的 `sim.sh ios`／`android`／`stop` 清掉；Codex 端沒有對應 hook |

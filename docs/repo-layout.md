@@ -47,10 +47,11 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/claude/hooks/block-adhoc-simulator.sh` | PreToolUse hook，擋主對話與 subagent 自己跑 `simctl create`／`clone`、`avdmanager create avd` 這類建裝置的指令，訊息指向 `mobile-simulator` skill 的 `sim.sh`（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
 | `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句提醒（一般 session 寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁），每跨一個 100K 級距一次；subagent 不提醒（選配） |
-| `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱與它自己的交接卡路徑 |
+| `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh`、`controller-context.sh` 與 `brief-writer-nudge.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱與它自己的交接卡路徑 |
 | `global/claude/hooks/memory-size-nudge.sh` | PostToolUse hook，Write／Edit 到 `MEMORY.md` 後量大小，達 20,000 bytes 或 160 行時注入一句整理提醒，指向 `docs/design/memory-layers.md`（選配） |
 | `global/claude/hooks/orca-board-sync.sh` | PostToolUse hook，Write／Edit／Bash 之後讀所在 worktree 的交付檔（`.worktrees/result.json`，過渡期 `result.md`），`Status` 變了就把 Orca 看板欄位設成對應值；沒裝 Orca 或不是 Orca 的 worktree 時靜默（選配） |
 | `global/claude/hooks/clickup-doc-nudge.sh` | PreToolUse hook，主對話呼叫 ClickUp 讀頁／寫頁工具時注入一句省 context 的做法（不重讀、不整頁讀回、只新增時用 append 不重送整頁），不擋呼叫；subagent 不提醒（選配） |
+| `global/claude/hooks/brief-writer-nudge.sh` | PreToolUse hook，盤點 session 讀票時提醒寫 brief 要派 `brief-writer`，20 分鐘一次，不擋呼叫（選配） |
 | `global/claude/config/ripgreprc` | 讓 Bash 的 `rg` 預設 `--hidden` 並排除 `.git`（選配） |
 | `global/claude/settings.snippets.json` | 要手動併入 `~/.claude/settings.json` 的 hook 與 `env` 片段，不整檔覆蓋 |
 
@@ -133,7 +134,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
 | `tests/test_*.py` | `agl.py`、sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`launch-takeover.py`、`frontmatter.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |
-| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），以及 `mobile-simulator` 的 `sim.sh`（假的 `xcrun` 與 Android SDK，不碰真的裝置），也由 `tests/test_shell_guards.py` 包進 pytest |
+| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`brief-writer-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），以及 `mobile-simulator` 的 `sim.sh`（假的 `xcrun` 與 Android SDK，不碰真的裝置），也由 `tests/test_shell_guards.py` 包進 pytest |
 
 ## 為什麼 Claude 側只自建 verifier 與 brief-writer
 
