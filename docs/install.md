@@ -182,6 +182,29 @@ claude -p --disallowedTools=Bash "Use the Edit tool yourself to change 'name: x'
 - `jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1：工具照跑、不提醒，transcript 看得到 `clickup-doc-nudge: INACTIVE`／`did not run`。
 - 工具名是 claude.ai 連接器的 ClickUp（`mcp__claude_ai_ClickUp__`）；改用自架 ClickUp MCP server 時名稱不同，matcher 與腳本的 `case` 都要改。端到端實測見 `docs/harness-facts.md`「PreToolUse hook 對 MCP 工具注入提醒」。Windows 未驗證。
 
+### 選配：盤點 session 寫 brief 派 brief-writer 的提醒
+
+`hooks/brief-writer-nudge.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PreToolUse` hook：盤點 session（名稱是 `main-<縮寫>-<MMDD>-<n>`）讀票時，以 `additionalContext` 提醒「讀票是為了寫 issue brief 就停下來，改派 `brief-writer`」，不擋呼叫、不回 `permissionDecision`。讀票指 `mcp__claude_ai_ClickUp__clickup_get_task`，或 Bash 指令含 `gh issue view`。同一個 session 20 分鐘內只提醒一次。規則本文在 `global/shared/skills/worktree-session/SKILL.md` §2「brief 草稿」。
+
+**追加**到既有的 `hooks.PreToolUse` 陣列（片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
+
+```json
+{
+  "matcher": "Bash|mcp__claude_ai_ClickUp__clickup_get_task",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "bash \"$HOME/.claude/hooks/brief-writer-nudge.sh\""
+    }
+  ]
+}
+```
+
+- 裝完驗證（離線、需要 `jq`）：`bash tests/test-brief-writer-nudge.sh ~/.claude/hooks/brief-writer-nudge.sh`。
+- 環境變數：`CLAUDE_BRIEF_NUDGE_MINUTES` 改間隔（分鐘），`CLAUDE_BRIEF_NUDGE_STATE` 改狀態目錄。
+- 還沒命名成盤點格式的 session、issue session 與 subagent 都不提醒。
+- `jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1：工具照跑、不提醒，transcript 看得到 `brief-writer-nudge: INACTIVE`／`did not run`。Windows 未驗證。
+
 ### 選配：auto-memory 索引整理提醒
 
 `hooks/memory-size-nudge.sh` 已由主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。它是 `PostToolUse` hook：Write／Edit 到檔名是 `MEMORY.md` 的檔之後量大小，達到 20,000 bytes 或 160 行就以 `additionalContext` 注入一句提醒，指向 `<REPO>/docs/design/memory-layers.md`「auto-memory 的整理」，不擋工具。門檻在那一節，改門檻兩邊一起改。主對話與 subagent 都量：誰該整理由那一節的「誰、什麼時候」判，hook 只負責在寫完當下讓 agent 讀到它。

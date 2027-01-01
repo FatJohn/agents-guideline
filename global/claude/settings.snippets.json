@@ -88,6 +88,15 @@
             "command": "bash \"$HOME/.claude/hooks/clickup-doc-nudge.sh\""
           }
         ]
+      },
+      {
+        "matcher": "Bash|mcp__claude_ai_ClickUp__clickup_get_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/brief-writer-nudge.sh\""
+          }
+        ]
       }
     ]
   }

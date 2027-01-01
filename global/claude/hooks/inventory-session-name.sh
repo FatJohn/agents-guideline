@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 不是 hook，是 context-size-nudge.sh 與 controller-context.sh 共用的查詢：usage: inventory-session-name.sh <session-id>
+# 不是 hook，是 context-size-nudge.sh、controller-context.sh 與 brief-writer-nudge.sh 共用的查詢：usage: inventory-session-name.sh <session-id>
 # 該 session 的名稱是盤點格式（main-<縮寫>-<MMDD>-<n>，尾端可帶接手編號 (2)）時印兩行、exit 0：名稱、它自己的交接卡絕對路徑（不管檔案在不在）；其餘一律無輸出、exit 1。
 # 名稱格式見 worktree-session references/cli.md「session 名稱」。名稱讀自 ~/.claude/sessions/*.json（Claude Code 內部檔案，格式可能改）。
 # 逐檔跑 jq：一個檔壞掉不影響其他檔。同一個 id 有多筆且名稱不一致時當作查不到。

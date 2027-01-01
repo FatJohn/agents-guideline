@@ -21,7 +21,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 |---|---|---|---|
 | session 啟動 | `~/.claude/CLAUDE.md`（含 `@~/.claude/host-facts.md` 匯入）、`~/.claude/rules/judgment.md`、回覆語言 | repo 檔＋`settings.json` 的 `language` | `@import` 缺檔靜默略過；`language` 漏設回預設語言 |
 | session 啟動（只有主對話） | controller 路由卡 `~/.claude/route-card.md`，由 `hooks/controller-context.sh` 以 SessionStart hook 的 stdout 注入 | 腳本在 repo、登記在 `settings.json` `hooks.SessionStart` | context 裡沒有以 `# Contents of ` 開頭、含 `route-card.md` 的注入；主對話照常跑但沒有派工路由 |
-| 每次工具呼叫 | PreToolUse hook（下節五支）＋ `permissions` 規則 | 腳本在 repo、登記在 `settings.json` `hooks.PreToolUse` | 本該被擋的呼叫直接執行，沒有任何提示 |
+| 每次工具呼叫 | PreToolUse hook（下節六支）＋ `permissions` 規則 | 腳本在 repo、登記在 `settings.json` `hooks.PreToolUse` | 本該被擋的呼叫直接執行，沒有任何提示 |
 | 每次工具呼叫之後（只有主對話） | `context-size-nudge.sh` 量主對話 context，跨過 300K 時注入一句提醒：一般 session 交接，盤點 session 留在原分頁 | 腳本在 repo、登記在 `settings.json` `hooks.PostToolUse` | context 一路長過 300K 都沒有提醒，沒有其他訊號 |
 | 派 subagent | `~/.claude/agents/verifier.md` 合約進該 subagent 的 context；`general-purpose`／自訂 agent 繼承全域 `CLAUDE.md` 與 `rules/`，不繼承路由卡；`Explore`／`Plan` 兩者都不繼承 | repo 檔 | 可用 agent 清單裡沒有 `verifier`，Agent 工具報 unknown agent type |
 | skill 觸發 | `~/.claude/skills/<name>/SKILL.md`，description 與任務比對到才載入 | repo 檔 | skill 清單沒有該名字；或清單有、但 controller 沒載就照自己的印象做（issue session 旗標事故就是這個形狀，見下節） |
@@ -37,19 +37,20 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | `block-adhoc-simulator.sh` | `PreToolUse`，`Bash` | 跑 `simctl create`／`clone`、`avdmanager create avd`、`flutter emulators --create`、`android emulator create` 時 exit 2；前面加 `SIM_ALLOW_CREATE=1` 放行 | mobile-simulator skill「開」：不自己建模擬器，用 `sim.sh` | `tests/test-block-adhoc-simulator.sh` |
 | `context-size-nudge.sh` | `PostToolUse`（無 matcher） | 主對話（stdin 沒有 `agent_id`）context 到 300K 時以 `additionalContext` 注入一句交接提醒，每跨一個 100K 級距一次 | `docs/dispatch.md` §6「主對話 context 管理」：≥300K 且還有未做的 phase 就寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁 | `tests/test-context-size-nudge.sh` |
 | `clickup-doc-nudge.sh` | `PreToolUse`，`mcp__claude_ai_ClickUp__clickup_(get_document_pages\|update_document_page)` | 主對話（stdin 沒有 `agent_id`）讀頁、寫頁時以 `additionalContext` 注入一句省 context 的做法 | 沒有對應的文字規則，提醒內容只在腳本裡（2026-11-27 量測：主對話 ClickUp 單頁 3 萬多字元、寫後整頁讀回造成 context 大跳躍） | `tests/test-clickup-doc-nudge.sh` |
+| `brief-writer-nudge.sh` | `PreToolUse`，`Bash\|mcp__claude_ai_ClickUp__clickup_get_task` | 盤點 session 讀票（ClickUp `get_task`、`gh issue view`）時以 `additionalContext` 提醒寫 brief 要派 `brief-writer`，同一個 session 20 分鐘一次 | worktree-session §2「brief 草稿」：不為了寫 brief 去讀票或 source（2026-12-26～2027-01-01 量測：brief-writer 寫 15 份，盤點 session 自己寫約 100 份） | `tests/test-brief-writer-nudge.sh` |
 | `memory-size-nudge.sh` | `PostToolUse`，`Write\|Edit\|MultiEdit` | Write／Edit 到 `MEMORY.md` 後，達 20,000 bytes 或 160 行時以 `additionalContext` 注入一句整理提醒 | `docs/design/memory-layers.md`「auto-memory 的整理」：索引到門檻就整理；寫記憶的 session 在其他專案沒有別的入口讀到這一節 | `tests/test-memory-size-nudge.sh` |
 
 各支的性質：
 
-- `context-size-nudge.sh`、`clickup-doc-nudge.sh`、`memory-size-nudge.sh` 只注入提醒、不擋工具；`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不提醒。
+- `context-size-nudge.sh`、`clickup-doc-nudge.sh`、`brief-writer-nudge.sh`、`memory-size-nudge.sh` 只注入提醒、不擋工具；`jq` 不在 PATH 或 stdin 不是 JSON 時 exit 1、不提醒。
 
 - 三支擋板（`block-ci-edit.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`）只擋，不改寫指令；exit 2 的 stderr 訊息會回到模型，裡面寫著規則出處與正確寫法。
-- 五支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時（`require-issue-session-model.sh` 另含 `awk` 執行失敗，`block-adhoc-simulator.sh` 另含缺 `perl`）exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
+- 六支 PreToolUse hook 都 fail-open：`jq` 不在 PATH 或 stdin 不是 JSON 時（`require-issue-session-model.sh` 另含 `awk` 執行失敗，`block-adhoc-simulator.sh` 另含缺 `perl`）exit 1、不擋也不放行，transcript 看得到 `INACTIVE`／`did not run`。裝完要跑一次離線測試，不能只看檔案存在。
 - `require-issue-session-model.sh` 以整條 Bash 指令為單位：任一段命中就整條不放行，前面已經寫好的其他步驟也不會跑；補旗標後整條重送。`--agent claude` 與 `claude -w` 兩種形狀是字面比對，heredoc 或字串裡出現同形狀的文字也會被擋（例如 `rg -n "orca worktree create|claude -w" docs` 的 `|` 會被當成分段），寫文件時用 Write／Edit 工具落地，不經 Bash。`orca terminal create --command "claude -n …"` 這個形狀照 shell 的引號規則拆字，引號參數、註解、heredoc 裡的同形狀文字不算；看不到、會放行的寫法至少有：指令藏在變數裡（`--command "$CMD"`）、再包一層 `bash -c`、`orca` 前面有 `timeout 30` 這類前綴指令或重導向、值寫成 `$'…'`、同一條指令前面有 `1 << 3` 這種算術位移。
 - `controller-context.sh` 寫 `CLAUDE_ENV_FILE` 失敗（變數不存在、不可寫）時靜默略過，卡片照印；判定訊號是 Bash 工具裡 `alias | wc -l` 不是 `0`。
 - `controller-context.sh` 印卡片不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。compact 後的盤點 session 那一段要用 `jq`，沒有就只印卡片；stdin 有 `agent_id`（subagent 自己 compact）也只印卡片。
 - 同一支 hook 的「寫卡之後使用者說的話」讀 transcript 的內部欄位（`origin.kind`、`promptSource`、`queued_command` attachment、AskUserQuestion 對應的 `tool_result`、`parentUuid`／`logicalParentUuid`、`isMeta`、`isSidechain`、`compact_boundary`），Claude Code 改版可能讓它失效；整份讀不到或 jq 失敗時整段不印，規則退回只認交接卡。判定訊號：寫卡之後明明說過話，compact 後的注入卻沒有這一段。分不出來的有兩種，都會被列成使用者打的字：別的 session 用 `orca terminal send` 打進分頁的，與沒有被 harness 加上 `<pasted_content>` 標籤的貼上內容；前者靠注入文字要求模型排除轉述，不是機械擋下。標成 human 但認不出形狀的記錄、解析失敗的行、使用者拒絕的工具呼叫會列成 `unreadable`，要求重問，不默默略過。
-- `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh` 與 `controller-context.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，兩支 hook 都照一般 session 處理。
+- `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh`、`controller-context.sh` 與 `brief-writer-nudge.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，前兩支照一般 session 處理，`brief-writer-nudge.sh` 不提醒。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
 
 為什麼是 hook 不是規則：規則檔都是 advisory context，模型沒載到或沒照做時沒有任何訊號。`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」把這條寫成原則：零例外的事交給 hook。
@@ -63,7 +64,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 | `language` | `繁體中文台灣用語` | 回覆掉回預設語言；入口不寫語言段，只靠這裡 |
 | `env.RIPGREP_CONFIG_PATH` | `~/.claude/ripgreprc` 的絕對路徑 | Bash 的 `rg` 不帶 `--hidden`，judgment §3 殘留掃描漏 `.claude/`、`.github/` |
 | `hooks.SessionStart[]` | `controller-context.sh` 元素 | 主對話沒有路由卡；Bash 工具（zsh）會撞使用者 alias、glob 比對不到時整條不跑 |
-| `hooks.PreToolUse[]` | `block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`clickup-doc-nudge.sh` 五個元素 | 對應擋板失效、ClickUp 讀寫沒有提醒，見上表 |
+| `hooks.PreToolUse[]` | `block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`clickup-doc-nudge.sh`、`brief-writer-nudge.sh` 六個元素 | 對應擋板失效、ClickUp 讀寫與盤點 session 寫 brief 沒有提醒，見上表 |
 | `hooks.PostToolUse[]` | `context-size-nudge.sh`、`memory-size-nudge.sh` 元素 | 主對話 context 跨 300K 時沒有提醒；auto-memory 索引到整理門檻時沒有提醒 |
 | `permissions` | 本 repo 不管理；原則是 allow 只放可判定唯讀的子命令（`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」） | 對外或不可逆動作可能不再逐次確認 |
 | `model`／`effortLevel` | 本 repo 不管理；是主對話與**任何沒帶 `--model` 的 `claude` 程序**的預設。v4 起 controller 自己實作，預設 opus／medium；簡單任務用 `/model sonnet` 當次切 | 沒帶旗標起的 session 跟著它變；issue session 由 `require-issue-session-model.sh` 保證帶旗標，不受影響 |
@@ -91,7 +92,7 @@ model 的優先序由低到高：全域 `settings.json`、專案層 `.claude/set
 | 入口與 host facts | `global/claude/CLAUDE.md`、`global/shared/hosts/<key>.md` | `~/.claude/CLAUDE.md`、`~/.claude/host-facts.md` | `claude -p` 不准用工具時能引出「# 本機事實：」標題與 hostname（`docs/install.md`「安裝 Claude Code」） |
 | judgment | `global/shared/rules/` | `~/.claude/rules/` | `ls ~/.claude/rules/` 只有 `judgment.md`（多一個檔就是 v1 殘留） |
 | 路由卡＋SessionStart hook | `global/claude/route-card.md`、`global/claude/hooks/controller-context.sh` | `~/.claude/route-card.md`、`~/.claude/hooks/`＋`settings.json` 元素 | 新 session context 有 `# Contents of …route-card.md` |
-| PreToolUse hooks | `global/claude/hooks/*.sh` | `~/.claude/hooks/`＋`settings.json` 五個元素 | 五支離線測試 `failures=0`；主對話 Bash 下 `false && orca worktree create --name probe --agent claude --prompt x` 被 hook 擋下（hook 沒裝時 `false` 讓後段不執行，不會真的開 worktree） |
+| PreToolUse hooks | `global/claude/hooks/*.sh` | `~/.claude/hooks/`＋`settings.json` 六個元素 | 六支離線測試 `failures=0`；主對話 Bash 下 `false && orca worktree create --name probe --agent claude --prompt x` 被 hook 擋下（hook 沒裝時 `false` 讓後段不執行，不會真的開 worktree） |
 | PostToolUse hook | `global/claude/hooks/context-size-nudge.sh` | `~/.claude/hooks/`＋`settings.json` `hooks.PostToolUse` 元素 | `tests/test-context-size-nudge.sh` `failures=0` |
 | agents、rubrics、skills | `global/claude/agents/`、`global/shared/rubrics/`、`global/shared/skills/` | `~/.claude/agents/`、`~/.claude/rubrics/`、`~/.claude/skills/`、`~/.agents/skills/` | 可用 agent 清單有 `verifier`；skill 清單有六個共用 skill |
 | ripgreprc | `global/claude/config/ripgreprc` | `~/.claude/ripgreprc`＋`settings.json` `env` | `tests/test-ripgreprc.sh`；Claude Code 的 Bash 裡 `rg` 不帶 `--hidden` 也搜到隱藏目錄 |
