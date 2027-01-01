@@ -8,6 +8,7 @@
 
 ## 2027-01-01
 
+- **盤點 session 讀票時會被提醒把 brief 派給 `brief-writer`**（#253）：新增選配 hook `brief-writer-nudge.sh`，盤點 session 讀 ClickUp 票或跑 `gh issue view` 時注入一句提醒，不擋呼叫，同一個 session 20 分鐘最多一次；issue session 與 subagent 不提醒。要生效得自己把 `docs/install.md`「選配：盤點 session 寫 brief 派 brief-writer 的提醒」的片段加進 `~/.claude/settings.json`。
 - **盤點 session compact 後會看到你寫卡之後說過的話**（#252）：Claude 的盤點 session compact 後，注入會從 session 紀錄檔逐字列出寫交接卡前 10 分鐘到 compact 之間你說的話，以及你當時在答的提問；授權改認「交接卡，或這份清單」。讀不全、被截斷或放不下的會標出來並重新問你。已知限制：別的 session 用 `orca terminal send` 打進分頁的字分不出來，會一起列出。工作 session 與 Codex 不變。symlink 安裝 pull 後即生效。
 
 ## 2026-12-31
