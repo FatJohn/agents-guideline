@@ -50,7 +50,7 @@ hook 是最容易只裝一半的部分：腳本在 `~/.claude/hooks/` 連上了�
 - `controller-context.sh` 寫 `CLAUDE_ENV_FILE` 失敗（變數不存在、不可寫）時靜默略過，卡片照印；判定訊號是 Bash 工具裡 `alias | wc -l` 不是 `0`。
 - `controller-context.sh` 印卡片不用 `jq`，卡片缺檔時靜默 exit 0、無輸出；唯一的判定訊號是 context 裡有沒有那行注入。compact 後的盤點 session 那一段要用 `jq`，沒有就只印卡片；stdin 有 `agent_id`（subagent 自己 compact）也只印卡片。
 - 同一支 hook 的「寫卡之後使用者說的話」讀 transcript 的內部欄位（`origin.kind`、`promptSource`、`queued_command` attachment、AskUserQuestion 對應的 `tool_result`、`parentUuid`／`logicalParentUuid`、`isMeta`、`isSidechain`、`compact_boundary`），Claude Code 改版可能讓它失效；整份讀不到或 jq 失敗時整段不印，規則退回只認交接卡。判定訊號：寫卡之後明明說過話，compact 後的注入卻沒有這一段。分不出來的有兩種，都會被列成使用者打的字：別的 session 用 `orca terminal send` 打進分頁的，與沒有被 harness 加上 `<pasted_content>` 標籤的貼上內容；前者靠注入文字要求模型排除轉述，不是機械擋下。標成 human 但認不出形狀的記錄、解析失敗的行、使用者拒絕的工具呼叫會列成 `unreadable`，要求重問，不默默略過。
-- `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh`、`controller-context.sh` 與 `brief-writer-nudge.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，兩支 hook 都照一般 session 處理。
+- `inventory-session-name.sh` 不是 hook、不登記，是 `context-size-nudge.sh`、`controller-context.sh` 與 `brief-writer-nudge.sh` 共用的查詢：用 session id 從 `~/.claude/sessions/*.json` 查名稱，是盤點格式才印出名稱與它自己的交接卡路徑（`handoff` skill §4「盤點 session 的卡存哪」）。查不到、檔案壞掉、同一個 id 的名稱不一致時，前兩支照一般 session 處理，`brief-writer-nudge.sh` 不提醒。
 - `settings.json` 裡還有 Orca 自己登記的 matcher `*` hook（所有事件各一個，指向 `~/.orca/agent-hooks/`），不屬本 repo；追加本系統的 hook 元素時只加、不動它。
 
 為什麼是 hook 不是規則：規則檔都是 advisory context，模型沒載到或沒照做時沒有任何訊號。`docs/install.md`「Claude Code permissions 要和全域邊界 3 對齊」把這條寫成原則：零例外的事交給 hook。
