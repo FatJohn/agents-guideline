@@ -6,6 +6,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2027-01-01
+
+- **盤點 session compact 後會看到你寫卡之後說過的話**（#252）：Claude 的盤點 session compact 後，注入會從 session 紀錄檔逐字列出寫交接卡前 10 分鐘到 compact 之間你說的話，以及你當時在答的提問；授權改認「交接卡，或這份清單」。讀不全、被截斷或放不下的會標出來並重新問你。已知限制：別的 session 用 `orca terminal send` 打進分頁的字分不出來，會一起列出。工作 session 與 Codex 不變。symlink 安裝 pull 後即生效。
+
 ## 2026-12-31
 
 - **PR、issue 與留言附圖改用 `gh` 的 `--attach` 上傳，不開瀏覽器**（#251）：寫法在 `create-pr` skill 2.7「附圖」，`ticket-format` skill 指過去。`gh pr create --help` 沒列 `--attach` 時要升級 `gh`（2.108.0 有）。symlink 安裝 pull 後即生效。
