@@ -8,6 +8,7 @@
 
 ## 2027-01-02
 
+- **修改本制度時，檢查接手一條規則就要同一次刪掉重述它的文字**（#274）：`maintain-guideline` 的標準修改流程多一步，新增或擴充 hook、腳本、測試去判定規則時適用；只留何時叫用、怎麼讀輸出、機器判不了的判斷，其餘沒刪的在 PR 寫理由。刪之前照新增的 `docs/skill-ablation.md` 用 `claude -p` 比對新舊兩版，行為變差就還原。「先問使用者」的權限不變。只影響在本 repo 改規則的 session，無需動手。
 - **移除 `scripts/parallel-usage.py`**（#273）：它要量的實作型 subagent 已在 2026-10-29 移除，之後報的群組其實是 review 與查詢。要看派工平行度改用 `usage-review` skill；`dispatch-usage.py` 不受影響。無需動手。
 - **用 `gh` 寫 issue 與 PR 內文前會擋下非公開專案真名**（#271）：新增選配 hook `block-gh-private-names.sh`，在設了 `privateNames.file` 的 clone 裡用 `gh` 對本 repo 建立或修改 issue、PR、留言、review 時，標題或內文含名單裡的名稱就擋下。執行前讀不到的內文（管線、重導向、同一條指令裡由別的程式產生的檔等）也會擋，改成先把檔寫好再用 `--body-file`，或用 heredoc。要生效得自己把 `docs/install.md`「選配：用 `gh` 送出前擋專案真名」的片段加進 `~/.claude/settings.json`。Codex 端沒有這支 hook。
 - **換手沿用目前 session 的 model 與 effort**（#255）：`launch-takeover.py` 沒帶 `--model` 或 `--effort` 時，接手 session 各自沿用目前正在用的值（中途換過的以換過之後的為準），不再固定開成 Opus medium。輸出多了 `model=`、`effort=`；讀不到目前值時用預設值，並以 `not-inherited=` 標出是哪一項；`unconfirmed=model` 表示 model 可能是換掉之前的。起 issue session 與旁支 session 的預設值不變。symlink 安裝 pull 後即生效。
