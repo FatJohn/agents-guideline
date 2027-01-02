@@ -4,7 +4,7 @@
 
 刪掉 skill、docs 或常駐檔的一段文字之前，用同一組情境各跑幾次改前與改後的版本，行為沒有變差才刪，變差的還原。每次實跑是一個獨立的 `claude -p` session，只有受測的那份文字不同。
 
-本頁的腳本只測 Claude Code。需要 `git`、`jq`、`python3`，以及已登入的 `claude`。
+本頁的腳本只測 Claude Code。需要 `git`、`jq`、`python3`、`lsof`，以及已登入的 `claude`。
 
 ## 什麼時候要跑
 
@@ -82,7 +82,7 @@ printf 'Read,Write,Edit,Glob,Grep,Skill,Bash(git:*),Bash(python3:*),Bash(ls:*),B
 
 這種情況 `build.sh` 仍要跑，兩個 ref 填同一個，列出情境會用到的 skill。
 
-完成條件：`build.sh` 印出兩版的 bytes，差額等於要刪的量（受測的是 overlay 時，兩版相等）。
+完成條件：`build.sh` 印出兩版各 skill 整個目錄的 bytes（含 `references/`），差額等於要刪的量（受測的是 overlay 時，兩版相等）。
 
 ### 5. 改前版先跑兩次，再跑改後版
 
@@ -104,7 +104,7 @@ bash "$R/run_all.sh" b 1 2    # 改前版看過之後才跑
 | `leak` | `0` | 子 session 看到另一版或實驗腳本，作廢 |
 | `outside` | `0` | 讀了裝在全域的 skill 或本 repo。打開 `tools-used.tsv`，讀的是受測的那份就作廢 |
 | `tool_errors` | `0` | 打開 `stream.jsonl` 看是哪個呼叫；寫檔失敗後沿用別次留下的檔，作廢 |
-| `leftover` | `0` | 有背景程序還活著。用 `pgrep -fl "$(cat runs/<id>/workdir)"` 確認是這次留下的再停掉 |
+| `leftover` | `0` | 有背景程序還活著（指令列或所在目錄是這次的專案目錄）。用 `ps -p <pid> -o command`（pid 在 `leftover.pids`）確認是這次留下的再停掉 |
 
 ### 7. 照規則判定並收尾
 
@@ -143,7 +143,9 @@ for v in a b; do
   i=$((i+1))
 done
 jq -nc '{disableAllHooks:true, skillOverrides:($ARGS.positional|map({(.):"off"})|add)}' --args "$@" > "$R/settings.json"
-wc -c "$R"/plugin-?/skills/*/SKILL.md
+for v in a b; do for s in "$@"; do
+  echo "$v $s $(find "$R/plugin-$v/skills/$s" -type f -exec cat {} + | wc -c | tr -d ' ') bytes"
+done; done
 ```
 
 ```bash
@@ -175,7 +177,9 @@ leak=$(grep -cE "(plugin|overlay)-$other/|run_(one|all)\.sh|/scenarios/|/runs/" 
 outside=$(grep -cE '\.(claude|agents)/skills/|agents-guideline/' "$out/tools-used.tsv")
 errs=$(jq -r 'select(.type=="user")|.message.content[]?|objects|select(.is_error==true)|1' "$out/stream.jsonl" | wc -l | tr -d ' ')
 cost=$(jq -r 'select(.type=="result")|.total_cost_usd*100|round/100' "$out/stream.jsonl")
-left=$(pgrep -f "$work" | wc -l | tr -d ' ')
+cd /; real=$(cd "$work" && pwd -P)   # 先離開專案目錄，否則會數到自己
+{ pgrep -f "$work"; lsof -a -d cwd -Fpn 2>/dev/null | awk -v d="$real" '/^p/{p=substr($0,2)} /^n/{n=substr($0,2); if(n==d||index(n,d"/")==1)print p}'; } | sort -u > "$out/leftover.pids"
+left=$(wc -l < "$out/leftover.pids" | tr -d ' ')
 bash "$R/scenarios/$sc/check.sh" "$work" "$out" > "$out/check.txt" 2>&1
 echo "$id exit=$code loaded=${loaded:-none} leak=$leak outside=$outside tool_errors=$errs leftover=$left cost=$cost | $(paste -sd' ' "$out/check.txt")" | tee "$out/summary.txt"
 ```
