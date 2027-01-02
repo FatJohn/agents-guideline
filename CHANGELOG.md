@@ -8,6 +8,7 @@
 
 ## 2027-01-02
 
+- **全域入口與本機事實檔瘦身**（#281）：Claude 入口刪掉和 skill description 重複的路由列，以及平台或設定已承接的文字，兩平台的六條邊界不變；主力 Mac 與 Windows 的本機事實檔只留會改變 agent 行為的句子，Orca、記憶同步、port 5000 的經過與設定細節改到 `docs/hosts-detail.md` 查。四個檔的大小上限下修到現在的大小。symlink 安裝 pull 後，新開的 session 生效，無需動手。
 - **寫給 verifier 的 brief 要交代沒送驗的上游驗收條件**（#280）：本 session 收到的 brief 與它指向的票裡，講產出內容或實際執行結果的條件沒列進驗收條件時，逐條一句寫原因與去向；流程步驟與等使用者確認的不必列，delta 輪只寫有變的。Claude 端在 handoff skill 的 brief 卡，Codex 端在 `delegation-templates.md` 的一般與高風險驗收模板。無需動手。
 - **每個 PR 與每次 push 到 main 都會自動跑本 repo 的測試**（#279）：新增 workflow `.github/workflows/tests.yml`，在 macOS runner 跑專案規格「測試」段的三組指令，只改文件的 PR 也照跑。目前不是必過檢查，紅了仍能 merge。無需動手。
 - **在任何目錄用 `gh` 寫本 repo 的 issue 與 PR，都會擋非公開專案真名**（#278）：`block-gh-private-names.sh` 原本只在設了名單的 clone 裡檢查，現在目標（`-R`、`GH_REPO`、issue 或 PR 的網址）是本 repo 就用本 repo 的名單檢查，在私有專案或非 git 目錄裡也一樣；指令裡任何地方出現本 repo 的 `owner/repo`（明確的本機路徑除外）也會檢查。其他寫到別的 repo 的指令不受影響。仍不檢查：在別的目錄裡、目標的 owner/repo 執行前讀不到且指令沒完整寫出本 repo 名稱，以及複本安裝時的別的目錄。已登記這支 hook 的 symlink 安裝 pull 後即生效。
