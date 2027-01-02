@@ -8,6 +8,7 @@
 
 ## 2027-01-02
 
+- **用 `gh` 寫 issue 與 PR 內文前會擋下非公開專案真名**（#271）：新增選配 hook `block-gh-private-names.sh`，在設了 `privateNames.file` 的 clone 裡用 `gh` 對本 repo 建立或修改 issue、PR、留言、review 時，標題或內文含名單裡的名稱就擋下。執行前讀不到的內文（管線、重導向、同一條指令裡由別的程式產生的檔等）也會擋，改成先把檔寫好再用 `--body-file`，或用 heredoc。要生效得自己把 `docs/install.md`「選配：用 `gh` 送出前擋專案真名」的片段加進 `~/.claude/settings.json`。Codex 端沒有這支 hook。
 - **換手沿用目前 session 的 model 與 effort**（#255）：`launch-takeover.py` 沒帶 `--model` 或 `--effort` 時，接手 session 各自沿用目前正在用的值（中途換過的以換過之後的為準），不再固定開成 Opus medium。輸出多了 `model=`、`effort=`；讀不到目前值時用預設值，並以 `not-inherited=` 標出是哪一項；`unconfirmed=model` 表示 model 可能是換掉之前的。起 issue session 與旁支 session 的預設值不變。symlink 安裝 pull 後即生效。
 
 ## 2027-01-01
