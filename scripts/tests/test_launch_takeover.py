@@ -38,7 +38,10 @@ class TakeoverTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         self.card = self.tmp / "card.md"
         self.card.write_text("# Handoff\n")
-        self.write_log(self.reply("claude-opus-5-6"))
+        self.write_log(self.request("claude-opus-5-6"))
+
+    def request(self, model, source="repl_main_thread:outputStyle:custom"):
+        return json.dumps({"type": "api-request", "querySource": source, "params": {"model": model}})
 
     def reply(self, model, **extra):
         return json.dumps({"type": "assistant", "isSidechain": False, "message": {"model": model}, **extra})
@@ -238,7 +241,7 @@ class TakeoverTest(unittest.TestCase):
         self.assertEqual(self.renames(), [("term_me", "/rename 【已交接】模擬器啟動管理方案")])
 
     def test_inherits_each_value_the_caller_left_out(self):
-        self.write_log(self.reply("claude-fable-5-2"))
+        self.write_log(self.request("claude-fable-5-2"))
         cases = [((), ("claude-fable-5-2", "high")), (("--model", "sonnet"), ("sonnet", "high")),
                  (("--effort", "low"), ("claude-fable-5-2", "low")), (("--model", "opus", "--effort", "max"), ("opus", "max"))]
         for extra, want in cases:
@@ -251,15 +254,42 @@ class TakeoverTest(unittest.TestCase):
                 self.assertNotIn("not-inherited", p.stdout)
 
     def test_model_is_the_last_one_the_main_conversation_used(self):
-        stale = self.write_log(self.reply("claude-haiku-5-5"), project="-old")
+        stale = self.write_log(self.request("claude-haiku-5-5"), project="-old")
         os.utime(stale, (1, 1))
-        newer = self.write_log(self.reply("claude-haiku-5-5"), sid="sid-other")
+        newer = self.write_log(self.request("claude-haiku-5-5"), sid="sid-other")
         os.utime(newer, (4e9, 4e9))
-        self.write_log(self.reply("claude-opus-5-6"), self.reply("claude-fable-5-2"),
-                       self.reply("claude-sonnet-5-6", isSidechain=True), self.reply("<synthetic>"),
-                       json.dumps({"type": "user", "message": {"content": "x"}}), "[]", '{"type": "assist')
+        self.write_log(self.request("claude-opus-5-6"), self.request("claude-fable-5-2"),
+                       json.dumps({"type": "user", "message": {"content": "x"}}), "[]", '{"type": "api-req')
         p = self.run_script()
         self.assertEqual(self.launched_with(), ("claude-fable-5-2", "medium"), p.stdout)
+
+    def test_model_comes_from_the_request_not_the_late_reply(self):
+        self.write_log(self.request("claude-opus-5-6"), self.reply("claude-opus-5-6"), self.request("claude-sonnet-5-6"),
+                       self.request("claude-haiku-5-5", source="agent:x"), self.reply("claude-opus-5-6"))
+        p = self.run_script()
+        self.assertEqual(self.launched_with(), ("claude-sonnet-5-6", "medium"), p.stdout)
+        self.assertNotIn("unconfirmed", p.stdout)
+
+    def test_log_without_requests_uses_the_last_reply_and_says_so(self):
+        self.write_log(self.reply("claude-haiku-5-5"), self.reply("claude-fable-5-2"),
+                       self.reply("claude-sonnet-5-6", isSidechain=True), self.reply("<synthetic>"))
+        p = self.run_script()
+        self.assertEqual((p.returncode, self.launched_with()), (0, ("claude-fable-5-2", "medium")), p.stdout)
+        self.assertIn("effort=medium unconfirmed=model prompt=", p.stdout)
+        self.assertIn("告訴使用者：model 取自紀錄裡最後一則回應（claude-fable-5-2）", p.stdout)
+
+    def test_unreadable_value_is_named_when_the_launch_fails(self):
+        self.write_log(self.reply("<synthetic>"))
+        said = "告訴使用者：讀不到目前 session 的 model，新 session 用預設的 opus；"
+        cases = [(dict(orca=self.tmp / "nope"), 3), (dict(scenario=dict(OK, terminal={"ok": False, "error": {"code": "boom"}})), 4),
+                 (dict(scenario=dict(OK, terminal={"ok": True, "result": {}})), 5), (dict(scenario={"reads": [{"screen": fx.TRUST}]}), 5)]
+        for kw, code in cases:
+            with self.subTest(code=code, kw=kw):
+                (self.tmp / "state.json").unlink(missing_ok=True)
+                p = self.run_script(**kw)
+                self.assertEqual(p.returncode, code, p.stdout)
+                self.assertIn("model=opus effort=medium not-inherited=model ", p.stdout)
+                self.assertIn(f"|| next: {said}", p.stdout)
 
     def test_unreadable_value_is_named_with_the_default_used(self):
         log = self.write_log(self.reply("<synthetic>"))

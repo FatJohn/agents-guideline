@@ -8,7 +8,7 @@
 
 ## 2027-01-02
 
-- **換手沿用目前 session 的 model 與 effort**（#255）：`launch-takeover.py` 沒帶 `--model` 或 `--effort` 時，接手 session 各自沿用目前正在用的值（中途換過的以換過之後的為準），不再固定開成 Opus medium。輸出多了 `model=`、`effort=`；讀不到目前值時用預設值，並以 `not-inherited=` 標出是哪一項。起 issue session 與旁支 session 的預設值不變。symlink 安裝 pull 後即生效。
+- **換手沿用目前 session 的 model 與 effort**（#255）：`launch-takeover.py` 沒帶 `--model` 或 `--effort` 時，接手 session 各自沿用目前正在用的值（中途換過的以換過之後的為準），不再固定開成 Opus medium。輸出多了 `model=`、`effort=`；讀不到目前值時用預設值，並以 `not-inherited=` 標出是哪一項；`unconfirmed=model` 表示 model 可能是換掉之前的。起 issue session 與旁支 session 的預設值不變。symlink 安裝 pull 後即生效。
 
 ## 2027-01-01
 

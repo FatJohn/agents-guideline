@@ -37,34 +37,42 @@ def own_session():
 
 
 def current_model(me):
-    """目前主對話最後一則回應的 model；讀不到回 None。啟動參數不會跟著 /model 變，所以從 session 紀錄讀。"""
+    """(目前的 model, 確不確定)；讀不到回 (None, False)。啟動參數不會跟著 /model 變，所以從 session 紀錄讀。
+    以主對話最後一次送出的請求為準：回應的記錄可能在工具開跑後兩秒多還沒寫進去（2027-01-02 實測），
+    剛換 model 就換手會讀到換之前的；紀錄裡沒有請求時才退回用它，算不確定。"""
     try:
         logs = sorted((lis.SESSIONS_DIR.parent / "projects").glob(f"*/{me['sessionId']}.jsonl"), key=lambda p: p.stat().st_mtime)
         lines = logs[-1].read_bytes().split(b"\n")
     except (KeyError, IndexError, OSError):
-        return None
+        return None, False
+    replied = None
     for line in reversed(lines):
         try:
             d = json.loads(line)
         except ValueError:
             continue
-        if lis.dig(d, "type") != "assistant" or d.get("isSidechain"):
-            continue
-        model = lis.dig(d, "message", "model")
-        # API 錯誤之類由 Claude Code 自己補的回應，model 是 <synthetic>
-        if isinstance(model, str) and model and not model.startswith("<"):
-            return model
-    return None
+        kind = lis.dig(d, "type")
+        if kind == "api-request" and str(d.get("querySource")).startswith("repl_main_thread"):
+            model = lis.dig(d, "params", "model")
+            if isinstance(model, str) and model:
+                return model, True
+        elif kind == "assistant" and not replied and not d.get("isSidechain"):
+            model = lis.dig(d, "message", "model")
+            # API 錯誤之類由 Claude Code 自己補的回應，model 是 <synthetic>
+            if isinstance(model, str) and not model.startswith("<"):
+                replied = model
+    return replied, False
 
 
 def fill_settings(a, me):
-    """沒帶的 --model／--effort 各自沿用目前 session 的值；回傳讀不到、改用預設值的那幾項。"""
+    """沒帶的 --model／--effort 各自沿用目前 session 的值；回傳 (讀不到、改用預設值的那幾項, model 是不是沒確認到)。"""
     if a.terminal:  # 分頁早就開好，目前 session 的值說明不了它用什麼
         a.model, a.effort = a.model or "unknown", a.effort or "unknown"
-        return []
-    missing = []
+        return [], False
+    missing, stale = [], False
     if a.model is None:
-        a.model = current_model(me)
+        a.model, sure = current_model(me)
+        stale = bool(a.model) and not sure
         if not a.model:
             a.model = lis.DEFAULT_MODEL
             missing.append("model")
@@ -73,7 +81,7 @@ def fill_settings(a, me):
         if not a.effort:
             a.effort = lis.DEFAULT_EFFORT
             missing.append("effort")
-    return missing
+    return missing, stale
 
 
 def main_checkout(checkout):
@@ -157,7 +165,7 @@ def rename_self(current):
     return "sent" if lis.ok(sent) else "failed"
 
 
-def launch(a, current, missing):
+def launch(a, current, missing, stale):
     old = current.removeprefix(MARK)
     name = a.session or next_name(a.base_name, a.worktree)
     prompt = takeover_prompt(a, old)
@@ -169,6 +177,9 @@ def launch(a, current, missing):
     if missing:
         settings["not-inherited"] = ",".join(missing)
         note = "告訴使用者：讀不到目前 session 的 " + "、".join(f"{k}，新 session 用預設的 {getattr(a, k)}" for k in missing) + "；"
+    if stale:
+        settings["unconfirmed"] = "model"
+        note += f"告訴使用者：model 取自紀錄裡最後一則回應（{a.model}），不是這次請求，剛換過 model 的話新 session 可能還是舊的；"
     handle = a.terminal
     if not handle:
         try:
@@ -216,7 +227,7 @@ def main(argv=None):
     error = prepare(a, me)
     if error:
         return lis.emit("usage", lis.EXIT_USAGE, error=error)
-    return launch(a, me["name"], fill_settings(a, me))
+    return launch(a, me["name"], *fill_settings(a, me))
 
 
 if __name__ == "__main__":
