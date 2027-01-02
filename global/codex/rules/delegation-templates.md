@@ -121,6 +121,7 @@ finding 品質：每條 finding 發出前依 `<REPO>/global/shared/rubrics/revie
 2.【條件二】
 3.【條件三】
 額外脈絡：【原始需求、風險、禁止修改範圍、已知驗證證據】。
+沒送驗的上游條件：【上游指給本 session 的 brief 與它指向的票；其中講產出內容或實際執行結果、沒列進上面驗收條件的，逐條一句寫原因與去向：附了哪份輸出、由另一輪驗收、還沒做與做完由誰驗、不在本 session 範圍。流程步驟（開 PR、留言、merge）與等使用者確認的不必列；delta 輪只寫有變的；沒有寫「無」】。
 找碴範圍：只找驗收條件、行為承載產物與可機械查的事實；行為承載產物的分類依 `<REPO>/global/shared/rules/judgment.md` 第 7 條「驗收的停止端」。純措辭、語氣與行文品味不算缺陷。
 輪次：【同一產物第幾輪，首輪 1，delta 接續編號】。
 回報格式：依 `<REPO>/global/shared/skills/handoff/SKILL.md` §3「verifier 判定卡」保留固定前兩行，第二行含狀態、受驗狀態與輪次。第一行標 `CONVERGED`／`INCONCLUSIVE`／`PROSE-ONLY`／`OPEN` 並附下一步（`PROSE-ONLY`→修完 read-back 結案，不再派 verifier），再列逐條判定、證據位置、缺口與風險；分級依 `<REPO>/global/codex/rules/dispatch.md` §4。`INCONCLUSIVE` 要列缺少的證據；`OPEN` 要說明是低風險機械結案或需 fresh delta 的哪一種路徑。
@@ -138,6 +139,7 @@ finding 品質：每條 finding 發出前依 `<REPO>/global/shared/rubrics/revie
 1.【需求、approved plan 與高風險邊界是否落地】
 2.【invariants、failure modes、rollback strategy 與驗證證據是否完整】
 3.【是否存在安全漏洞、不可逆的高風險決策、重大架構假設，或會讓讀者採取錯誤高風險行動的語意缺陷】
+沒送驗的上游條件：【上游指給本 session 的 brief 與它指向的票；其中講產出內容或實際執行結果、沒列進上面驗收條件的，逐條一句寫原因與去向：附了哪份輸出、由另一輪驗收、還沒做與做完由誰驗、不在本 session 範圍。流程步驟（開 PR、留言、merge）與等使用者確認的不必列；delta 輪只寫有變的；沒有寫「無」】。
 限制：唯一可寫的是 repo 外的探針目錄（父任務指定；未指定時在 `$TMPDIR` 下新建）；禁止修改受驗產物或任何 repo 內檔案、branch、stash、commit、push、發訊息、寄信、merge、發佈或其他對外動作。執行測試／build 產生且 git 未追蹤或被 ignore 的可再生副產物（如 `__pycache__`、`bin/`／`obj/`、build 輸出）不算違反本條；不得 `git add`、`git clean` 或刪改它們。tracked 檔（含 lockfile、snapshot）被改動不在此例外。若證據不足標 UNSURE，不替製作者腦補；每個 FAIL 附 `檔案:行號` 與一行理由。
 找碴範圍：只找驗收條件、行為承載產物與可機械查的事實；行為承載產物的分類依 `<REPO>/global/shared/rules/judgment.md` 第 7 條「驗收的停止端」。純措辭、語氣與行文品味不算缺陷。
 輪次：【同一產物第幾輪，首輪 1，delta 接續編號】。
