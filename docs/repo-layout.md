@@ -106,6 +106,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/scratch-clean.py` | worktree 清理前依 `Scratch copies` 宣告檢查並刪除 repo 外暫存副本 |
 | `scripts/tests/test_codex_exit_check.py` | Codex 退出前檢查的 isolated positive／abnormal／fail-closed fixtures |
 | `docs/agents-md-tidy.md` | 整理某個專案的 `AGENTS.md`／`CLAUDE.md`：值不值得做的門檻、盤點用的 prompt、改檔的完成條件；由 `agent-rules` skill〈不做〉指過來 |
+| `docs/skill-ablation.md` | 刪 skill、docs 或常駐檔的文字前後怎麼用 `claude -p` 對照實跑：載入兩版、寫情境、事先定判定規則、避免互相污染，附可取出的腳本；由 `maintain-guideline` §2 指過來 |
 | `docs/debug-environment-first.md` | 除錯前的環境事實檢查清單與量測方法自證陷阱；`judgment.md` 13 只留判準與指向 |
 | `docs/harness-facts.md` | 查證過的 harness 事實（model／effort 可填值、`isolation: worktree`、hook 注入等） |
 | `docs/hosts-detail.md` | 各機器工具鏈與版本明細（探測快照） |
