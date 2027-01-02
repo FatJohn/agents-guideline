@@ -5,11 +5,13 @@
 modified, renamed or type-changed file in the index; `message <file>`
 (commit-msg) scans the commit message; `gh` reads a Claude Code PreToolUse JSON
 on stdin (global/claude/hooks/block-gh-private-names.sh) and scans the title and
-body that a Bash command is about to send to this clone's origin repo. A text
-that only exists once the command runs cannot be scanned and is blocked; `gh`
-exits 3 for a block so that a crash is never taken for one. The name list is kept outside the repo,
-one string per line, matched case-insensitively; its path comes from
-`git config privateNames.file`. When that is unset or the file is missing the
+body that a Bash command is about to send to this repo, from any directory: a
+target that is not the origin of the directory it runs in is compared with the
+origin of the checkout this script is in, and that checkout's list is used. A
+text that only exists once the command runs cannot be scanned and is blocked;
+`gh` exits 3 for a block so that a crash is never taken for one. The name list
+is kept outside the repo, one string per line, matched case-insensitively; its
+path comes from `git config privateNames.file`. When that is unset or the file is missing the
 check passes with a one-line notice, because clones without the list must still
 be able to commit. Output names list entries only by line number, never by text.
 """
@@ -25,6 +27,7 @@ from pathlib import Path
 
 TAG = "private-names"
 CONFIG_KEY = "privateNames.file"
+CHECKOUT = Path(__file__).resolve().parent.parent
 # `git commit -v` appends the diff below this line; git strips it before committing.
 SCISSORS = "# ------------------------ >8 ------------------------"
 
@@ -319,6 +322,11 @@ def repo_key(value: str) -> str:
     return "/".join(re.split(r"[/:]", value.strip().rstrip("/").removesuffix(".git"))[-2:]).lower()
 
 
+def origin_key() -> str:
+    remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout
+    return repo_key(remote)
+
+
 class Shell:
     """Walks the commands in order, tracking literal variables, `cd` and files written on the way.
 
@@ -569,7 +577,8 @@ class Shell:
         if not plain or plain[0] not in ACTIONS or not ACTIONS[plain[0]] & set(plain[1:2]):
             return
         repos = [v for k, v in flags if k == "repo"][-1:]
-        repos = repos or [(m[1], True) for m in map(URL.match, plain[2:3]) if m]
+        urls = "\n".join(URL.findall(" ".join(plain[2:3])))  # a loop variable gives one per line
+        repos = repos or [(urls, True)] * bool(urls)
         env = local.get("GH_REPO") or self.vars.get("GH_REPO") or (os.environ.get("GH_REPO", ""), True)
         repos = repos or [env] * bool(env[0])
         names = self.names_for(repos[0] if repos else None)
@@ -593,16 +602,22 @@ class Shell:
         self.findings += found or [f"  command line {n} (list entry line {entry})" for n, entry in hits(rest, names)]
 
     def names_for(self, repo: tuple[str, bool] | None) -> list[tuple[int, str]] | None:
-        """The name list of the first possible directory whose origin is the target, or None."""
+        """The name list of the first possible directory whose origin is the target, else of CHECKOUT, or None."""
+        targets = {repo_key(line) for line in repo[0].splitlines()} if repo else set()
         for base in filter(os.path.isdir, reversed(self.dirs)):
             os.chdir(base)
-            remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout
-            if repo and repo[1] and repo_key(repo[0]) != repo_key(remote):
+            origin = origin_key()
+            if repo is None:
+                targets.add(origin)
+            elif repo[1] and origin not in targets:
                 continue
             path = list_path()
             if path is not None:
                 return load_names(path)
-        return None
+        os.chdir(CHECKOUT)
+        origin = origin_key()
+        path = list_path() if origin and origin in targets else None
+        return None if path is None else load_names(path)
 
 
 def check_gh(raw: bytes) -> int:

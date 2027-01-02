@@ -12,6 +12,16 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/block-gh.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 clone=$tmp/clone
+# The check falls back to the list of the checkout it is in: run a copy in a throwaway checkout, so that the
+# real list is never read. That checkout has no list until the last section.
+home=$tmp/home
+check=$(dirname "$HOOK")/../../../scripts/private-names-check.py
+[ -f "$check" ] || check=$(dirname "$0")/../scripts/private-names-check.py
+git init -q "$home"
+git -C "$home" remote add origin https://github.com/acme/widgets.git
+mkdir -p "$home/global/claude/hooks" "$home/scripts"
+cp "$HOOK" "$home/global/claude/hooks/hook.sh" && cp "$check" "$home/scripts/private-names-check.py" || exit 1
+HOOK=$home/global/claude/hooks/hook.sh
 printf '# comment\n\nacme-secret\nZebra Widget\n' > "$tmp/names.txt"
 git init -q "$clone"
 git -C "$clone" remote add origin git@github.com:acme/widgets.git
@@ -155,6 +165,41 @@ t 0 'clone without a list' 'gh issue create -t ok -b acme-secret' "$tmp/nolist"
 t 0 'command quoted in a search' "rg 'gh issue create --body acme-secret' docs"
 t 0 'command quoted in a heredoc' $'cat > x.md <<\'EOF\'\ngh issue create --body acme-secret\nEOF'
 t 0 'not a gh command' 'echo acme-secret'
+
+# From other directories: the list is the one of the checkout the hook is in.
+other=$tmp/other
+plain=$tmp/plain
+mkdir "$plain"
+git init -q "$other"
+git -C "$other" remote add origin git@github.com:other/repo.git
+here='-t ok -b acme-secret'
+t 0 'other clone, no list on this machine' "gh issue create -R acme/widgets $here" "$other"
+t 0 'not a git repo, no list on this machine' "gh issue create -R acme/widgets $here" "$plain"
+git -C "$home" config privateNames.file "$tmp/names.txt"
+t 2 'other clone, -R' "gh issue create -R acme/widgets $here" "$other" 'body line 1 (list entry line 3)'
+t 2 'other clone, -R with a URL' "gh pr create --repo https://github.com/Acme/Widgets $here" "$other"
+t 2 'other clone, GH_REPO before the command' "GH_REPO=acme/widgets gh issue create $here" "$other" 'body line 1'
+t 2 'other clone, exported GH_REPO' "export GH_REPO=acme/widgets; gh issue create $here" "$other" 'body line 1'
+GH_REPO=acme/widgets t 2 'other clone, GH_REPO in the environment' "gh issue create $here" "$other" 'body line 1'
+t 2 'other clone, issue URL' 'gh issue comment https://github.com/acme/widgets/issues/3 -b acme-secret' "$other" 'body line 1'
+t 2 'other clone, PR URL' 'gh pr review https://github.com/acme/widgets/pull/3 -cb acme-secret' "$other" 'body line 1'
+t 2 'not a git repo, -R' "gh issue create -R acme/widgets $here" "$plain" 'body line 1'
+t 2 'another clone of this repo without a list' "gh issue create $here" "$tmp/nolist" 'body line 1'
+t 2 'other clone, unreadable body' 'gh issue create -R acme/widgets -t ok -b "$(make-notes)"' "$other" 'cannot be read'
+t 2 'other clone, -R from a loop' "for r in acme/widgets other/repo; do gh issue create -R \$r $here; done" "$other" 'body line 1'
+t 2 'other clone, URL from a loop' 'for u in other/repo acme/widgets; do gh issue comment https://github.com/$u/issues/3 -b acme-secret; done' "$other" 'body line 1'
+t 2 'other clone, -R that may be this repo' "R=other/repo; [ -n \"\$X\" ] && R=acme/widgets; gh issue create -R \$R $here" "$other" 'body line 1'
+t 0 'other clone, clean body' 'gh issue create -R acme/widgets -t ok -b fine' "$other"
+t 0 'other clone, its own repo' "gh issue create $here" "$other"
+t 0 'other clone, its own repo by -R' "gh issue create -R other/repo $here" "$other"
+t 0 'other clone, its own repo by URL' 'gh issue comment https://github.com/other/repo/issues/3 -b acme-secret' "$other"
+t 0 'other clone, its own repo, unreadable body' 'gh pr create --fill' "$other"
+t 0 'other clone, a third repo' "gh issue create -R third/repo $here" "$other"
+t 0 'other clone, unreadable -R' "gh issue create -R \"\$NOT_SET\" $here" "$other"
+t 0 'not a git repo, no target' "gh issue create $here" "$plain"
+git -C "$home" remote remove origin
+t 0 'not a git repo, no target, checkout without an origin' "gh issue create $here" "$plain"
+git -C "$home" config --unset privateNames.file
 
 mv "$tmp/names.txt" "$tmp/gone.txt"
 t 0 'list file missing' 'gh issue create -t ok -b acme-secret'

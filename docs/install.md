@@ -571,7 +571,7 @@ git -C 'D:\Projects\FatJohn\agents-guideline' config privateNames.file '<agent-m
 
 `hooks/block-gh-private-names.sh` 已由 Claude Code 的主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。commit 閘門管不到 issue 與 PR 的內文，GitHub 又會保留編輯紀錄，所以在送出前擋。它是 `PreToolUse` hook，跟 commit 閘門用同一支 `scripts/private-names-check.py` 與同一份名單（`privateNames.file`）：
 
-- 檢查對象：在設了名單的 clone（含它的 worktree）裡，用 `gh issue` 或 `gh pr` 的 `create`、`edit`、`comment`、`close`、`reopen`，以及 `gh pr review`、`gh pr revert`，寫到這個 clone 的 origin repo 時的標題、內文與留言。
+- 檢查對象：在任何目錄裡用 `gh issue` 或 `gh pr` 的 `create`、`edit`、`comment`、`close`、`reopen`，以及 `gh pr review`、`gh pr revert`，寫到本 repo 時的標題、內文與留言。目標可以是目前目錄的 origin，或用 `-R`、`GH_REPO`、issue 或 PR 的網址指定。「本 repo」與名單取自 hook 所在 checkout 的 origin 與 `privateNames.file`；目前目錄的 clone 自己設了名單時，寫到它的 origin 也照它的名單檢查。
 - 命中就擋下整條指令，訊息只寫是哪一段的第幾行、命中名單的第幾行。內文沒命中時再掃一次整條指令（路徑與 `--repo` 的值不算），所以同一條指令的其他部分提到真名也會擋。
 - 內文可以直接寫在指令列、用 heredoc，或用 `--body-file <檔>`。
 - 執行前讀不到內文也擋下，訊息要求改寫法：管線、`< 檔`、其他程式的輸出（`"$(程式)"`、沒有設過的變數）、用陣列或 `"$@"` 帶的參數、`--fill`，以及同一條指令裡前面有唯讀指令以外的程式提到的檔。先用另一次呼叫把檔寫好，再送 `gh`。
@@ -593,9 +593,9 @@ git -C 'D:\Projects\FatJohn\agents-guideline' config privateNames.file '<agent-m
 已知限制：
 
 - 看不到的寫法至少有：`gh api`、腳本裡面的 `gh`、`gh pr merge` 的標題與內文、同一條指令裡由腳本改寫而指令沒寫出檔名的內文檔。它靠解析指令文字判斷，不是完整的 shell，刻意繞一定繞得過。
-- 在別的 repo 的目錄裡用 `-R` 寫到本 repo 時不檢查，因為名單是這個 clone 的設定。
+- 在別的 repo 的目錄裡，`-R` 或 `GH_REPO` 的值執行前讀不到時（沒設過的變數、其他程式的輸出）不檢查，因為分不出是不是寫到本 repo。
 - 會多擋的寫法至少有：`gh pr review --approve <別的 repo 的 URL>`（改用 `-R`）、`F=$(mktemp)` 之後先 `cd` 再用 `"$F"`（改用寫明的絕對路徑）。
 - 只有 Claude Code 的 Bash 工具會經過它；Codex、網頁與使用者自己的終端機不會。
-- 複本安裝的機器，hook 旁邊沒有檢查腳本，改用目前 clone 的那一份；只在該 clone 設了 `privateNames.file` 時才執行。
+- 複本安裝的機器，hook 旁邊沒有檢查腳本，改用目前 clone 的那一份；只在該 clone 設了 `privateNames.file` 時才執行，所以在別的目錄裡寫到本 repo 時不檢查。
 - `python3` 與 `python` 都不能跑，或檢查本身出錯時不擋（exit 1，transcript 看得到 `block-gh-private-names:`）。
 - Windows 未實跑。
