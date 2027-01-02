@@ -123,7 +123,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/stall-check.py` | 列出本機每個 claude session 的靜默時間與卡住的位置（盤點 session 用） |
 | `scripts/issue-status.py` | 一次列出一或多個 repo 每個 issue worktree 的狀態；`--watch` 持續監看、某個 worktree 交付時才印一行（盤點 session 用，對 repo 唯讀） |
 | `scripts/launch-issue-session.py` | 起一個或多個（並行）Claude issue session：Orca 登記檢查、建 worktree、以 `claude -n` 啟動並命名、brief 送達確認，每個 issue 印一行結果（盤點 session 用） |
-| `scripts/launch-takeover.py` | Claude session 換手：開接手 session（取編號、確認提示送達），再把自己改名為【已交接】，印一行結果；送達判定沿用 `launch-issue-session.py` |
+| `scripts/launch-takeover.py` | Claude session 換手：開接手 session（取編號、沿用目前的 model 與 effort、確認提示送達），再把自己改名為【已交接】，印一行結果；送達判定沿用 `launch-issue-session.py` |
 | `scripts/frontmatter.py` | 腳本共用的檔頭解析（`---` 之間每行 `key: value`，其他寫法報行號拒絕），不能單獨執行；目前由 `launch-issue-session.py` 讀 brief 開頭用 |
 | `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」） |
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |

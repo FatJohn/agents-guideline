@@ -36,6 +36,54 @@ def own_session():
     return data if isinstance(data, dict) else {}
 
 
+def current_model(me):
+    """(目前的 model, 確不確定)；讀不到回 (None, False)。啟動參數不會跟著 /model 變，所以從 session 紀錄讀。
+    以主對話最後一次送出的請求為準：回應的記錄可能在工具開跑後兩秒多還沒寫進去（2027-01-02 實測），
+    剛換 model 就換手會讀到換之前的；紀錄裡沒有請求時才退回用它，算不確定。"""
+    try:
+        logs = sorted((lis.SESSIONS_DIR.parent / "projects").glob(f"*/{me['sessionId']}.jsonl"), key=lambda p: p.stat().st_mtime)
+        lines = logs[-1].read_bytes().split(b"\n")
+    except (KeyError, IndexError, OSError):
+        return None, False
+    replied = None
+    for line in reversed(lines):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        kind = lis.dig(d, "type")
+        if kind == "api-request" and str(d.get("querySource")).startswith("repl_main_thread"):
+            model = lis.dig(d, "params", "model")
+            if isinstance(model, str) and model:
+                return model, True
+        elif kind == "assistant" and not replied and not d.get("isSidechain"):
+            model = lis.dig(d, "message", "model")
+            # API 錯誤之類由 Claude Code 自己補的回應，model 是 <synthetic>
+            if isinstance(model, str) and not model.startswith("<"):
+                replied = model
+    return replied, False
+
+
+def fill_settings(a, me):
+    """沒帶的 --model／--effort 各自沿用目前 session 的值；回傳 (讀不到、改用預設值的那幾項, model 是不是沒確認到)。"""
+    if a.terminal:  # 分頁早就開好，目前 session 的值說明不了它用什麼
+        a.model, a.effort = a.model or "unknown", a.effort or "unknown"
+        return [], False
+    missing, stale = [], False
+    if a.model is None:
+        a.model, sure = current_model(me)
+        stale = bool(a.model) and not sure
+        if not a.model:
+            a.model = lis.DEFAULT_MODEL
+            missing.append("model")
+    if a.effort is None:
+        a.effort = os.environ.get("CLAUDE_EFFORT", "").strip()  # Claude Code 每次跑 Bash 都放當下的 effort
+        if not a.effort:
+            a.effort = lis.DEFAULT_EFFORT
+            missing.append("effort")
+    return missing, stale
+
+
 def main_checkout(checkout):
     p = subprocess.run(["git", "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                        capture_output=True, text=True)
@@ -73,8 +121,8 @@ def build_parser():
     ap.add_argument("--base-name", help="目前 session 的名稱不是 main-<縮寫>-<MMDD>-<n> 或 sub-<縮寫>-<代號> 時，照 cli.md「session 名稱」取一個原名")
     ap.add_argument("--terminal", help="接續用：上一次已開好的分頁的 handle，只確認送達與改名、不再開分頁；跟 --session 一起帶")
     ap.add_argument("--session", help="接續用：那個分頁的 session 名稱（上一次輸出的 session=）")
-    ap.add_argument("--model", default=lis.DEFAULT_MODEL, help=f"預設 {lis.DEFAULT_MODEL}；使用者點名別的 model 時才換")
-    ap.add_argument("--effort", default=lis.DEFAULT_EFFORT, help=f"預設 {lis.DEFAULT_EFFORT}")
+    ap.add_argument("--model", help=f"預設沿用目前 session 正在用的；讀不到才用 {lis.DEFAULT_MODEL}，輸出會寫 not-inherited=")
+    ap.add_argument("--effort", help=f"預設沿用目前 session 正在用的；讀不到才用 {lis.DEFAULT_EFFORT}，輸出會寫 not-inherited=")
     return ap
 
 
@@ -98,7 +146,7 @@ def prepare(a, me):
         return "--terminal 與 --session 要一起帶"
     a.step = " ".join(a.step.split())
     a.report_to = " ".join((a.report_to or "").split())
-    if not a.step or not a.model or not a.effort:
+    if not a.step or a.model == "" or a.effort == "":
         return "--step、--model、--effort 不能是空值"
     return None
 
@@ -117,33 +165,42 @@ def rename_self(current):
     return "sent" if lis.ok(sent) else "failed"
 
 
-def launch(a, current):
+def launch(a, current, missing, stale):
     old = current.removeprefix(MARK)
     name = a.session or next_name(a.base_name, a.worktree)
     prompt = takeover_prompt(a, old)
     cmd = lis.claude_cmd(name, a.model, a.effort, prompt)
     fallback = f"cd {shlex.quote(a.worktree)} && {cmd}"
     manual = f"請使用者在本分頁打 /rename {MARK}{old}"
+    settings = dict(model=a.model, effort=a.effort)
+    note = ""
+    if missing:
+        settings["not-inherited"] = ",".join(missing)
+        note = "告訴使用者：讀不到目前 session 的 " + "、".join(f"{k}，新 session 用預設的 {getattr(a, k)}" for k in missing) + "；"
+    if stale:
+        settings["unconfirmed"] = "model"
+        note += f"告訴使用者：model 取自紀錄裡最後一則回應（{a.model}），不是這次請求，剛換過 model 的話新 session 可能還是舊的；"
     handle = a.terminal
     if not handle:
         try:
             rc, term = lis.orca(["terminal", "create", "--worktree", f"path:{a.worktree}", "--focus", "--command", cmd, "--json"])
         except lis.OrcaMissing:
-            return lis.emit("orca-missing", lis.EXIT_NO_ORCA, session=name, rename="not-sent",
-                            next=f"找不到 orca 指令，新 session 沒有啟動，請使用者貼 fallback 那行到自己的 terminal 分頁；新分頁起來後{manual}",
+            return lis.emit("orca-missing", lis.EXIT_NO_ORCA, session=name, **settings, rename="not-sent",
+                            next=f"{note}找不到 orca 指令，新 session 沒有啟動，請使用者貼 fallback 那行到自己的 terminal 分頁；新分頁起來後{manual}",
                             fallback=fallback)
         handle = lis.dig(term, "result", "terminal", "handle")
+    flags = "".join(f" --{k} {shlex.quote(v)}" for k, v in (("model", a.model), ("effort", a.effort)) if v != "unknown")
     again = (f"重跑同一條指令並加 --terminal {handle or '<那個分頁的 handle>'} --session {shlex.quote(name)}"
-             "（只確認送達與改名，不再開分頁）")
-    common = dict(terminal=handle or "unknown", session=name)
+             f"{flags}（只確認送達與改名，不再開分頁）")
+    common = dict(terminal=handle or "unknown", session=name, **settings)
     if not handle:
         find = f"先用 orca terminal list 找名稱是 {name} 的分頁，有就{again}"
         # rc 是 None＝等 orca 逾時：claude 可能已經起來，不算沒起成
         if rc is not None and not lis.ok(term) and lis.err_code(term) != "runtime_timeout":
             return lis.emit("orca-failed", lis.EXIT_ORCA_FAILED, error=lis.err_code(term), **common, rename="not-sent",
-                            next=f"{find}；沒有才原樣重跑一次，再失敗就請使用者貼 fallback 那行，新分頁起來後{manual}", fallback=fallback)
+                            next=f"{note}{find}；沒有才原樣重跑一次，再失敗就請使用者貼 fallback 那行，新分頁起來後{manual}", fallback=fallback)
         return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt="unknown", rename="not-sent",
-                        next=f"{find}；沒有就請使用者看一眼有沒有新分頁，不原樣重跑")
+                        next=f"{note}{find}；沒有就請使用者看一眼有沒有新分頁，不原樣重跑")
     try:
         state = lis.confirm_delivery(handle, prompt, first_sentence(old))
     except lis.OrcaMissing:
@@ -153,7 +210,7 @@ def launch(a, current):
         why = ("停在信任資料夾的對話框，請使用者到新分頁回答，不代答；回答後" if state == "trust-dialog"
                else "判不出提示有沒有送到，用 orca terminal read --screen 看新分頁；還在啟動或停在空提示時")
         return lis.emit("prompt-unknown", lis.EXIT_BRIEF_UNKNOWN, **common, prompt=state, rename="not-sent",
-                        next=f"{why}{again}；兩次都判不出來就請使用者確認新分頁已接手，再{manual}")
+                        next=f"{note}{why}{again}；兩次都判不出來就請使用者確認新分頁已接手，再{manual}")
     renamed = rename_self(current)
     todo = [f"回覆最後一行寫「已交給 `{name}`，本分頁（`{old}`）可關」，不再寫這個 working tree"]
     if renamed in ("failed", "no-handle"):
@@ -161,7 +218,7 @@ def launch(a, current):
     if state == "menu":
         todo.insert(0, "新分頁停在選單或權限確認，請使用者到那裡處理，不代答")
     return lis.emit("handed-off", EXIT_RENAME_FAILED if renamed == "failed" else lis.EXIT_OK,
-                    **common, prompt=state, rename=renamed, next="；".join(todo))
+                    **common, prompt=state, rename=renamed, next=note + "；".join(todo))
 
 
 def main(argv=None):
@@ -170,7 +227,7 @@ def main(argv=None):
     error = prepare(a, me)
     if error:
         return lis.emit("usage", lis.EXIT_USAGE, error=error)
-    return launch(a, me["name"])
+    return launch(a, me["name"], *fill_settings(a, me))
 
 
 if __name__ == "__main__":
