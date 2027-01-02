@@ -313,6 +313,7 @@ ACTIONS = {"issue": ISSUE_ACTIONS, "pr": ISSUE_ACTIONS | {"review", "revert"}}
 TEXT_FLAGS = {"--title": "title", "-t": "title", "--body": "body", "-b": "body", "--body-file": "file", "-F": "file",
               "--repo": "repo", "-R": "repo"}
 URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/\d+")
+REPO_URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/")  # the number may be unreadable
 NOT_TEXT = re.compile(r"(?:-R|--repo)[ =]\S+|GH_REPO=\S+|(?:~|\$\w+|\$\{\w+\}|\.{1,2})?/[^\s'\"`;]*")
 CANNOT_READ = "cannot be read before the command runs"
 
@@ -544,6 +545,7 @@ class Shell:
     def gh(self, cmd: Command, words: list[tuple[str, bool]], local: dict) -> None:
         flags: list[tuple[str, tuple[str, bool]]] = []
         plain: list[str] = []
+        after_flags: list[str] = []
         unread = any("\0many" in text for text, _ in words)
         i, after_flag = 0, False
         while i < len(words):
@@ -552,6 +554,8 @@ class Shell:
             if not text.startswith("-") or text == "-":
                 if not after_flag or len(plain) < 2 and text in {*ACTIONS, *ACTIONS["pr"]}:
                     plain.append(text)
+                else:
+                    after_flags.append(text)
                 after_flag = False
                 continue
             action = plain[1] if len(plain) > 1 else ""
@@ -577,11 +581,17 @@ class Shell:
         if not plain or plain[0] not in ACTIONS or not ACTIONS[plain[0]] & set(plain[1:2]):
             return
         repos = [v for k, v in flags if k == "repo"][-1:]
-        urls = "\n".join(URL.findall(" ".join(plain[2:3])))  # a loop variable gives one per line
-        repos = repos or [(urls, True)] * bool(urls)
+        given = repos[:]
+        repos = repos or [(m[1], True) for m in map(URL.match, plain[2:3]) if m]
         env = local.get("GH_REPO") or self.vars.get("GH_REPO") or (os.environ.get("GH_REPO", ""), True)
         repos = repos or [env] * bool(env[0])
-        names = self.names_for(repos[0] if repos else None)
+        # Every repo this may write to; "" is the origin of the current directory. A word holds several values
+        # after a loop or an uncertain assignment, and a URL after a flag may be that flag's value or the target.
+        targets = " ".join(plain[2:] or after_flags * (plain[1] not in ("create", "new"))).split()
+        maybe = {repo_key(m[1]) for m in map(REPO_URL.match, targets) if m}
+        if given or not plain[2:] or not all(map(REPO_URL.match, targets)):
+            maybe |= {repo_key(value) for value in (given or [env])[0][0].split() or [""]}
+        names = self.names_for(repos[0] if repos else None, maybe)
         if names is None:
             return
         found = []
@@ -601,23 +611,26 @@ class Shell:
         rest = NOT_TEXT.sub("", self.raw)
         self.findings += found or [f"  command line {n} (list entry line {entry})" for n, entry in hits(rest, names)]
 
-    def names_for(self, repo: tuple[str, bool] | None) -> list[tuple[int, str]] | None:
-        """The name list of the first possible directory whose origin is the target, else of CHECKOUT, or None."""
-        targets = {repo_key(line) for line in repo[0].splitlines()} if repo else set()
+    def names_for(self, repo: tuple[str, bool] | None, maybe: set[str]) -> list[tuple[int, str]] | None:
+        """The name list of the first possible directory whose origin is the target, plus the one of
+        CHECKOUT when its origin may be a target; None without either."""
+        names, origins = None, set()
         for base in filter(os.path.isdir, reversed(self.dirs)):
             os.chdir(base)
             origin = origin_key()
-            if repo is None:
-                targets.add(origin)
-            elif repo[1] and origin not in targets:
+            origins.add(origin)
+            if names is not None or repo and repo[1] and repo_key(repo[0]) != origin:
                 continue
             path = list_path()
             if path is not None:
-                return load_names(path)
+                names = load_names(path)
         os.chdir(CHECKOUT)
         origin = origin_key()
-        path = list_path() if origin and origin in targets else None
-        return None if path is None else load_names(path)
+        if origin and origin in (maybe | origins if "" in maybe else maybe):
+            path = list_path()
+            if path is not None:
+                names = list(dict.fromkeys([*(names or []), *load_names(path)]))
+        return names
 
 
 def check_gh(raw: bytes) -> int:

@@ -5,7 +5,7 @@
 # The list, the matching and the decision live in scripts/private-names-check.py (mode `gh`), shared
 # with the commit gate. Writes to this repo are checked from any directory, with the list in this
 # checkout's `git config privateNames.file`; without a list nothing is checked. Not seen: `gh api`,
-# gh calls inside scripts, and a -R or GH_REPO value that only exists once the command runs.
+# gh calls inside scripts, and, outside this repo, a target whose owner/repo only exists once the command runs.
 #
 # Exit 2 blocks. Fail-open: no python, no check script or unparsable stdin -> exit 1 (non-blocking error).
 # Offline tests: tests/test-block-gh-private-names.sh. Install: docs/install.md.

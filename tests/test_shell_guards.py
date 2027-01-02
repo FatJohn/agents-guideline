@@ -88,7 +88,7 @@ class BlockGhPrivateNamesHookTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(count_lines(result.stdout, "FAIL"), 0, result.stdout)
-        self.assertGreaterEqual(count_lines(result.stdout, "PASS"), 136, result.stdout)
+        self.assertGreaterEqual(count_lines(result.stdout, "PASS"), 157, result.stdout)
         self.assertIn("failures=0", result.stdout)
 
 

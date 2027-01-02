@@ -593,7 +593,7 @@ git -C 'D:\Projects\FatJohn\agents-guideline' config privateNames.file '<agent-m
 已知限制：
 
 - 看不到的寫法至少有：`gh api`、腳本裡面的 `gh`、`gh pr merge` 的標題與內文、同一條指令裡由腳本改寫而指令沒寫出檔名的內文檔。它靠解析指令文字判斷，不是完整的 shell，刻意繞一定繞得過。
-- 在別的 repo 的目錄裡，`-R` 或 `GH_REPO` 的值執行前讀不到時（沒設過的變數、其他程式的輸出）不檢查，因為分不出是不是寫到本 repo。
+- 在別的 repo 的目錄裡，目標的 owner/repo 執行前讀不到時不檢查，因為分不出是不是寫到本 repo：`-R`、`GH_REPO` 或整個網址放在沒設過的變數、來自其他程式的輸出，或用陣列、`"$@"` 帶。網址裡只有編號讀不到時照樣檢查。
 - 會多擋的寫法至少有：`gh pr review --approve <別的 repo 的 URL>`（改用 `-R`）、`F=$(mktemp)` 之後先 `cd` 再用 `"$F"`（改用寫明的絕對路徑）。
 - 只有 Claude Code 的 Bash 工具會經過它；Codex、網頁與使用者自己的終端機不會。
 - 複本安裝的機器，hook 旁邊沒有檢查腳本，改用目前 clone 的那一份；只在該 clone 設了 `privateNames.file` 時才執行，所以在別的目錄裡寫到本 repo 時不檢查。
