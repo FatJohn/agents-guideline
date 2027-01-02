@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse hook (matcher Bash): `gh issue|pr create|edit|comment|review|close|reopen` must not send
+# PreToolUse hook (matcher Bash): `gh issue|pr create|edit|comment|review|close|reopen|revert` must not send
 # a private project name to this public repo. GitHub keeps the edit history, so it is caught before sending.
 #
 # The list, the matching and the decision live in scripts/private-names-check.py (mode `gh`), shared
@@ -10,19 +10,16 @@
 # Offline tests: tests/test-block-gh-private-names.sh. Install: docs/install.md.
 
 input=$(cat)
-# "gh", then blanks or JSON escapes (newline, line continuation), then issue or pr.
-re='gh([[:space:]]|\\.)+(issue|pr)'
+# "gh", then a blank or a JSON escape (newline, line continuation), then issue or pr anywhere.
+re='gh([[:space:]]|\\.).*(issue|pr)'
 [[ $input =~ $re ]] || exit 0
 
-# This file's own checkout first (symlink install); a copied install has no scripts/ next to it.
-here=$(cd "$(dirname "$0")" && pwd -P)
-for root in "$here/../../.." "$(git rev-parse --show-toplevel 2>/dev/null)"; do
-  check="$root/scripts/private-names-check.py"
-  [ -f "$check" ] && break
-done
+# This file's own checkout (symlink install). A copied install has no scripts/ next to it: use the
+# current clone's, but only where the user set the list, so that a stranger's repo never gets to run code.
+check="$(cd "$(dirname "$0")" && pwd -P)/../../../scripts/private-names-check.py"
 if [ ! -f "$check" ]; then
-  # Copied install, outside this repo's clone: nothing to protect.
-  exit 0
+  git config --local privateNames.file >/dev/null 2>&1 || exit 0
+  check="$(git rev-parse --show-toplevel)/scripts/private-names-check.py"
 fi
 
 for py in python3 python; do
