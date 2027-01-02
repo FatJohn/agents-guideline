@@ -8,6 +8,7 @@
 
 ## 2027-01-02
 
+- **寫給 verifier 的 brief 要交代沒送驗的上游驗收條件**（#280）：本 session 收到的 brief 與它指向的票裡，講產出內容或實際執行結果的條件沒列進驗收條件時，逐條一句寫原因與去向；流程步驟與等使用者確認的不必列，delta 輪只寫有變的。Claude 端在 handoff skill 的 brief 卡，Codex 端在 `delegation-templates.md` 的一般與高風險驗收模板。無需動手。
 - **每個 PR 與每次 push 到 main 都會自動跑本 repo 的測試**（#279）：新增 workflow `.github/workflows/tests.yml`，在 macOS runner 跑專案規格「測試」段的三組指令，只改文件的 PR 也照跑。目前不是必過檢查，紅了仍能 merge。無需動手。
 - **在任何目錄用 `gh` 寫本 repo 的 issue 與 PR，都會擋非公開專案真名**（#278）：`block-gh-private-names.sh` 原本只在設了名單的 clone 裡檢查，現在目標（`-R`、`GH_REPO`、issue 或 PR 的網址）是本 repo 就用本 repo 的名單檢查，在私有專案或非 git 目錄裡也一樣；指令裡任何地方出現本 repo 的 `owner/repo`（明確的本機路徑除外）也會檢查。其他寫到別的 repo 的指令不受影響。仍不檢查：在別的目錄裡、目標的 owner/repo 執行前讀不到且指令沒完整寫出本 repo 名稱，以及複本安裝時的別的目錄。已登記這支 hook 的 symlink 安裝 pull 後即生效。
 - **常駐檔與共用 skill 本文超過大小上限時測試會變紅**（#276）：兩平台的入口、路由卡、`judgment.md` 條數、本機事實檔與每份共用 skill 本文的上限都記在 `tests/size-ceilings.json`，超過、或新 skill 沒登記就失敗；做法是先日落審查降回去，或調高並寫一行理由（入口、路由卡、judgment 調高要先問使用者）。Claude 入口目前已超標，凍結在現在的大小，由 #263 處理。只影響在本 repo 改規則的 session，無需動手。

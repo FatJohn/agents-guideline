@@ -49,20 +49,20 @@ rg -n 'buildUponDefaultConfig|allRules|config.setFrom' build.gradle.kts
 
 | 散文規則 | 守門 | 分類備註 |
 |---|---|---|
-| 不用 `!!` | detekt `UnsafeCallOnNullableType`（預設開） | 沒裝 detekt 時 `rg -n -g '*.kt' '[\w)\]]!!'`，字串內的 `!!` 會誤命中 |
+| 不用 `!!` | detekt `UnsafeCallOnNullableType`（預設開） | 沒裝 detekt 時 `rg -n -g '*.kt' '[\w)\]]!!' .`，字串內的 `!!` 會誤命中 |
 | 不寫魔術數字 | detekt `MagicNumber`（預設開） | |
 | 巢狀深度、函式長度、類別太大 | detekt `NestedBlockDepth`（4）、`LongMethod`（60）、`TooManyFunctions`（11）、`LargeClass`、`ComplexCondition`（4） | 門檻寫在 config，規則文字只留來源 |
 | 不用 wildcard import | ktlint `standard:no-wildcard-imports`、detekt `WildcardImport` | 兩者都預設開 |
 | 不留未用 import | ktlint `no-unused-imports`（1.7.0 起預設關）、detekt `UnusedImports`（預設關） | 常見「以為有擋」的形狀 |
 | 行寬 | ktlint `standard:max-line-length`、detekt `MaxLineLength` | 二選一 |
 | 命名 | ktlint `standard:function-naming`、detekt `FunctionNaming`／`ClassNaming` | Composable 要設 `ktlint_function_naming_ignore_when_annotated_with=Composable` |
-| 不用 `GlobalScope` | detekt `GlobalCoroutineUsage`（**預設關**） | 或 `rg -n -g '*.kt' '\bGlobalScope\b'` |
+| 不用 `GlobalScope` | detekt `GlobalCoroutineUsage`（**預設關**） | 或 `rg -n -g '*.kt' '\bGlobalScope\b' .` |
 | 不用 `runBlocking`、`print`／`println` | detekt `ForbiddenMethodCall`（預設關；預設 methods 已含 `kotlin.io.print`／`println`，`runBlocking` 要自己加，未實跑） | |
 | 不吞例外 | detekt `SwallowedException`、`TooGenericExceptionCaught`、`EmptyCatchBlock`、`PrintStackTrace`（預設開） | |
 | 少用 `lateinit` | detekt `LateinitUsage`（**預設關**） | |
 | `TODO`／`FIXME` 要帶票號 | detekt `ForbiddenComment`（預設 `FIXME:`、`STOPSHIP:`、`TODO:`）；Android Lint `StopShip`（預設關） | |
 | UI 字串不寫死 | Android Lint `HardcodedText`、`SetTextI18n` | |
-| 用 Timber 不用 `Log` | Timber 隨附 `LogNotTimber`（不在 `--show`）；Android Lint `LogConditional`（預設關） | 或 `rg -n -g '*.kt' 'Log\.(d|v|i|w|e|wtf)\('`，`Timber.d(` 不命中 |
+| 用 Timber 不用 `Log` | Timber 隨附 `LogNotTimber`（不在 `--show`）；Android Lint `LogConditional`（預設關） | 或 `rg -n -g '*.kt' 'Log\.(d|v|i|w|e|wtf)\(' .`，`Timber.d(` 不命中 |
 | Cursor／資源要釋放 | Android Lint `Recycle` | |
 | 清未用資源、過時 SDK_INT 判斷 | Android Lint `UnusedResources`、`ObsoleteSdkInt` | |
 | 權限要先檢查 | Android Lint `MissingPermission` | |
