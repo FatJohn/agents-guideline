@@ -4,6 +4,9 @@
 # No real simulator, AVD or system image is touched: HOME, SDK, AVD and state dirs are in a temp dir.
 SIM=${1:-$(cd "$(dirname "$0")" && pwd)/../global/shared/skills/mobile-simulator/scripts/sim.sh}
 [ "$(uname)" = Darwin ] || { echo "SKIP: macOS only"; echo "failures=0"; exit 0; }
+# sim.sh takes the nearest claude/codex ancestor as the session; without one (CI) every call would
+# count as a new session, so run the assertions under a parent process of that name.
+[ -n "${SIM_TEST_PARENT-}" ] || SIM_TEST_PARENT=1 exec -a claude bash -c 'bash "$@"; exit $?' _ "$0" "$@"
 fail=0
 ok(){ if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=$((fail+1)); fi; }
 has(){ case "$2" in *"$3"*) echo "PASS $1" ;; *) echo "FAIL $1: [$2] lacks [$3]"; fail=$((fail+1)) ;; esac; }
