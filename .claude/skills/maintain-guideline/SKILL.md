@@ -51,6 +51,10 @@ description: 修改本工作系統本身時使用——`global/**`（入口、ju
 **新增或修改 skill／agent／rubric 檔時多一步**：在 repo 加檔不等於任何機器已安裝。新 skill 要補進 `<REPO>/docs/install.md` 的安裝清單與 `<REPO>/scripts/sync-profile.py` 的 `SHARED_SKILLS`；Codex agent TOML 跑 `sync-codex-agents.py --apply`（既有差異加 `--update`），read-back 實體檔 bytes。漏掉這步，規則會指向一個叫不出來的名字。
 **新增或修改 skill 的 `description` 時再多一步**：用 `claude -p` 各跑 2 句該觸發、2 句近似但不該觸發的任務描述，以 `--output-format stream-json` 的輸出有無 `Skill` 工具呼叫判定載入，不憑回覆內容猜（Claude Code 容易 under-trigger，該用沒用比誤觸發常見）；只改說明正文不改 description 的不必跑。
 **複本安裝的機器還要多一步**：平常改完即時生效的檔也要跑 `python <REPO>/scripts/sync-profile.py --apply --update`；否則 repo 改了、跑起來的還是舊的，兩邊都不報錯，`git status` 也乾淨。
+**新增或擴充 hook、腳本、測試去判定某條規則時多一步**：同一次修改刪掉 skill、docs、常駐檔裡重述該判定條件的文字，不留到下一輪。
+- **留下的只有三種**：何時叫用那個檢查、怎麼讀它的輸出、機器判不了的判斷。其餘沒刪的逐段在 PR 描述寫理由。
+- **刪之前**：那個檢查要實跑擋下過一次並附輸出（`<REPO>/global/shared/rules/judgment.md` 9「放寬防線要實跑證據」），沒有就不刪，運作、風險、權限類的防線也不例外；再照 `<REPO>/docs/skill-ablation.md` 對照實跑新舊兩版，行為沒變差才刪，變差的還原。只搬走事故經過或日期、不動行為指示的修改不必對照實跑。
+- **權限不放寬**：要刪的文字在 §1 標「先問」的檔裡時先問；刪併清單照 §5 末條先列給使用者確認；刪 `judgment.md`、`docs/dispatch.md`、路由卡的判準仍受 §5「觸發條件只有兩種」約束。還沒得到同意的段落先不刪，在 PR 描述列為待刪。
 **行為變更要記進 `<REPO>/CHANGELOG.md`**：PR 改到下列任一項就必記：規則（入口、judgment、route card、`docs/dispatch.md`、`global/codex/rules/`）、skill、agent 合約、rubric、hook、使用者會執行的腳本（`scripts/`）、安裝步驟或設定片段，或 merge 後使用者要動手（改設定、重跑腳本、重掛監看）。純措辭、量測報告、`docs/lessons.md`、內部重構不記。時點：開 PR 拿到編號之後、轉 ready 或請使用者 merge 之前，在同一個 branch 加一筆到當天的日期段（沒有就新開，新的在上）。每筆一兩句，寫改了什麼行為、使用者要做什麼、PR 編號。
 
 ### 本機設定安全
@@ -91,7 +95,7 @@ description: 修改本工作系統本身時使用——`global/**`（入口、ju
 - **新增、改寫或刪除 `global/shared/rules/judgment.md`、`docs/dispatch.md`、`global/claude/route-card.md` 的判準內容，觸發條件只有兩種**：(1) 使用者直接要求**修改判準**——只要求 review 不算，使用者對其中某項說「改」才算該項觸發；(2) `docs/lessons.md` 出現新條目，且寫明情境發生在**本 repo 以外的專案 session**（本 repo 自身工作的教訓標 `[agents-guideline]`，依 §3 踩第二次才算觸發）。主動 review 或瘦身掃描這類沒有事故在前的「可以更好」登記為候選：標題前綴 `candidate:` 開 GitHub issue，開之前先 `gh issue list -R FatJohn/agents-guideline --search 'candidate:'` 查重，已有就補在該 issue 下，不進 judgment。
   **不受本條限制**：(a) 已觸發修改的驗收輪次中 verifier 的發現，照 `<REPO>/global/shared/rules/judgment.md` 7『驗收的停止端』處理；(b) 搬移或改名後的路徑更新與斷鏈修正（§6）；(c) `hosts` 的事實更新。本條只管要不要開一輪修改，不管已開的那一輪怎麼收。
 - **日落條款**：多數規則在補償當代模型的弱點（context 上限、自驗偏誤、記憶斷裂）。發現某條「不寫模型也自然做得到」就提案刪除：講風格偏好或通用做事方法的日落，講這個環境具體 gotcha 的保留。
-- **對照強制表 `<REPO>/docs/rule-enforcement.md` 的兩個方向**：(1) 規則還在、表上標「注入文字」或「按需文字」、又被重複違反（門檻同 §3：同一類錯第二次），就在同一次修改照 §3 的順序升到更強的一層，並改該列；(2) 規則對應的錯已經被 hook、腳本、測試或設定擋住，就提案刪掉那段文字，刪之前要有那一層實跑擋下的輸出（`<REPO>/global/shared/rules/judgment.md` 9「放寬防線要實跑證據」），並照下一條比對資訊量。兩個方向動到常駐判準時，仍受上面「觸發條件只有兩種」與 §1 權限約束。
+- **對照強制表 `<REPO>/docs/rule-enforcement.md` 的兩個方向**：(1) 規則還在、表上標「注入文字」或「按需文字」、又被重複違反（門檻同 §3：同一類錯第二次），就在同一次修改照 §3 的順序升到更強的一層，並改該列；(2) 規則對應的錯已經被 hook、腳本、測試或設定擋住、文字卻還在，就提案刪掉那段文字；留哪幾種、刪之前要什麼證據、先問誰，照 §2「新增或擴充 hook、腳本、測試去判定某條規則時多一步」，並照下一條比對資訊量。兩個方向動到常駐判準時，仍受上面「觸發條件只有兩種」與 §1 權限約束。
 - **判定「這段是重複副本」而要刪掉它之前，逐項比對兩邊的資訊量**：用 `rg` 確認被刪的每個關鍵詞在別處仍有命中才動手。**零命中就是未涵蓋**，沒有「語意已被別處涵蓋」這個自行判斷的例外——要嘛併回 canonical，要嘛明說這個入口是刻意放棄的。併回要落在**語意同一邊**：把「整包委派出去」的入口併進「請它給第二意見」是靜默收窄；判定方法是併回後原條目授權的動作還讀不讀得出來。
 - 瘦身是「搬移與合併」不是「重寫」；整檔重寫需使用者同意，刪併清單先列給使用者確認。
 
