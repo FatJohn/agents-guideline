@@ -12,6 +12,16 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/block-gh.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 clone=$tmp/clone
+# The check falls back to the list of the checkout it is in: run a copy in a throwaway checkout, so that the
+# real list is never read. That checkout has no list until the last section.
+home=$tmp/home
+check=$(dirname "$HOOK")/../../../scripts/private-names-check.py
+[ -f "$check" ] || check=$(dirname "$0")/../scripts/private-names-check.py
+git init -q "$home"
+git -C "$home" remote add origin https://github.com/acme/widgets.git
+mkdir -p "$home/global/claude/hooks" "$home/scripts"
+cp "$HOOK" "$home/global/claude/hooks/hook.sh" && cp "$check" "$home/scripts/private-names-check.py" || exit 1
+HOOK=$home/global/claude/hooks/hook.sh
 printf '# comment\n\nacme-secret\nZebra Widget\n' > "$tmp/names.txt"
 git init -q "$clone"
 git -C "$clone" remote add origin git@github.com:acme/widgets.git
@@ -155,6 +165,96 @@ t 0 'clone without a list' 'gh issue create -t ok -b acme-secret' "$tmp/nolist"
 t 0 'command quoted in a search' "rg 'gh issue create --body acme-secret' docs"
 t 0 'command quoted in a heredoc' $'cat > x.md <<\'EOF\'\ngh issue create --body acme-secret\nEOF'
 t 0 'not a gh command' 'echo acme-secret'
+
+# From other directories: the list is the one of the checkout the hook is in.
+other=$tmp/other
+plain=$tmp/plain
+mkdir "$plain"
+git init -q "$other"
+git -C "$other" remote add origin git@github.com:other/repo.git
+here='-t ok -b acme-secret'
+t 0 'other clone, no list on this machine' "gh issue create -R acme/widgets $here" "$other"
+t 0 'not a git repo, no list on this machine' "gh issue create -R acme/widgets $here" "$plain"
+git -C "$home" config privateNames.file "$tmp/names.txt"
+t 2 'other clone, -R' "gh issue create -R acme/widgets $here" "$other" 'body line 1 (list entry line 3)'
+t 2 'other clone, -R with a URL' "gh pr create --repo https://github.com/Acme/Widgets $here" "$other"
+t 2 'other clone, GH_REPO before the command' "GH_REPO=acme/widgets gh issue create $here" "$other" 'body line 1'
+t 2 'other clone, exported GH_REPO' "export GH_REPO=acme/widgets; gh issue create $here" "$other" 'body line 1'
+GH_REPO=acme/widgets t 2 'other clone, GH_REPO in the environment' "gh issue create $here" "$other" 'body line 1'
+t 2 'other clone, issue URL' 'gh issue comment https://github.com/acme/widgets/issues/3 -b acme-secret' "$other" 'body line 1'
+t 2 'other clone, PR URL' 'gh pr review https://github.com/acme/widgets/pull/3 -cb acme-secret' "$other" 'body line 1'
+t 2 'not a git repo, -R' "gh issue create -R acme/widgets $here" "$plain" 'body line 1'
+t 2 'another clone of this repo without a list' "gh issue create $here" "$tmp/nolist" 'body line 1'
+t 2 'other clone, unreadable body' 'gh issue create -R acme/widgets -t ok -b "$(make-notes)"' "$other" 'cannot be read'
+t 2 'other clone, -R from a loop' "for r in acme/widgets other/repo; do gh issue create -R \$r $here; done" "$other" 'body line 1'
+t 2 'other clone, URL from a loop' 'for u in other/repo acme/widgets; do gh issue comment https://github.com/$u/issues/3 -b acme-secret; done' "$other" 'body line 1'
+t 2 'other clone, -R that may be this repo' "R=other/repo; [ -n \"\$X\" ] && R=acme/widgets; gh issue create -R \$R $here" "$other" 'body line 1'
+W=https://github.com/acme/widgets O=https://github.com/other/repo
+for f in 'pr review --approve' 'pr review -a' 'pr review --request-changes' 'pr comment --edit-last' 'pr close -d'; do
+  t 2 "other clone, URL after $f" "gh $f $W/pull/3 --body acme-secret" "$other"
+  t 0 "other clone, its own URL after $f" "gh $f $O/pull/3 --body acme-secret" "$other"
+done
+t 2 'other clone, URL with an unreadable number' "N=\$(pick); gh issue comment $W/issues/\$N -b acme-secret" "$other" 'body line 1'
+t 2 'other clone, URL then a number' "for u in $O/issues/3 $W/issues/3; do gh issue comment \$u -b acme-secret; done" "$other"
+t 2 'number then URL of another repo' "for u in 3 $O/issues/3; do gh issue comment \$u -b acme-secret; done"
+t 2 'URL of another repo then a number' "for u in $O/issues/3 3; do gh issue comment \$u -b acme-secret; done" "$home"
+t 2 'number or URL of another repo' "U=3; [ -n \"\$X\" ] && U=$O/issues/3; gh issue comment \$U -b acme-secret"
+t 2 'other clone, -R from a loop over output' "for r in \$(echo other/repo acme/widgets); do gh issue create -R \$r $here; done" "$other"
+P='w=widgets; gh issue'
+t 0 'other clone, this repo only as --parent' "$P create --parent https://github.com/acme/\$w/issues/3 $here" "$other"
+t 0 'other clone, this repo only as --parent of an edit' "$P edit 3 --parent https://github.com/acme/\$w/issues/3 -b acme-secret" "$other"
+# Every way to give the target, with every source of its value. \$r holds owner/name.
+for target in 'gh issue create -R $r' 'gh issue create -R$r' 'gh issue create --repo $r' 'gh issue create --repo=$r' \
+  'GH_REPO=$r gh issue create' 'env GH_REPO=$r gh issue create' 'export GH_REPO=$r; gh issue create' \
+  'gh issue comment https://github.com/$r/issues/3' 'gh pr review --approve https://github.com/$r/pull/3'; do
+  for list in 'acme/widgets other/repo' 'other/repo acme/widgets' '$(echo other/repo acme/widgets)'; do
+    t 2 "other clone, $target, r in $list" "for r in $list; do $target -b acme-secret; done" "$other" 'body line 1'
+  done
+  t 2 "other clone, $target, name in two parts" "for n in repo widgets; do r=acme/\$n; $target -b acme-secret; done" "$other"
+  t 2 "other clone, $target, may be this repo" "r=other/repo; [ -n \"\$X\" ] && r=acme/widgets; $target -b acme-secret" "$other"
+  t 0 "other clone, $target, other repos only" "for r in other/repo third/repo; do $target -b acme-secret; done" "$other"
+done
+t 2 'other clone, arguments in an array' "args=(-R acme/widgets $here); gh issue create \"\${args[@]}\"" "$other"
+t 2 'other clone, a variable after the URL' "gh pr comment --edit-last $W/pull/3 \$EXTRA -b acme-secret" "$other"
+t 2 'other clone, its own repo, text names this repo' 'gh issue create -t ok -b "acme-secret, see acme/widgets#3"' "$other"
+t 0 'other clone, its own repo, clean text names this repo' 'gh issue create -t ok -b "see acme/widgets#3"' "$other"
+t 0 'other clone, its own repo, this repo as a local path' "cat ~/src/acme/widgets/a /src/acme/widgets/b; gh issue create $here" "$other"
+for name in acme/widgets-old acme/widgets2 acme/widgets.io https://github.com/acme/widgets.io/issues/3 \
+  my-acme/widgets https://github.com/my-acme/widgets/issues/3; do
+  t 0 "other clone, its own repo, longer name $name" "gh issue create $here -l $name" "$other"
+done
+for path in '~/ghq/github.com/acme/widgets' '$HOME/acme/widgets' '"${HOME}/acme/widgets"' ../acme/widgets ./acme/widgets F=/src/acme/widgets/a; do
+  t 0 "other clone, its own repo, local path $path" "ls $path; gh issue create $here" "$other"
+done
+# Ways to name this repo that are not parsed: naming it is enough.
+for target in '-R ${R:-acme/widgets}' '-R "${R:-acme/widgets}"' '-R ${R-github.com/acme/widgets}' '-R "$HOST"/acme/widgets' \
+  '-R ${HOST}/acme/widgets' '-R ${R:-https://github.com/acme/widgets.git}' '-R ${R:-HTTPS://GitHub.com/Acme/Widgets}'; do
+  t 2 "other clone, $target" "gh issue create $target $here" "$other" 'body line 1'
+done
+t 2 'not a git repo, -R with a default' "gh issue create -R \"\${R:-acme/widgets}\" $here" "$plain"
+t 2 'other clone, GH_REPO with a default' "GH_REPO=\${R:-acme/widgets} gh issue create $here" "$other"
+t 2 'other clone, -R from printf' "for r in \$(printf 'other/repo\\nacme/widgets\\n'); do gh issue create -R \$r $here; done" "$other"
+t 2 'other clone, -R from while read' "printf 'other/repo\\nacme/widgets\\n' | while read r; do gh issue create -R \$r $here; done" "$other"
+for flag in '-R=$r' '-dR$r' '-dR=$r'; do
+  t 2 "other clone, $flag, name in two parts" "w=widgets; for r in other/repo acme/\$w; do gh pr create $flag $here; done" "$other"
+done
+printf 'unrelated\n' > "$tmp/other-names.txt"
+git -C "$other" config privateNames.file "$tmp/other-names.txt"
+t 2 'other clone with its own list, -R from a loop' "for r in other/repo acme/widgets; do gh issue create -R \$r $here; done" "$other"
+t 2 'other clone with its own list, -R that may be this repo' "R=other/repo; [ -n \"\$X\" ] && R=acme/widgets; gh issue create -R \$R $here" "$other" 'body line 1'
+t 0 'other clone with its own list, its own repo' "gh issue create $here" "$other"
+git -C "$other" config --unset privateNames.file
+t 0 'other clone, clean body' 'gh issue create -R acme/widgets -t ok -b fine' "$other"
+t 0 'other clone, its own repo' "gh issue create $here" "$other"
+t 0 'other clone, its own repo by -R' "gh issue create -R other/repo $here" "$other"
+t 0 'other clone, its own repo by URL' 'gh issue comment https://github.com/other/repo/issues/3 -b acme-secret' "$other"
+t 0 'other clone, its own repo, unreadable body' 'gh pr create --fill' "$other"
+t 0 'other clone, a third repo' "gh issue create -R third/repo $here" "$other"
+t 0 'other clone, unreadable -R' "gh issue create -R \"\$NOT_SET\" $here" "$other"
+t 0 'not a git repo, no target' "gh issue create $here" "$plain"
+git -C "$home" remote remove origin
+t 0 'not a git repo, no target, checkout without an origin' "gh issue create $here" "$plain"
+git -C "$home" config --unset privateNames.file
 
 mv "$tmp/names.txt" "$tmp/gone.txt"
 t 0 'list file missing' 'gh issue create -t ok -b acme-secret'

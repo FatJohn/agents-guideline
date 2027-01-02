@@ -5,11 +5,13 @@
 modified, renamed or type-changed file in the index; `message <file>`
 (commit-msg) scans the commit message; `gh` reads a Claude Code PreToolUse JSON
 on stdin (global/claude/hooks/block-gh-private-names.sh) and scans the title and
-body that a Bash command is about to send to this clone's origin repo. A text
-that only exists once the command runs cannot be scanned and is blocked; `gh`
-exits 3 for a block so that a crash is never taken for one. The name list is kept outside the repo,
-one string per line, matched case-insensitively; its path comes from
-`git config privateNames.file`. When that is unset or the file is missing the
+body that a Bash command is about to send to this repo, from any directory: a
+target that is not the origin of the directory it runs in is compared with the
+origin of the checkout this script is in, and that checkout's list is used. A
+text that only exists once the command runs cannot be scanned and is blocked;
+`gh` exits 3 for a block so that a crash is never taken for one. The name list
+is kept outside the repo, one string per line, matched case-insensitively; its
+path comes from `git config privateNames.file`. When that is unset or the file is missing the
 check passes with a one-line notice, because clones without the list must still
 be able to commit. Output names list entries only by line number, never by text.
 """
@@ -25,6 +27,7 @@ from pathlib import Path
 
 TAG = "private-names"
 CONFIG_KEY = "privateNames.file"
+CHECKOUT = Path(__file__).resolve().parent.parent
 # `git commit -v` appends the diff below this line; git strips it before committing.
 SCISSORS = "# ------------------------ >8 ------------------------"
 
@@ -310,6 +313,11 @@ ACTIONS = {"issue": ISSUE_ACTIONS, "pr": ISSUE_ACTIONS | {"review", "revert"}}
 TEXT_FLAGS = {"--title": "title", "-t": "title", "--body": "body", "-b": "body", "--body-file": "file", "-F": "file",
               "--repo": "repo", "-R": "repo"}
 URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/\d+")
+REPO_URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/")  # the number may be unreadable
+# A path from the start of a word to the end of the searched text.
+LOCAL_PATH = re.compile(r"""(?:^|[\s=;|&(<>])['"]?(?:\.\.?|~[\w.-]*|\$HOME|\$PWD|\$\{HOME\}|\$\{PWD\})?/[^\s'"`=;|&()<>]*\Z""")
+# The first part of a longer owner name; `${R-` and `\n` before an owner are not.
+LONGER_OWNER = re.compile(r"""(?:^|[\s'"=/@:])[A-Za-z0-9][\w.-]*\Z""")
 NOT_TEXT = re.compile(r"(?:-R|--repo)[ =]\S+|GH_REPO=\S+|(?:~|\$\w+|\$\{\w+\}|\.{1,2})?/[^\s'\"`;]*")
 CANNOT_READ = "cannot be read before the command runs"
 
@@ -317,6 +325,23 @@ CANNOT_READ = "cannot be read before the command runs"
 def repo_key(value: str) -> str:
     """owner/name in lower case, from a remote URL or a --repo value."""
     return "/".join(re.split(r"[/:]", value.strip().rstrip("/").removesuffix(".git"))[-2:]).lower()
+
+
+def target_key(value: str) -> str:
+    """repo_key of an issue or PR URL or a --repo value. Each loop value after the first still has its NAME=, --repo= or -R in front."""
+    return repo_key(re.split("/(?:issues|pull)/", re.sub(r"^(?:[^:/]*=|-\w*?R)", "", value))[0])
+
+
+def names_repo(command: str, key: str) -> bool:
+    """Whether owner/name stands anywhere in the command. Only what is certainly something else is left out: a longer
+    name, and a path from /, ~, ., $HOME or $PWD. Anything in doubt counts."""
+    found = re.finditer(rf"{re.escape(key)}(?![\w-]|\.(?!git\b)\w)", command, re.I)
+    return any(not any(other.search(command, 0, m.start()) for other in (LOCAL_PATH, LONGER_OWNER)) for m in found)
+
+
+def origin_key() -> str:
+    remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout
+    return repo_key(remote)
 
 
 class Shell:
@@ -536,6 +561,7 @@ class Shell:
     def gh(self, cmd: Command, words: list[tuple[str, bool]], local: dict) -> None:
         flags: list[tuple[str, tuple[str, bool]]] = []
         plain: list[str] = []
+        after_flags: list[str] = []
         unread = any("\0many" in text for text, _ in words)
         i, after_flag = 0, False
         while i < len(words):
@@ -544,6 +570,8 @@ class Shell:
             if not text.startswith("-") or text == "-":
                 if not after_flag or len(plain) < 2 and text in {*ACTIONS, *ACTIONS["pr"]}:
                     plain.append(text)
+                else:
+                    after_flags.append(text)
                 after_flag = False
                 continue
             action = plain[1] if len(plain) > 1 else ""
@@ -569,10 +597,17 @@ class Shell:
         if not plain or plain[0] not in ACTIONS or not ACTIONS[plain[0]] & set(plain[1:2]):
             return
         repos = [v for k, v in flags if k == "repo"][-1:]
+        given = repos[:]
         repos = repos or [(m[1], True) for m in map(URL.match, plain[2:3]) if m]
         env = local.get("GH_REPO") or self.vars.get("GH_REPO") or (os.environ.get("GH_REPO", ""), True)
         repos = repos or [env] * bool(env[0])
-        names = self.names_for(repos[0] if repos else None)
+        # Every repo this may write to; "" is the origin of the current directory. A word holds several values
+        # after a loop or an uncertain assignment, and a URL after a flag may be that flag's value or the target.
+        targets = " ".join(plain[2:] or after_flags * (plain[1] not in ("create", "new"))).split()
+        maybe = set(map(target_key, targets))
+        if given or not plain[2:] or not all(map(REPO_URL.match, targets)):
+            maybe |= set(map(target_key, (given or [env])[0][0].split() or [""]))
+        names = self.names_for(repos[0] if repos else None, maybe)
         if names is None:
             return
         found = []
@@ -592,17 +627,27 @@ class Shell:
         rest = NOT_TEXT.sub("", self.raw)
         self.findings += found or [f"  command line {n} (list entry line {entry})" for n, entry in hits(rest, names)]
 
-    def names_for(self, repo: tuple[str, bool] | None) -> list[tuple[int, str]] | None:
-        """The name list of the first possible directory whose origin is the target, or None."""
+    def names_for(self, repo: tuple[str, bool] | None, maybe: set[str]) -> list[tuple[int, str]] | None:
+        """The name list of the first possible directory whose origin is the target, plus the one of
+        CHECKOUT when its origin may be a target or the command names it anywhere; None without either."""
+        names, origins = None, set()
         for base in filter(os.path.isdir, reversed(self.dirs)):
             os.chdir(base)
-            remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout
-            if repo and repo[1] and repo_key(repo[0]) != repo_key(remote):
+            origin = origin_key()
+            origins.add(origin)
+            if names is not None or repo and repo[1] and repo_key(repo[0]) != origin:
                 continue
             path = list_path()
             if path is not None:
-                return load_names(path)
-        return None
+                names = load_names(path)
+        os.chdir(CHECKOUT)
+        origin = origin_key()
+        # Naming this repo is enough: a way of giving the target that this class misreads must not pass unnoticed.
+        if origin and (origin in (maybe | origins if "" in maybe else maybe) or names_repo(self.raw, origin)):
+            path = list_path()
+            if path is not None:
+                names = list(dict.fromkeys([*(names or []), *load_names(path)]))
+        return names
 
 
 def check_gh(raw: bytes) -> int:
