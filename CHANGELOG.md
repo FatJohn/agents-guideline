@@ -8,6 +8,7 @@
 
 ## 2027-01-02
 
+- **每個 PR 與每次 push 到 main 都會自動跑本 repo 的測試**（#279）：新增 workflow `.github/workflows/tests.yml`，在 macOS runner 跑專案規格「測試」段的三組指令，只改文件的 PR 也照跑。目前不是必過檢查，紅了仍能 merge。無需動手。
 - **在任何目錄用 `gh` 寫本 repo 的 issue 與 PR，都會擋非公開專案真名**（#278）：`block-gh-private-names.sh` 原本只在設了名單的 clone 裡檢查，現在目標（`-R`、`GH_REPO`、issue 或 PR 的網址）是本 repo 就用本 repo 的名單檢查，在私有專案或非 git 目錄裡也一樣；指令裡任何地方出現本 repo 的 `owner/repo`（明確的本機路徑除外）也會檢查。其他寫到別的 repo 的指令不受影響。仍不檢查：在別的目錄裡、目標的 owner/repo 執行前讀不到且指令沒完整寫出本 repo 名稱，以及複本安裝時的別的目錄。已登記這支 hook 的 symlink 安裝 pull 後即生效。
 - **常駐檔與共用 skill 本文超過大小上限時測試會變紅**（#276）：兩平台的入口、路由卡、`judgment.md` 條數、本機事實檔與每份共用 skill 本文的上限都記在 `tests/size-ceilings.json`，超過、或新 skill 沒登記就失敗；做法是先日落審查降回去，或調高並寫一行理由（入口、路由卡、judgment 調高要先問使用者）。Claude 入口目前已超標，凍結在現在的大小，由 #263 處理。只影響在本 repo 改規則的 session，無需動手。
 - **修改本制度時，檢查接手一條規則就要同一次刪掉重述它的文字**（#274）：`maintain-guideline` 的標準修改流程多一步，新增或擴充 hook、腳本、測試去判定規則時適用；只留何時叫用、怎麼讀輸出、機器判不了的判斷，其餘沒刪的在 PR 寫理由。刪之前照新增的 `docs/skill-ablation.md` 用 `claude -p` 比對新舊兩版，行為變差就還原。「先問使用者」的權限不變。只影響在本 repo 改規則的 session，無需動手。
