@@ -1,0 +1,18 @@
+{
+  "global/claude/CLAUDE.md": {"max": 2500, "unit": "bytes", "reason": "沿用維護協議原本的門檻；調高先問使用者", "known_over": {"size": 3223, "issue": "https://github.com/FatJohn/agents-guideline/issues/263"}},
+  "global/claude/route-card.md": {"max": 3500, "unit": "bytes", "reason": "沿用維護協議原本的門檻；調高先問使用者"},
+  "global/shared/rules/judgment.md": {"max": 15, "unit": "entries", "reason": "沿用維護協議原本的條數上限；調高先問使用者"},
+  "global/shared/hosts/macos.md": {"max": 3683, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/hosts/windows.md": {"max": 2297, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/agent-rules/SKILL.md": {"max": 11097, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/create-pr/SKILL.md": {"max": 24267, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/git-commit/SKILL.md": {"max": 4990, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/handoff/SKILL.md": {"max": 25904, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/k8s-manifest-review/SKILL.md": {"max": 12147, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/layer-audit/SKILL.md": {"max": 6115, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/mobile-simulator/SKILL.md": {"max": 3194, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/ticket-format/SKILL.md": {"max": 12163, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/verify-recipes/SKILL.md": {"max": 7690, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/worktree-session/SKILL.md": {"max": 49768, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"},
+  "global/shared/skills/writing-principles/SKILL.md": {"max": 26546, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小"}
+}
