@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -143,7 +144,9 @@ class CodexExitFixture(unittest.TestCase):
         if command[:2] == ["ps", "-axo"]:
             return 0, f"123 codex codex -C {self.worktree} -c shell_environment_policy.set.ORCA_TERMINAL_HANDLE='{self.target}'\n", ""
         if command[:2] == ["ps", "-p"]:
-            return 0, "Sat Dec 26 22:30:53 2026\n", ""
+            # ps 印的是本地時間；寫死字串只在 +08:00 的機器上對得上 transcript 的 timestamp。
+            started = datetime.fromisoformat("2026-12-26T22:30:53+08:00").astimezone()
+            return 0, started.strftime("%a %b %d %H:%M:%S %Y\n"), ""
         if command[:2] == ["lsof", "-a"]:
             if "-d" not in command:
                 lock = self.thread_locks / f"{self.process_lock_id}.lock"
