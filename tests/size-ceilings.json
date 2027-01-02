@@ -1,7 +1,7 @@
 {
-  "global/claude/CLAUDE.md": {"max": 2500, "unit": "bytes", "reason": "沿用維護協議原本的門檻；調高先問使用者", "known_over": {"size": 3223, "issue": "https://github.com/FatJohn/agents-guideline/issues/263"}},
+  "global/claude/CLAUDE.md": {"max": 2486, "unit": "bytes", "reason": "2027-01-02 日落審查後的大小（#263）；調高先問使用者"},
   "global/claude/route-card.md": {"max": 3500, "unit": "bytes", "reason": "沿用維護協議原本的門檻；調高先問使用者"},
-  "global/codex/AGENTS.md": {"max": 4994, "unit": "bytes", "reason": "2027-01-02 起始值：落地當下的大小；調高先問使用者"},
+  "global/codex/AGENTS.md": {"max": 4958, "unit": "bytes", "reason": "2027-01-02 日落審查後的大小（#263）；調高先問使用者"},
   "global/shared/rules/judgment.md": {"max": 15, "unit": "entries", "reason": "沿用維護協議原本的條數上限；調高先問使用者"},
   "global/shared/hosts/macos.md": {"max": 1334, "unit": "bytes", "reason": "2027-01-02 事故經過搬到 docs/hosts-detail.md 後的大小（#263）"},
   "global/shared/hosts/windows.md": {"max": 2171, "unit": "bytes", "reason": "2027-01-02 事故經過搬到 docs/hosts-detail.md 後的大小（#263）"},
