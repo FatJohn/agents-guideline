@@ -1,4 +1,4 @@
-"""Run the shell-level assertions for global/claude/hooks/block-ci-edit.sh, global/claude/hooks/allow-git-c-projects.sh, global/claude/hooks/require-issue-session-model.sh, global/claude/hooks/block-adhoc-simulator.sh, global/claude/hooks/controller-context.sh, global/claude/hooks/context-size-nudge.sh, global/claude/hooks/clickup-doc-nudge.sh, global/claude/hooks/brief-writer-nudge.sh, global/claude/hooks/memory-size-nudge.sh, global/claude/hooks/orca-board-sync.sh global/claude/config/ripgreprc and global/shared/skills/mobile-simulator/scripts/sim.sh.
+"""Run the shell-level assertions for global/claude/hooks/block-ci-edit.sh, global/claude/hooks/allow-git-c-projects.sh, global/claude/hooks/require-issue-session-model.sh, global/claude/hooks/block-adhoc-simulator.sh, global/claude/hooks/block-gh-private-names.sh, global/claude/hooks/controller-context.sh, global/claude/hooks/context-size-nudge.sh, global/claude/hooks/clickup-doc-nudge.sh, global/claude/hooks/brief-writer-nudge.sh, global/claude/hooks/memory-size-nudge.sh, global/claude/hooks/orca-board-sync.sh global/claude/config/ripgreprc and global/shared/skills/mobile-simulator/scripts/sim.sh.
 
 The scripts under tests/ build synthetic input (hook stdin JSON, a throwaway
 fixture tree) and need no Claude Code or network.  They are wrapped here so
@@ -76,6 +76,20 @@ class BlockAdhocSimulatorHookTests(unittest.TestCase):
         self.assertEqual(count_lines(result.stdout, "FAIL"), 0, result.stdout)
         self.assertIn("failures=0", result.stdout)
         self.assertGreaterEqual(count_lines(result.stdout, "PASS"), 30, result.stdout)
+
+
+class BlockGhPrivateNamesHookTests(unittest.TestCase):
+    def test_hook_assertions_pass(self) -> None:
+        for tool in ("bash", "jq", "git"):
+            if shutil.which(tool) is None:
+                self.skipTest(f"{tool} is not on PATH")
+
+        result = run_script("test-block-gh-private-names.sh")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(count_lines(result.stdout, "FAIL"), 0, result.stdout)
+        self.assertGreaterEqual(count_lines(result.stdout, "PASS"), 112, result.stdout)
+        self.assertIn("failures=0", result.stdout)
 
 
 class MobileSimulatorScriptTests(unittest.TestCase):
