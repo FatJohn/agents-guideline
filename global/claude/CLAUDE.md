@@ -1,7 +1,5 @@
 # 全域入口（Claude Code）
 
-來源 `<REPO>/global/claude/CLAUDE.md`，symlink 裝在 `~/.claude/CLAUDE.md`；skill 在 `~/.claude/skills/<name>/`。回覆語言由 `settings.json` 的 `language` 承接（值在 `<REPO>/global/claude/settings.snippets.json`）；技術名詞與程式碼保持原文。
-
 @~/.claude/host-facts.md
 
 ## 邊界
@@ -15,23 +13,17 @@
 
 ## 路由
 
-skill 照寫出的全名叫用：不帶前綴的是本系統或內建，plugin 的寫成 `<plugin>:<name>`（例：`mattpocock-skills:grilling`）。
-
 | 情境 | 用什麼 |
 |---|---|
 | 開工前的 plan、驗收、fresh review、旁支查詢、驗收後修正、卡住要換路 | 先讀 `<REPO>/docs/dispatch.md` |
-| 建立暫存 clone、隔離建置或測試、清理驗證副本 | `handoff` skill §6「暫存驗證副本」 |
-| brief、回報、交接、收尾 | `handoff` skill |
+| brief、回報、交接、收尾；建立暫存 clone、隔離建置或測試、清理驗證副本（§6「暫存驗證副本」） | `handoff` skill |
 | commit／開 PR、寫 PR 描述／開票或改票的標題、描述 | `git-commit`／`create-pr`（不用 `mattpocock-skills:pr`）／`ticket-format` skill |
-| 開工建 worktree、盤點可做的票與票佇列、多個獨立 issue 分 session、使用者要求開新 session、清 worktree | `worktree-session` skill |
-| 寫或改長存文件、ADR | `writing-principles` skill |
-| 建立或稽核專案的 AGENTS.md／CLAUDE.md 程式碼規則 | `agent-rules` skill |
-| 寫或改程式碼的範圍、完成、證據、驗收狀態 | `~/.claude/rules/judgment.md` |
+| 開工建 worktree、盤點票、多個獨立 issue 分 session、使用者要求開新 session、清 worktree | `worktree-session` skill |
 | HTTP／port／hook 異常、除錯前 | `<REPO>/docs/debug-environment-first.md` |
 | 修改本系統 | 到 `<REPO>` 開工，讀其 `CLAUDE.md` |
 
 ## Bootstrap
 
-context 沒有「# 本機事實：」開頭的段落，或其 hostname 與 `hostname` 不符＝未裝或裝錯：`readlink ~/.claude/CLAUDE.md` 去掉 `/global/claude/CLAUDE.md` 即 `<REPO>`，照 `<REPO>/docs/new-host.md` 建 `global/shared/hosts/<key>.md`。
+context 沒有「# 本機事實：」開頭的段落，或其 hostname 與 `hostname` 不符＝未裝或裝錯：`readlink ~/.claude/CLAUDE.md` 去掉 `/global/claude/CLAUDE.md` 即 `<REPO>`，照 `<REPO>/docs/new-host.md` 建檔。
 
 優先權：使用者當下指示 → 專案規格 → 本系統 → skill 自我宣稱。
