@@ -38,11 +38,21 @@ class TakeoverTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         self.card = self.tmp / "card.md"
         self.card.write_text("# Handoff\n")
+        self.write_log(self.reply("claude-opus-5-6"))
+
+    def reply(self, model, **extra):
+        return json.dumps({"type": "assistant", "isSidechain": False, "message": {"model": model}, **extra})
+
+    def write_log(self, *lines, project="-r", sid="sid-0"):
+        d = self.tmp / "projects" / project
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{sid}.jsonl").write_text("\n".join(lines) + "\n")
+        return d / f"{sid}.jsonl"
 
     def run_script(self, scenario=OK, *extra, name="sub-ag-42", others=(), handle="term_me", orca=None, step=STEP,
-                   new="sub-ag-42(2)", cwd=None):
+                   new="sub-ag-42(2)", cwd=None, effort="medium"):
         for i, n in enumerate([name, *others]):
-            (self.sessions / f"{i}.json").write_text(json.dumps({"name": n, "cwd": "/started/elsewhere"}))
+            (self.sessions / f"{i}.json").write_text(json.dumps({"name": n, "cwd": "/started/elsewhere", "sessionId": f"sid-{i}"}))
         old = (name or "").removeprefix("【已交接】")
         self.prompt = (f"接手自 {old}，第一次回覆的第一行寫出這一句。請先讀交接卡 {self.card}。下一步：{step.rstrip('。')}。"
                        "授權不延續，需要時重新問使用者。")
@@ -53,6 +63,9 @@ class TakeoverTest(unittest.TestCase):
                    FAKE_ORCA_SCENARIO=str(self.tmp / "sc.json"), FAKE_ORCA_STATE=str(self.tmp / "state.json"),
                    FAKE_ORCA_LOG=str(self.tmp / "log"))
         env.pop("ORCA_TERMINAL_HANDLE", None)
+        env.pop("CLAUDE_EFFORT", None)
+        if effort is not None:
+            env["CLAUDE_EFFORT"] = effort
         if handle:
             env["ORCA_TERMINAL_HANDLE"] = handle
         p = subprocess.run([sys.executable, str(SCRIPT), "--worktree", str(cwd or self.repo), "--card", str(self.card), "--step", step, *extra],
@@ -66,13 +79,17 @@ class TakeoverTest(unittest.TestCase):
         return [(c[c.index("--terminal") + 1], c[c.index("--text") + 1]) for c in self.calls
                 if c[:2] == ["terminal", "send"] and "/rename" in c[c.index("--text") + 1]]
 
+    def launched_with(self):
+        argv = self.launched()[0]
+        return argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1]
+
     def launched(self):
         return [shlex.split(c[c.index("--command") + 1]) for c in self.calls if c[:2] == ["terminal", "create"]]
 
     def test_opens_confirms_then_renames_itself(self):
         p = self.run_script()
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertEqual(self.launched(), [["claude", "-n", "sub-ag-42(2)", "--model", "opus", "--effort", "medium", "--", self.prompt]])
+        self.assertEqual(self.launched(), [["claude", "-n", "sub-ag-42(2)", "--model", "claude-opus-5-6", "--effort", "medium", "--", self.prompt]])
         create = next(c for c in self.calls if c[:2] == ["terminal", "create"])
         self.assertIn("--focus", create)
         self.assertEqual(create[create.index("--worktree") + 1], f"path:{self.repo}")
@@ -194,7 +211,7 @@ class TakeoverTest(unittest.TestCase):
         self.assertEqual(p.returncode, 3, p.stdout)
         self.assertIn("新分頁起來後請使用者在本分頁打 /rename 【已交接】sub-ag-42", p.stdout)
         argv = shlex.split(p.stdout.split("|| fallback: ", 1)[1])
-        self.assertEqual(argv, ["cd", str(self.repo), "&&", "claude", "-n", "sub-ag-42(2)", "--model", "opus", "--effort", "medium", "--", self.prompt])
+        self.assertEqual(argv, ["cd", str(self.repo), "&&", "claude", "-n", "sub-ag-42(2)", "--model", "claude-opus-5-6", "--effort", "medium", "--", self.prompt])
 
     def test_no_orca_terminal_asks_the_user_to_rename(self):
         p = self.run_script(handle=None)
@@ -220,11 +237,60 @@ class TakeoverTest(unittest.TestCase):
         self.assertEqual(self.launched()[0][2], "sub-ag-sim(2)")
         self.assertEqual(self.renames(), [("term_me", "/rename 【已交接】模擬器啟動管理方案")])
 
+    def test_inherits_each_value_the_caller_left_out(self):
+        self.write_log(self.reply("claude-fable-5-2"))
+        cases = [((), ("claude-fable-5-2", "high")), (("--model", "sonnet"), ("sonnet", "high")),
+                 (("--effort", "low"), ("claude-fable-5-2", "low")), (("--model", "opus", "--effort", "max"), ("opus", "max"))]
+        for extra, want in cases:
+            with self.subTest(extra=extra):
+                for f in (self.tmp / "log", self.tmp / "state.json"):
+                    f.unlink(missing_ok=True)
+                p = self.run_script(OK, *extra, effort="high")
+                self.assertEqual((p.returncode, self.launched_with()), (0, want), p.stdout)
+                self.assertIn(f"model={want[0]} effort={want[1]} prompt=", p.stdout)
+                self.assertNotIn("not-inherited", p.stdout)
+
+    def test_model_is_the_last_one_the_main_conversation_used(self):
+        stale = self.write_log(self.reply("claude-haiku-5-5"), project="-old")
+        os.utime(stale, (1, 1))
+        newer = self.write_log(self.reply("claude-haiku-5-5"), sid="sid-other")
+        os.utime(newer, (4e9, 4e9))
+        self.write_log(self.reply("claude-opus-5-6"), self.reply("claude-fable-5-2"),
+                       self.reply("claude-sonnet-5-6", isSidechain=True), self.reply("<synthetic>"),
+                       json.dumps({"type": "user", "message": {"content": "x"}}), "[]", '{"type": "assist')
+        p = self.run_script()
+        self.assertEqual(self.launched_with(), ("claude-fable-5-2", "medium"), p.stdout)
+
+    def test_unreadable_value_is_named_with_the_default_used(self):
+        log = self.write_log(self.reply("<synthetic>"))
+        cases = [(False, "high", (), ("opus", "high"), "model", ["讀不到目前 session 的 model，新 session 用預設的 opus；"]),
+                 (True, None, (), ("opus", "medium"), "model,effort", ["model，新 session 用預設的 opus", "effort，新 session 用預設的 medium"]),
+                 (True, None, ("--model", "sonnet"), ("sonnet", "medium"), "effort", ["讀不到目前 session 的 effort，新 session 用預設的 medium；"])]
+        for remove, effort, extra, want, field, said in cases:
+            with self.subTest(field=field, extra=extra):
+                for f in (self.tmp / "log", self.tmp / "state.json", *([log] if remove else [])):
+                    f.unlink(missing_ok=True)
+                p = self.run_script(OK, *extra, effort=effort)
+                self.assertEqual((p.returncode, self.launched_with()), (0, want), p.stdout)
+                self.assertIn(f"model={want[0]} effort={want[1]} not-inherited={field} prompt=", p.stdout)
+                for text in said:
+                    self.assertIn(text, p.stdout)
+
+    def test_continuing_reports_what_the_first_run_launched(self):
+        p = self.run_script({"reads": [{"screen": fx.TRUST}]}, "--model", "sonnet")
+        self.assertIn("--session 'sub-ag-42(2)' --model sonnet --effort medium", p.stdout)
+        for extra, want in ((("--model", "sonnet", "--effort", "low"), "model=sonnet effort=low"), ((), "model=unknown effort=unknown")):
+            with self.subTest(extra=extra):
+                (self.tmp / "state.json").unlink(missing_ok=True)
+                p = self.run_script(OK, "--terminal", "term_new", "--session", "sub-ag-42(2)", *extra)
+                self.assertEqual(p.returncode, 0, p.stdout)
+                self.assertIn(want, p.stdout)
+
     def test_bad_arguments_launch_nothing(self):
         empty = self.tmp / "empty.md"
         empty.write_text("\n")
         for extra in (["--card", str(self.tmp / "none.md")], ["--card", str(empty)], ["--card", "card.md"],
-                      ["--worktree", "relative"], ["--base-name", "sub-ag-42(2)"], ["--step", " "], ["--model", ""],
+                      ["--worktree", "relative"], ["--base-name", "sub-ag-42(2)"], ["--step", " "], ["--model", ""], ["--effort", ""],
                       ["--terminal", "t"], ["--session", "sub-ag-42(2)"]):
             with self.subTest(extra=extra):
                 p = self.run_script(OK, *extra)

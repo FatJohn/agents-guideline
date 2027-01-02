@@ -137,6 +137,12 @@ cli.md 第 40 行：
 - 接續模式：把測試分頁的名稱改回 `sub-ag-takeover-probe`，同一條指令加 `--terminal <已開分頁> --session 'sub-ag-takeover-probe(2)'` 重跑，印 `prompt=delivered rename=sent`，名稱又變成 `【已交接】…`，沒有多開分頁。exit 3～6 只用假 orca 測過。
 - session 檔的 `cwd` 不跟著換：在主 checkout 啟動、中途改在 worktree 工作的 session，`~/.claude/sessions/<pid>.json` 的 `cwd` 仍是主 checkout，所以腳本的 `--worktree` 必填。
 
+2027-01-02，接手改成沿用目前 session 的 model 與 effort（Claude Code 2.1.358）：
+
+- 來源：session 檔沒有這兩個值；啟動參數不跟著 `/model` 變。session jsonl 每則 `assistant` 記錄的 `message.model` 是當則回應用的 model，Bash 的環境變數 `CLAUDE_EFFORT` 是當下的 effort。
+- 實跑（測試分頁用 Bash 跑腳本，再讀新分頁的狀態列）：Fable high、Opus medium 不帶參數，新分頁同值；Opus medium 在 `/model` 選單換成 Sonnet low 之後，第一則回應就換手，新分頁是 Sonnet low；在 Opus medium 只帶 `--model sonnet` 得到 Sonnet medium；在 Sonnet low 只帶 `--effort medium` 得到 Sonnet medium。每種情境各跑一次。讀不到的情況只用假資料測過。
+- 測試時切換 model 與 effort 要在 `/model` 選單按 `s`（只套用到這個 session）；按 Enter 會改掉新 session 的預設值。
+
 ## 清理
 
 cli.md 第 51 行：
