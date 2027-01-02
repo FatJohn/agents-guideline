@@ -1,0 +1,43 @@
+# 跑 CLAUDE.md〈測試〉段的三組指令。不加 paths：設成必過檢查後，被略過的檢查會讓 PR 永遠等不到結果。
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # 多個測試依賴 macOS 的行為與工具，在 Ubuntu 上會紅。
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # git commit 後的背景 maintenance 會跟測試刪暫存 repo 搶，偶發 Directory not empty。
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v7
+      # runner 沒有內建 rg，tests/test-ripgreprc.sh 需要它。
+      - run: brew install ripgrep
+      # -v 才會列出跳過的測試名稱與原因。
+      - name: unittest tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -v -s tests
+      - name: unittest scripts/tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -v -s scripts/tests
+      - name: tests/*.sh
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          for t in tests/*.sh; do
+            code=0
+            bash "$t" || code=$?
+            echo "== $t exit=$code"
+            [ "$code" -eq 0 ] || failed=1
+          done
+          exit "$failed"
