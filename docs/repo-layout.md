@@ -133,6 +133,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/result-check.py` | issue session 寫完交付檔（`.worktrees/result.json`）就自己跑的格式檢查，與清理檢查用同一套解析；`--template` 印出可直接填的模板與會被擋的寫法 |
 | `scripts/queue-diff.py` | 票佇列檔的格式檢查；給 tracker 回應的 JSON 檔時再印「檔裡缺的票」與「檔裡多的票」（盤點 session 用，唯讀、不連 tracker） |
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
+| `.github/workflows/tests.yml` | 每個 PR 與每次 push 到 main 都在 macOS runner 跑 `CLAUDE.md`「測試」段的三組指令，不依改動的路徑略過；不是必過檢查 |
 | `tests/test_*.py` | `agl.py`、sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `tests/size-ceilings.json` | 常駐檔與共用 skill 本文的大小上限：每檔一行，寫上限、單位、理由，已知超標的另寫凍結大小與處理它的票；`tests/test_size_ceilings.py` 讀它，是上限唯一的出處 |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`launch-takeover.py`、`frontmatter.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |
