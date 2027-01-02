@@ -200,8 +200,26 @@ t 2 'number then URL of another repo' "for u in 3 $O/issues/3; do gh issue comme
 t 2 'URL of another repo then a number' "for u in $O/issues/3 3; do gh issue comment \$u -b acme-secret; done" "$home"
 t 2 'number or URL of another repo' "U=3; [ -n \"\$X\" ] && U=$O/issues/3; gh issue comment \$U -b acme-secret"
 t 2 'other clone, -R from a loop over output' "for r in \$(echo other/repo acme/widgets); do gh issue create -R \$r $here; done" "$other"
-t 0 'other clone, this repo only as --parent' "gh issue create --parent $W/issues/3 $here" "$other"
-t 0 'other clone, this repo only as --parent of an edit' "gh issue edit 3 --parent $W/issues/3 -b acme-secret" "$other"
+P='w=widgets; gh issue'
+t 0 'other clone, this repo only as --parent' "$P create --parent https://github.com/acme/\$w/issues/3 $here" "$other"
+t 0 'other clone, this repo only as --parent of an edit' "$P edit 3 --parent https://github.com/acme/\$w/issues/3 -b acme-secret" "$other"
+# Every way to give the target, with every source of its value. \$r holds owner/name.
+for target in 'gh issue create -R $r' 'gh issue create -R$r' 'gh issue create --repo $r' 'gh issue create --repo=$r' \
+  'GH_REPO=$r gh issue create' 'env GH_REPO=$r gh issue create' 'export GH_REPO=$r; gh issue create' \
+  'gh issue comment https://github.com/$r/issues/3' 'gh pr review --approve https://github.com/$r/pull/3'; do
+  for list in 'acme/widgets other/repo' 'other/repo acme/widgets' '$(echo other/repo acme/widgets)'; do
+    t 2 "other clone, $target, r in $list" "for r in $list; do $target -b acme-secret; done" "$other" 'body line 1'
+  done
+  t 2 "other clone, $target, name in two parts" "for n in repo widgets; do r=acme/\$n; $target -b acme-secret; done" "$other"
+  t 2 "other clone, $target, may be this repo" "r=other/repo; [ -n \"\$X\" ] && r=acme/widgets; $target -b acme-secret" "$other"
+  t 0 "other clone, $target, other repos only" "for r in other/repo third/repo; do $target -b acme-secret; done" "$other"
+done
+t 2 'other clone, arguments in an array' "args=(-R acme/widgets $here); gh issue create \"\${args[@]}\"" "$other"
+t 2 'other clone, a variable after the URL' "gh pr comment --edit-last $W/pull/3 \$EXTRA -b acme-secret" "$other"
+t 2 'other clone, its own repo, text names this repo' 'gh issue create -t ok -b "acme-secret, see acme/widgets#3"' "$other"
+t 0 'other clone, its own repo, clean text names this repo' 'gh issue create -t ok -b "see acme/widgets#3"' "$other"
+t 0 'other clone, its own repo, this repo as a local path' "cat ~/src/acme/widgets/a /src/acme/widgets/b; gh issue create $here" "$other"
+t 0 'other clone, its own repo, a longer repo name' "gh issue create $here -l acme/widgets-old" "$other"
 printf 'unrelated\n' > "$tmp/other-names.txt"
 git -C "$other" config privateNames.file "$tmp/other-names.txt"
 t 2 'other clone with its own list, -R from a loop' "for r in other/repo acme/widgets; do gh issue create -R \$r $here; done" "$other"

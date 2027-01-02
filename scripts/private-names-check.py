@@ -323,6 +323,11 @@ def repo_key(value: str) -> str:
     return "/".join(re.split(r"[/:]", value.strip().rstrip("/").removesuffix(".git"))[-2:]).lower()
 
 
+def target_key(value: str) -> str:
+    """repo_key of an issue or PR URL or a --repo value. Each loop value after the first still has its NAME=, --repo= or -R in front."""
+    return repo_key(re.split("/(?:issues|pull)/", re.sub(r"^(?:-R|[\w-]+=)", "", value))[0])
+
+
 def origin_key() -> str:
     remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout
     return repo_key(remote)
@@ -588,9 +593,9 @@ class Shell:
         # Every repo this may write to; "" is the origin of the current directory. A word holds several values
         # after a loop or an uncertain assignment, and a URL after a flag may be that flag's value or the target.
         targets = " ".join(plain[2:] or after_flags * (plain[1] not in ("create", "new"))).split()
-        maybe = {repo_key(m[1]) for m in map(REPO_URL.match, targets) if m}
+        maybe = set(map(target_key, targets))
         if given or not plain[2:] or not all(map(REPO_URL.match, targets)):
-            maybe |= {repo_key(value) for value in (given or [env])[0][0].split() or [""]}
+            maybe |= set(map(target_key, (given or [env])[0][0].split() or [""]))
         names = self.names_for(repos[0] if repos else None, maybe)
         if names is None:
             return
@@ -613,7 +618,7 @@ class Shell:
 
     def names_for(self, repo: tuple[str, bool] | None, maybe: set[str]) -> list[tuple[int, str]] | None:
         """The name list of the first possible directory whose origin is the target, plus the one of
-        CHECKOUT when its origin may be a target; None without either."""
+        CHECKOUT when its origin may be a target or the command names it anywhere; None without either."""
         names, origins = None, set()
         for base in filter(os.path.isdir, reversed(self.dirs)):
             os.chdir(base)
@@ -626,7 +631,10 @@ class Shell:
                 names = load_names(path)
         os.chdir(CHECKOUT)
         origin = origin_key()
-        if origin and origin in (maybe | origins if "" in maybe else maybe):
+        # Naming this repo is enough: a way of giving the target that this class misreads must not pass
+        # unnoticed. After a slash it counts only in a URL, otherwise it is a local path.
+        named = re.compile(rf"(?:^|[^\w./~-]|-R|//[^/\s]+/|github\.com/){re.escape(origin)}(?![\w-])", re.I | re.M)
+        if origin and (origin in (maybe | origins if "" in maybe else maybe) or named.search(self.raw)):
             path = list_path()
             if path is not None:
                 names = list(dict.fromkeys([*(names or []), *load_names(path)]))
