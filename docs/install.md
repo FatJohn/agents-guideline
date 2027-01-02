@@ -561,8 +561,38 @@ git -C 'D:\Projects\FatJohn\agents-guideline' config privateNames.file '<agent-m
 
 已知限制：
 
-- `git commit --no-verify` 會略過；rebase、cherry-pick 重放的 commit 與沒有衝突的 `git merge` 都不經過這兩個 hook（實測放行）。只擋 commit 當下，不掃舊歷史、PR 內文與 issue。
+- `git commit --no-verify` 會略過；rebase、cherry-pick 重放的 commit 與沒有衝突的 `git merge` 都不經過這兩個 hook（實測放行）。只擋 commit 當下，不掃舊歷史、PR 內文與 issue；用 `gh` 送出的由下一節的 hook 擋。
 - 用編輯器寫 commit message（不帶 `-m`）時，git 範本裡的註解行也會被掃，包括分支名、刪除或改名的路徑。刪除或改名含真名的路徑時改用 `-m`。
 - 比對是子字串：條目越短越容易誤擋一般用字。
 - hook 用 `python3`，找不到再用 `python`；兩者都不能跑，或檢查用的 git 指令失敗時，擋下 commit。
 - Windows 未實跑：hook 由 Git for Windows 的 sh 執行，`.githooks/*` 由 `.gitattributes` 固定成 LF。
+
+### 選配：用 `gh` 送出前擋專案真名
+
+`hooks/block-gh-private-names.sh` 已由 Claude Code 的主安裝連好；要另外改 `~/.claude/settings.json` 才會生效。commit 閘門管不到 issue 與 PR 的內文，GitHub 又會保留編輯紀錄，所以在送出前擋。它是 `PreToolUse` hook，跟 commit 閘門用同一支 `scripts/private-names-check.py` 與同一份名單（`privateNames.file`）：
+
+- 檢查對象：在設了名單的 clone（含它的 worktree）裡，用 `gh issue` 或 `gh pr` 的 `create`、`edit`、`comment`、`close`、`reopen`，以及 `gh pr review`，寫到這個 clone 的 origin repo 時的標題、內文與留言。
+- 命中就擋下整條指令，訊息只寫是哪一段的第幾行、命中名單的第幾行。
+- 內文可以直接寫在指令列、用 heredoc，或用 `--body-file <檔>`。
+- 執行前讀不到的內文一律擋下，訊息要求改寫法：管線、`< 檔`、其他程式的輸出（`"$(程式)"`、沒有設過的變數），以及同一條指令裡由別的程式產生或改過的檔。先用另一次呼叫把檔寫好，再送 `gh`。
+- 名單沒設定或檔案不存在、目標是別的 repo、唯讀的 `gh` 指令都放行。
+
+**追加**到既有的 `hooks.PreToolUse` 陣列（不要取代其他元素；片段同樣收在 `<REPO>/global/claude/settings.snippets.json`）：
+
+```json
+{
+  "matcher": "Bash",
+  "hooks": [
+    { "type": "command", "command": "bash \"$HOME/.claude/hooks/block-gh-private-names.sh\"" }
+  ]
+}
+```
+
+裝完驗證（離線、需要 `jq`）：`bash tests/test-block-gh-private-names.sh ~/.claude/hooks/block-gh-private-names.sh`。
+
+已知限制：
+
+- 看不到的寫法至少有：`gh api`、腳本裡面的 `gh`、`gh pr merge` 的標題與內文、同一條指令裡由腳本檔改寫的內文檔。
+- 只有 Claude Code 的 Bash 工具會經過它；Codex、網頁與使用者自己的終端機不會。
+- `python3` 與 `python` 都不能跑，或檢查本身出錯時不擋（exit 1，transcript 看得到 `block-gh-private-names:`）。
+- Windows 未實跑。

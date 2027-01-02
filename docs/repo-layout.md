@@ -45,6 +45,7 @@ repo 根目錄的 `CLAUDE.md`／`AGENTS.md` 是本 repo 自己的專案規格（
 | `global/claude/hooks/block-ci-edit.sh` | PreToolUse hook，擋主對話用 Edit／Write 靜默改 `.github/workflows` 與 `.github/actions`，訊息要求先給使用者看 diff 取授權（選配） |
 | `global/claude/hooks/require-issue-session-model.sh` | PreToolUse hook，`orca worktree create`／`orca agent launch` 帶 `--agent claude`、`claude -w` 啟動，或 `orca terminal create --command` 起帶 `-n` 的 `claude`，卻缺 `--model` 或 `--effort` 時擋下，訊息指向 `scripts/launch-issue-session.py`；手打名稱帶 `(<n>)` 的接手啟動一律擋下，訊息指向 `scripts/launch-takeover.py`；規則在 worktree-session `references/cli.md`（選配） |
 | `global/claude/hooks/block-adhoc-simulator.sh` | PreToolUse hook，擋主對話與 subagent 自己跑 `simctl create`／`clone`、`avdmanager create avd` 這類建裝置的指令，訊息指向 `mobile-simulator` skill 的 `sim.sh`（選配） |
+| `global/claude/hooks/block-gh-private-names.sh` | PreToolUse hook，在設了 `privateNames.file` 的 clone 裡用 `gh` 寫 issue、PR、留言或 review 到 origin repo 時，標題或內文含名單裡的真名、或執行前讀不到內文就擋下；判斷在 `scripts/private-names-check.py` 的 `gh` 模式（選配） |
 | `global/claude/hooks/allow-git-c-projects.sh` | PreToolUse hook，對 `$HOME/Projects/`（或 `GIT_C_ALLOW_ROOT` 指定的根目錄）底下嚴格形狀的 `git -C <path> worktree remove`／`branch -D`／`push`（指令裡不帶強制、刪除 refspec 與其他 option），以及 `status`、`diff`、`log`、`show`、`rev-parse`、`rev-list`、`merge-base`、`ls-files`、`fetch`、`add`、`commit`（旗標限逐子命令清單）回 allow，其餘不表態（選配） |
 | `global/claude/hooks/context-size-nudge.sh` | PostToolUse hook，主對話 context 到 300K 時注入一句提醒（一般 session 寫交接卡、開新 session；盤點 session 寫好佇列檔與交接卡、留在原分頁），每跨一個 100K 級距一次；subagent 不提醒（選配） |
 | `global/claude/hooks/inventory-session-name.sh` | 不是 hook：`context-size-nudge.sh`、`controller-context.sh` 與 `brief-writer-nudge.sh` 共用的查詢，session id 對應的名稱是盤點格式時印出名稱與它自己的交接卡路徑 |
@@ -125,7 +126,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/launch-issue-session.py` | 起一個或多個（並行）Claude issue session：Orca 登記檢查、建 worktree、以 `claude -n` 啟動並命名、brief 送達確認，每個 issue 印一行結果（盤點 session 用） |
 | `scripts/launch-takeover.py` | Claude session 換手：開接手 session（取編號、沿用目前的 model 與 effort、確認提示送達），再把自己改名為【已交接】，印一行結果；送達判定沿用 `launch-issue-session.py` |
 | `scripts/frontmatter.py` | 腳本共用的檔頭解析（`---` 之間每行 `key: value`，其他寫法報行號拒絕），不能單獨執行；目前由 `launch-issue-session.py` 讀 brief 開頭用 |
-| `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」） |
+| `scripts/private-names-check.py`、`.githooks/{pre-commit,commit-msg}` | 本 repo 的 commit 閘門：staged 檔案或 commit message 含 repo 外名單裡的專案真名就擋下（`core.hooksPath` 啟用，見 `docs/install.md`「本 repo 的 commit 閘門：擋專案真名」）；`gh` 模式由 `block-gh-private-names.sh` 呼叫 |
 | `scripts/worktree-clean-check.py` | 判定 issue worktree 能不能不問使用者就清（盤點 session 用，唯讀、fail-closed） |
 | `scripts/scratch-clean.py` | 清 issue worktree 時，檢查並刪除交付檔 `Scratch copies` 宣告的 repo 外暫存副本（盤點 session 用；先重跑清理檢查，判不出來就保留） |
 | `scripts/merge-gate.py` | issue session 在條件式 merge 前跑的判定：授權引用、個人 repo、CI、review 留言、驗收狀態，唯讀 |
@@ -134,7 +135,7 @@ Codex 的角色選擇、runtime adapter 與卡住換路規則是 `global/codex/r
 | `scripts/changelog-release.py`、`.github/workflows/changelog-release.yml` | `CHANGELOG.md` 在 main 上變動時，把最上面的日期段發成或更新 GitHub Release（tag `changes-<日期>`；更新時 tag 移到觸發的 commit） |
 | `tests/test_*.py` | `agl.py`、sync 腳本、Codex compact hook、usage-review 腳本、writing-principles 檢查腳本、shell 守門腳本與 commit 閘門（`test_private_names_check.py`，假名夾具）的單元測試；樣本在 `tests/fixtures/writing-principles/`、`tests/fixtures/agent-rules/`，`tests/fixtures/k8s-manifest-review/` 是 `k8s-manifest-review` skill 的手動驗收夾具（沒有自動測試，用法見該目錄的 `README.md`），`tests/fixtures/fresh-stamp/corpus.txt` 是本 repo PR 的驗收戳記原文（`test_create_pr_fresh_stamp.py` 的語料）；`test_layer_audit.py` 的夾具 repo 在測試內建到暫存目錄 |
 | `scripts/tests/` | `changelog-release.py`、`issue-status.py`、`launch-issue-session.py`、`launch-takeover.py`、`frontmatter.py`、`stall-check.py`、`worktree-clean-check.py`、`scratch-clean.py`、`result-check.py`、`merge-gate.py`、`queue-diff.py` 的單元測試 |
-| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`brief-writer-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），以及 `mobile-simulator` 的 `sim.sh`（假的 `xcrun` 與 Android SDK，不碰真的裝置），也由 `tests/test_shell_guards.py` 包進 pytest |
+| `tests/test-*.sh` | hook 與 ripgreprc 的離線斷言（`block-ci-edit.sh`、`allow-git-c-projects.sh`、`require-issue-session-model.sh`、`block-adhoc-simulator.sh`、`block-gh-private-names.sh`、`controller-context.sh`、`context-size-nudge.sh`、`clickup-doc-nudge.sh`、`brief-writer-nudge.sh`、`memory-size-nudge.sh`、`ripgreprc`），以及 `mobile-simulator` 的 `sim.sh`（假的 `xcrun` 與 Android SDK，不碰真的裝置），也由 `tests/test_shell_guards.py` 包進 pytest |
 
 ## 為什麼 Claude 側只自建 verifier 與 brief-writer
 

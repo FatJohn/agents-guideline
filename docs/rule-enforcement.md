@@ -85,6 +85,7 @@
 | 窄形狀的 `git -C <path>` 不問權限 | hook | `global/claude/hooks/allow-git-c-projects.sh` 的 `flag_allowed` | 放行型，不擋任何指令；其餘交給一般權限流程 |
 | worktree-session `references/cli.md`「query status／collect」：Orca 看板欄位跟著交付檔的 `Status` | hook | `global/claude/hooks/orca-board-sync.sh` 的 `case "$status"` | PostToolUse 在寫入後代為設定，issue session 不必自己跑；Codex 端沒有對應 hook |
 | mobile-simulator「開」：不自己建模擬器或 AVD | hook | `global/claude/hooks/block-adhoc-simulator.sh` 的 `SIM_ALLOW_CREATE` | 只看 Bash 指令本身，腳本內部或 `bash -c` 裡的建立看不到；用完要跑 `sim.sh stop` 沒有東西擋，漏跑的由之後的 `sim.sh ios`／`android`／`stop` 清掉；Codex 端沒有對應 hook |
+| `maintain-guideline` §3：公開 repo 不寫非公開專案真名（issue 與 PR 的標題、內文、留言） | hook | `global/claude/hooks/block-gh-private-names.sh` 的 `private-names-check.py` | 只在 clone 設了 `privateNames.file` 且 hook 已登記時擋；執行前讀不到的內文也擋；`gh api`、`gh pr merge`、腳本裡的 `gh`、網頁手動輸入看不到；Codex 端沒有對應 hook，仍只有文字 |
 | worktree-session `references/cli.md`：issue session 啟動要帶 model 與 effort | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `--effort` | 只查有沒有帶，值是 cli.md 的政策；經 `scripts/launch-issue-session.py` 起的 session，hook 看不到腳本裡的 `orca` 呼叫，旗標由腳本固定帶 |
 | worktree-session `references/cli.md`「接手 session」：接手用 `launch-takeover.py` 啟動，不手打 | hook | `global/claude/hooks/require-issue-session-model.sh` 的 `takeover` | 只認 `orca terminal create --command "claude -n <名稱>(<n>) …"` 裡寫得出來的名稱；名稱放在變數、或接手時沒照命名規則加編號就看不到；Codex 端沒有對應 hook |
 
@@ -100,7 +101,7 @@
 | worktree-session `references/queue.md`「格式」與「與 tracker 比對」 | 腳本 | `scripts/queue-diff.py` 的 `parse_queue` `load_tracker` `diff` | 盤點 session 改完佇列檔或比對時跑；格式錯、tracker 回應張數與 `count` 不符或缺頁（含沒給第 0 頁）時不印清單。開場讀檔不重掃 tracker、只有盤點 session 寫、哪些事件要更新是按需文字，跳過沒有東西會失敗 |
 | create-pr 2.6「驗收戳記」的 `+<n>`、起算點與結案方式 | 腳本 | `global/shared/skills/create-pr/scripts/fresh_stamp.py` 的 `start_point` `format_entry` `check_verdict` | 開 PR 的 session 照 create-pr 跑；判定或 SHA 不合法時不印。不跑而手寫戳記沒有東西擋 |
 | writing-principles 可機械判定的原則 | 腳本 | `global/shared/skills/writing-principles/scripts/check_docs.py` 的 `check_header` `check_links` `check_heading_refs` | 寫文件與 verifier 驗文件時跑 |
-| `maintain-guideline` §3：公開 repo 不寫非公開專案真名 | 腳本 | `scripts/private-names-check.py` 的 `staged_findings` `message_findings` | 只在 clone 設了 `core.hooksPath` 與 `privateNames.file` 時擋 commit；`--no-verify`、rebase、cherry-pick、無衝突 merge 繞得過；PR 內文、issue 不擋 |
+| `maintain-guideline` §3：公開 repo 不寫非公開專案真名 | 腳本 | `scripts/private-names-check.py` 的 `staged_findings` `message_findings` | 只在 clone 設了 `core.hooksPath` 與 `privateNames.file` 時擋 commit；`--no-verify`、rebase、cherry-pick、無衝突 merge 繞得過；issue 與 PR 的標題、內文、留言由 hook 段的 `block-gh-private-names.sh` 擋；Codex 端用 `gh` 寫的內文仍只有文字 |
 | agent-rules：規則索引單一來源、reviewer 版本 ID 與 severity 對得上 | 腳本 | `global/shared/skills/agent-rules/scripts/rules_index.py` 的 `check_rules` | 用在別的專案 repo，不管本系統 |
 | 本表涵蓋每條 judgment 與每支 hook，機械強制點存在 | 測試 | `tests/test_rule_enforcement.py` 的 `test_every_judgment_entry_has_a_row` `test_every_hook_has_a_row` `test_mechanical_rows_point_at_existing_symbols` | |
 
