@@ -314,6 +314,10 @@ TEXT_FLAGS = {"--title": "title", "-t": "title", "--body": "body", "-b": "body",
               "--repo": "repo", "-R": "repo"}
 URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/\d+")
 REPO_URL = re.compile(r"https?://[^/\s]+/([^/\s]+/[^/\s]+)/(?:issues|pull)/")  # the number may be unreadable
+# A path from the start of a word to the end of the searched text.
+LOCAL_PATH = re.compile(r"""(?:^|[\s=;|&(<>])['"]?(?:\.\.?|~[\w.-]*|\$HOME|\$PWD|\$\{HOME\}|\$\{PWD\})?/[^\s'"`=;|&()<>]*\Z""")
+# The first part of a longer owner name; `${R-` and `\n` before an owner are not.
+LONGER_OWNER = re.compile(r"""(?:^|[\s'"=/@:])[A-Za-z0-9][\w.-]*\Z""")
 NOT_TEXT = re.compile(r"(?:-R|--repo)[ =]\S+|GH_REPO=\S+|(?:~|\$\w+|\$\{\w+\}|\.{1,2})?/[^\s'\"`;]*")
 CANNOT_READ = "cannot be read before the command runs"
 
@@ -325,7 +329,14 @@ def repo_key(value: str) -> str:
 
 def target_key(value: str) -> str:
     """repo_key of an issue or PR URL or a --repo value. Each loop value after the first still has its NAME=, --repo= or -R in front."""
-    return repo_key(re.split("/(?:issues|pull)/", re.sub(r"^(?:-R|[\w-]+=)", "", value))[0])
+    return repo_key(re.split("/(?:issues|pull)/", re.sub(r"^(?:[^:/]*=|-\w*?R)", "", value))[0])
+
+
+def names_repo(command: str, key: str) -> bool:
+    """Whether owner/name stands anywhere in the command. Only what is certainly something else is left out: a longer
+    name, and a path from /, ~, ., $HOME or $PWD. Anything in doubt counts."""
+    found = re.finditer(rf"{re.escape(key)}(?![\w-]|\.(?!git\b)\w)", command, re.I)
+    return any(not any(other.search(command, 0, m.start()) for other in (LOCAL_PATH, LONGER_OWNER)) for m in found)
 
 
 def origin_key() -> str:
@@ -631,10 +642,8 @@ class Shell:
                 names = load_names(path)
         os.chdir(CHECKOUT)
         origin = origin_key()
-        # Naming this repo is enough: a way of giving the target that this class misreads must not pass
-        # unnoticed. After a slash it counts only in a URL, otherwise it is a local path.
-        named = re.compile(rf"(?:^|[^\w./~-]|-R|//[^/\s]+/|github\.com/){re.escape(origin)}(?![\w-])", re.I | re.M)
-        if origin and (origin in (maybe | origins if "" in maybe else maybe) or named.search(self.raw)):
+        # Naming this repo is enough: a way of giving the target that this class misreads must not pass unnoticed.
+        if origin and (origin in (maybe | origins if "" in maybe else maybe) or names_repo(self.raw, origin)):
             path = list_path()
             if path is not None:
                 names = list(dict.fromkeys([*(names or []), *load_names(path)]))

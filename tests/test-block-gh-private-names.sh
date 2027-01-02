@@ -219,7 +219,25 @@ t 2 'other clone, a variable after the URL' "gh pr comment --edit-last $W/pull/3
 t 2 'other clone, its own repo, text names this repo' 'gh issue create -t ok -b "acme-secret, see acme/widgets#3"' "$other"
 t 0 'other clone, its own repo, clean text names this repo' 'gh issue create -t ok -b "see acme/widgets#3"' "$other"
 t 0 'other clone, its own repo, this repo as a local path' "cat ~/src/acme/widgets/a /src/acme/widgets/b; gh issue create $here" "$other"
-t 0 'other clone, its own repo, a longer repo name' "gh issue create $here -l acme/widgets-old" "$other"
+for name in acme/widgets-old acme/widgets2 acme/widgets.io https://github.com/acme/widgets.io/issues/3 \
+  my-acme/widgets https://github.com/my-acme/widgets/issues/3; do
+  t 0 "other clone, its own repo, longer name $name" "gh issue create $here -l $name" "$other"
+done
+for path in '~/ghq/github.com/acme/widgets' '$HOME/acme/widgets' '"${HOME}/acme/widgets"' ../acme/widgets ./acme/widgets F=/src/acme/widgets/a; do
+  t 0 "other clone, its own repo, local path $path" "ls $path; gh issue create $here" "$other"
+done
+# Ways to name this repo that are not parsed: naming it is enough.
+for target in '-R ${R:-acme/widgets}' '-R "${R:-acme/widgets}"' '-R ${R-github.com/acme/widgets}' '-R "$HOST"/acme/widgets' \
+  '-R ${HOST}/acme/widgets' '-R ${R:-https://github.com/acme/widgets.git}' '-R ${R:-HTTPS://GitHub.com/Acme/Widgets}'; do
+  t 2 "other clone, $target" "gh issue create $target $here" "$other" 'body line 1'
+done
+t 2 'not a git repo, -R with a default' "gh issue create -R \"\${R:-acme/widgets}\" $here" "$plain"
+t 2 'other clone, GH_REPO with a default' "GH_REPO=\${R:-acme/widgets} gh issue create $here" "$other"
+t 2 'other clone, -R from printf' "for r in \$(printf 'other/repo\\nacme/widgets\\n'); do gh issue create -R \$r $here; done" "$other"
+t 2 'other clone, -R from while read' "printf 'other/repo\\nacme/widgets\\n' | while read r; do gh issue create -R \$r $here; done" "$other"
+for flag in '-R=$r' '-dR$r' '-dR=$r'; do
+  t 2 "other clone, $flag, name in two parts" "w=widgets; for r in other/repo acme/\$w; do gh pr create $flag $here; done" "$other"
+done
 printf 'unrelated\n' > "$tmp/other-names.txt"
 git -C "$other" config privateNames.file "$tmp/other-names.txt"
 t 2 'other clone with its own list, -R from a loop' "for r in other/repo acme/widgets; do gh issue create -R \$r $here; done" "$other"
