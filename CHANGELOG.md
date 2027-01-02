@@ -6,6 +6,10 @@
 
 本檔是唯一來源：本檔在 main 上有變動時，`.github/workflows/changelog-release.yml` 把最上面的日期段發成 GitHub Release（tag `changes-<日期>`，同一天再改就更新同一則）。release 是自動鏡像，不要手動編輯，要改就改本檔。
 
+## 2027-01-02
+
+- **換手沿用目前 session 的 model 與 effort**（#255）：`launch-takeover.py` 沒帶 `--model` 或 `--effort` 時，接手 session 各自沿用目前正在用的值（中途換過的以換過之後的為準），不再固定開成 Opus medium。輸出多了 `model=`、`effort=`；讀不到目前值時用預設值，並以 `not-inherited=` 標出是哪一項。起 issue session 與旁支 session 的預設值不變。symlink 安裝 pull 後即生效。
+
 ## 2027-01-01
 
 - **盤點 session 讀票時會被提醒把 brief 派給 `brief-writer`**（#253）：新增選配 hook `brief-writer-nudge.sh`，盤點 session 讀 ClickUp 票或跑 `gh issue view` 時注入一句提醒，不擋呼叫，同一個 session 20 分鐘最多一次；issue session 與 subagent 不提醒。要生效得自己把 `docs/install.md`「選配：盤點 session 寫 brief 派 brief-writer 的提醒」的片段加進 `~/.claude/settings.json`。
