@@ -6,7 +6,7 @@
 # with the commit gate. Writes to this repo are checked from any directory, with the list in this
 # checkout's `git config privateNames.file`; without a list nothing is checked. Not seen: `gh api`,
 # gh calls inside scripts, and, outside this repo, a target whose owner/repo only exists once the command runs.
-# A command that names this repo's owner/repo anywhere but in a path from /, ~, . or $HOME counts as a possible write to it.
+# A command that names this repo's owner/repo counts as a possible write to it, unless it is clearly a local path.
 #
 # Exit 2 blocks. Fail-open: no python, no check script or unparsable stdin -> exit 1 (non-blocking error).
 # Offline tests: tests/test-block-gh-private-names.sh. Install: docs/install.md.
