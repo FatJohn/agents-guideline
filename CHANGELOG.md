@@ -8,7 +8,7 @@
 
 ## 2027-01-02
 
-- **常駐檔與共用 skill 本文超過大小上限時測試會變紅**（#276）：入口、路由卡、`judgment.md` 條數、本機事實檔與每份共用 skill 本文的上限都記在 `tests/size-ceilings.json`，超過、或新 skill 沒登記就失敗；做法是先日落審查降回去，或調高並寫一行理由（入口、路由卡、judgment 調高要先問使用者）。入口目前已超標，凍結在現在的大小，由 #263 處理。只影響在本 repo 改規則的 session，無需動手。
+- **常駐檔與共用 skill 本文超過大小上限時測試會變紅**（#276）：兩平台的入口、路由卡、`judgment.md` 條數、本機事實檔與每份共用 skill 本文的上限都記在 `tests/size-ceilings.json`，超過、或新 skill 沒登記就失敗；做法是先日落審查降回去，或調高並寫一行理由（入口、路由卡、judgment 調高要先問使用者）。Claude 入口目前已超標，凍結在現在的大小，由 #263 處理。只影響在本 repo 改規則的 session，無需動手。
 - **修改本制度時，檢查接手一條規則就要同一次刪掉重述它的文字**（#274）：`maintain-guideline` 的標準修改流程多一步，新增或擴充 hook、腳本、測試去判定規則時適用；只留何時叫用、怎麼讀輸出、機器判不了的判斷，其餘沒刪的在 PR 寫理由。刪之前照新增的 `docs/skill-ablation.md` 用 `claude -p` 比對新舊兩版，行為變差就還原。「先問使用者」的權限不變。只影響在本 repo 改規則的 session，無需動手。
 - **移除 `scripts/parallel-usage.py`**（#273）：它要量的實作型 subagent 已在 2026-10-29 移除，之後報的群組其實是 review 與查詢。要看派工平行度改用 `usage-review` skill；`dispatch-usage.py` 不受影響。無需動手。
 - **用 `gh` 寫 issue 與 PR 內文前會擋下非公開專案真名**（#271）：新增選配 hook `block-gh-private-names.sh`，在設了 `privateNames.file` 的 clone 裡用 `gh` 對本 repo 建立或修改 issue、PR、留言、review 時，標題或內文含名單裡的名稱就擋下。執行前讀不到的內文（管線、重導向、同一條指令裡由別的程式產生的檔等）也會擋，改成先把檔寫好再用 `--body-file`，或用 heredoc。要生效得自己把 `docs/install.md`「選配：用 `gh` 送出前擋專案真名」的片段加進 `~/.claude/settings.json`。Codex 端沒有這支 hook。

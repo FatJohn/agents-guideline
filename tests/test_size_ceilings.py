@@ -15,7 +15,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CEILINGS = "tests/size-ceilings.json"
-FIXED = ["global/claude/CLAUDE.md", "global/claude/route-card.md", "global/shared/rules/judgment.md"]
+FIXED = [
+    "global/claude/CLAUDE.md",
+    "global/claude/route-card.md",
+    "global/codex/AGENTS.md",
+    "global/shared/rules/judgment.md",
+]
 GLOBS = ["global/shared/hosts/*.md", "global/shared/skills/*/SKILL.md"]
 
 

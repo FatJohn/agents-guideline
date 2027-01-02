@@ -103,7 +103,7 @@
 | writing-principles 可機械判定的原則 | 腳本 | `global/shared/skills/writing-principles/scripts/check_docs.py` 的 `check_header` `check_links` `check_heading_refs` | 寫文件與 verifier 驗文件時跑 |
 | `maintain-guideline` §3：公開 repo 不寫非公開專案真名 | 腳本 | `scripts/private-names-check.py` 的 `staged_findings` `message_findings` | 只在 clone 設了 `core.hooksPath` 與 `privateNames.file` 時擋 commit；`--no-verify`、rebase、cherry-pick、無衝突 merge 繞得過；issue 與 PR 的標題、內文、留言由 hook 段的 `block-gh-private-names.sh` 擋；Codex 端用 `gh` 寫的內文仍只有文字 |
 | agent-rules：規則索引單一來源、reviewer 版本 ID 與 severity 對得上 | 腳本 | `global/shared/skills/agent-rules/scripts/rules_index.py` 的 `check_rules` | 用在別的專案 repo，不管本系統 |
-| `maintain-guideline` §5「瘦身協議」：入口、路由卡、judgment、本機事實檔與共用 skill 本文不超過各自的大小上限 | 測試 | `tests/test_size_ceilings.py` 的 `test_every_managed_file_is_within_its_ceiling` `known_over` | 上限與調高理由記在 `tests/size-ceilings.json`，新 skill 或本機事實檔沒登記也變紅；只在有人跑測試時擋，CI 還沒跑這組測試；調高入口、路由卡、judgment 的上限前要先問使用者是按需文字；`global/codex/AGENTS.md` 沒有上限 |
+| `maintain-guideline` §5「瘦身協議」：兩平台的入口、路由卡、judgment、本機事實檔與共用 skill 本文不超過各自的大小上限 | 測試 | `tests/test_size_ceilings.py` 的 `test_every_managed_file_is_within_its_ceiling` `known_over` | 上限與調高理由記在 `tests/size-ceilings.json`，新 skill 或本機事實檔沒登記也變紅；只在有人跑測試時擋，CI 還沒跑這組測試；調高入口、路由卡、judgment 的上限前要先問使用者是按需文字 |
 | 本表涵蓋每條 judgment 與每支 hook，機械強制點存在 | 測試 | `tests/test_rule_enforcement.py` 的 `test_every_judgment_entry_has_a_row` `test_every_hook_has_a_row` `test_mechanical_rows_point_at_existing_symbols` | |
 
 ## Codex 端：載入方式
